@@ -1,0 +1,166 @@
+# Chromium 159.0.8154.6
+SPAN outer red+shadow, p blue, span red	P	ff0000ff	1	ff0000ff
+SPAN outer red+shadow, p blue, span red	S	ffff0000	1	ffff0000
+SPAN p red+shadow, span blue	P	ffff0000	1	ffff0000
+SPAN p red+shadow, span blue	S	ff0000ff	1	ff0000ff
+SPAN card, muted p, strong span	P	ff999999	1	ff999999
+SPAN card, muted p, strong span	S	ff224488	1	ff224488
+SPAN lime shadow	P	ff0000ff	1	ff00ff00
+SPAN lime shadow	S	ffff0000	1	ff00ff00
+PIECE 0 60px | run in a run	P	ff0000ff	1	ff0000ff
+PIECE 0 60px | run in a run	S	ffffff00	1	ffffff00
+PIECE 0 60px | run in a run	I	ffff0000	1	ffff0000
+PIECE 0 60px | run in a run, inner inherits	P	ff0000ff	1	ff0000ff
+PIECE 0 60px | run in a run, inner inherits	S	ffff0000	1	ffff0000
+PIECE 0 60px | run in a run, inner inherits	I	ffff0000	1	ffff0000
+PIECE 0 60px | half run	P	ff0000ff	1	ff0000ff
+PIECE 0 60px | half run	S	80ff0000	1	80ff0000
+PIECE 0 60px | half run	I	80ff0000	1	80ff0000
+PIECE 0 60px | transparent run	P	ff0000ff	1	ff0000ff
+PIECE 0 60px | transparent run	S	00000000	1	00000000
+PIECE 0 60px | transparent run	I	00000000	1	00000000
+PIECE 0 60px | half paragraph, full run	P	800000ff	1	800000ff
+PIECE 0 60px | half paragraph, full run	S	ffff0000	1	ffff0000
+PIECE 0 60px | half paragraph, full run	I	ffff0000	1	ffff0000
+PIECE 0 60px | transparent paragraph, red run	P	00000000	1	00000000
+PIECE 0 60px | transparent paragraph, red run	S	ffff0000	1	ffff0000
+PIECE 0 60px | transparent paragraph, red run	I	ffff0000	1	ffff0000
+PIECE 0 60px | faded run	P	ff0000ff	1	ff0000ff
+PIECE 0 60px | faded run	S	ffff0000	0.5	ffff0000
+PIECE 0 60px | faded run	I	ffff0000	0.5	ffff0000
+PIECE 0 60px | plain run	P	ff0000ff	1	ff0000ff
+PIECE 0 60px | plain run	S	ff0000ff	1	ff0000ff
+PIECE 0 60px | plain run	I	ff0000ff	1	ff0000ff
+PIECE 0 60px, 0 120px lime | run in a run	P	ff0000ff	1	ff0000ff ff00ff00
+PIECE 0 60px, 0 120px lime | run in a run	S	ffffff00	1	ffffff00 ff00ff00
+PIECE 0 60px, 0 120px lime | run in a run	I	ffff0000	1	ffff0000 ff00ff00
+PIECE 0 60px, 0 120px lime | run in a run, inner inherits	P	ff0000ff	1	ff0000ff ff00ff00
+PIECE 0 60px, 0 120px lime | run in a run, inner inherits	S	ffff0000	1	ffff0000 ff00ff00
+PIECE 0 60px, 0 120px lime | run in a run, inner inherits	I	ffff0000	1	ffff0000 ff00ff00
+PIECE 0 60px, 0 120px lime | half run	P	ff0000ff	1	ff0000ff ff00ff00
+PIECE 0 60px, 0 120px lime | half run	S	80ff0000	1	80ff0000 ff00ff00
+PIECE 0 60px, 0 120px lime | half run	I	80ff0000	1	80ff0000 ff00ff00
+PIECE 0 60px, 0 120px lime | transparent run	P	ff0000ff	1	ff0000ff ff00ff00
+PIECE 0 60px, 0 120px lime | transparent run	S	00000000	1	00000000 ff00ff00
+PIECE 0 60px, 0 120px lime | transparent run	I	00000000	1	00000000 ff00ff00
+PIECE 0 60px, 0 120px lime | half paragraph, full run	P	800000ff	1	800000ff ff00ff00
+PIECE 0 60px, 0 120px lime | half paragraph, full run	S	ffff0000	1	ffff0000 ff00ff00
+PIECE 0 60px, 0 120px lime | half paragraph, full run	I	ffff0000	1	ffff0000 ff00ff00
+PIECE 0 60px, 0 120px lime | transparent paragraph, red run	P	00000000	1	00000000 ff00ff00
+PIECE 0 60px, 0 120px lime | transparent paragraph, red run	S	ffff0000	1	ffff0000 ff00ff00
+PIECE 0 60px, 0 120px lime | transparent paragraph, red run	I	ffff0000	1	ffff0000 ff00ff00
+PIECE 0 60px, 0 120px lime | faded run	P	ff0000ff	1	ff0000ff ff00ff00
+PIECE 0 60px, 0 120px lime | faded run	S	ffff0000	0.5	ffff0000 ff00ff00
+PIECE 0 60px, 0 120px lime | faded run	I	ffff0000	0.5	ffff0000 ff00ff00
+PIECE 0 60px, 0 120px lime | plain run	P	ff0000ff	1	ff0000ff ff00ff00
+PIECE 0 60px, 0 120px lime | plain run	S	ff0000ff	1	ff0000ff ff00ff00
+PIECE 0 60px, 0 120px lime | plain run	I	ff0000ff	1	ff0000ff ff00ff00
+PIECE 0 60px lime, 0 120px | run in a run	P	ff0000ff	1	ff00ff00 ff0000ff
+PIECE 0 60px lime, 0 120px | run in a run	S	ffffff00	1	ff00ff00 ffffff00
+PIECE 0 60px lime, 0 120px | run in a run	I	ffff0000	1	ff00ff00 ffff0000
+PIECE 0 60px lime, 0 120px | run in a run, inner inherits	P	ff0000ff	1	ff00ff00 ff0000ff
+PIECE 0 60px lime, 0 120px | run in a run, inner inherits	S	ffff0000	1	ff00ff00 ffff0000
+PIECE 0 60px lime, 0 120px | run in a run, inner inherits	I	ffff0000	1	ff00ff00 ffff0000
+PIECE 0 60px lime, 0 120px | half run	P	ff0000ff	1	ff00ff00 ff0000ff
+PIECE 0 60px lime, 0 120px | half run	S	80ff0000	1	ff00ff00 80ff0000
+PIECE 0 60px lime, 0 120px | half run	I	80ff0000	1	ff00ff00 80ff0000
+PIECE 0 60px lime, 0 120px | transparent run	P	ff0000ff	1	ff00ff00 ff0000ff
+PIECE 0 60px lime, 0 120px | transparent run	S	00000000	1	ff00ff00 00000000
+PIECE 0 60px lime, 0 120px | transparent run	I	00000000	1	ff00ff00 00000000
+PIECE 0 60px lime, 0 120px | half paragraph, full run	P	800000ff	1	ff00ff00 800000ff
+PIECE 0 60px lime, 0 120px | half paragraph, full run	S	ffff0000	1	ff00ff00 ffff0000
+PIECE 0 60px lime, 0 120px | half paragraph, full run	I	ffff0000	1	ff00ff00 ffff0000
+PIECE 0 60px lime, 0 120px | transparent paragraph, red run	P	00000000	1	ff00ff00 00000000
+PIECE 0 60px lime, 0 120px | transparent paragraph, red run	S	ffff0000	1	ff00ff00 ffff0000
+PIECE 0 60px lime, 0 120px | transparent paragraph, red run	I	ffff0000	1	ff00ff00 ffff0000
+PIECE 0 60px lime, 0 120px | faded run	P	ff0000ff	1	ff00ff00 ff0000ff
+PIECE 0 60px lime, 0 120px | faded run	S	ffff0000	0.5	ff00ff00 ffff0000
+PIECE 0 60px lime, 0 120px | faded run	I	ffff0000	0.5	ff00ff00 ffff0000
+PIECE 0 60px lime, 0 120px | plain run	P	ff0000ff	1	ff00ff00 ff0000ff
+PIECE 0 60px lime, 0 120px | plain run	S	ff0000ff	1	ff00ff00 ff0000ff
+PIECE 0 60px lime, 0 120px | plain run	I	ff0000ff	1	ff00ff00 ff0000ff
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | run in a run	P	ff0000ff	1	800000ff
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | run in a run	S	ffffff00	1	80ffff00
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | run in a run	I	ffff0000	1	80ff0000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | run in a run, inner inherits	P	ff0000ff	1	800000ff
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | run in a run, inner inherits	S	ffff0000	1	80ff0000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | run in a run, inner inherits	I	ffff0000	1	80ff0000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | half run	P	ff0000ff	1	800000ff
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | half run	S	80ff0000	1	40ff0000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | half run	I	80ff0000	1	40ff0000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | transparent run	P	ff0000ff	1	800000ff
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | transparent run	S	00000000	1	00000000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | transparent run	I	00000000	1	00000000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | half paragraph, full run	P	800000ff	1	400000ff
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | half paragraph, full run	S	ffff0000	1	80ff0000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | half paragraph, full run	I	ffff0000	1	80ff0000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | transparent paragraph, red run	P	00000000	1	00000000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | transparent paragraph, red run	S	ffff0000	1	80ff0000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | transparent paragraph, red run	I	ffff0000	1	80ff0000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | faded run	P	ff0000ff	1	800000ff
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | faded run	S	ffff0000	0.5	80ff0000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | faded run	I	ffff0000	0.5	80ff0000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | plain run	P	ff0000ff	1	800000ff
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | plain run	S	ff0000ff	1	800000ff
+PIECE 0 60px color-mix(in srgb, currentColor 50%, transparent) | plain run	I	ff0000ff	1	800000ff
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | run in a run	P	ff0000ff	1	ff008080
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | run in a run	S	ffffff00	1	ff80ff00
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | run in a run	I	ffff0000	1	ff808000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | run in a run, inner inherits	P	ff0000ff	1	ff008080
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | run in a run, inner inherits	S	ffff0000	1	ff808000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | run in a run, inner inherits	I	ffff0000	1	ff808000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | half run	P	ff0000ff	1	ff008080
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | half run	S	80ff0000	1	bf55aa00
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | half run	I	80ff0000	1	bf55aa00
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | transparent run	P	ff0000ff	1	ff008080
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | transparent run	S	00000000	1	8000ff00
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | transparent run	I	00000000	1	8000ff00
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | half paragraph, full run	P	800000ff	1	bf00aa55
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | half paragraph, full run	S	ffff0000	1	ff808000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | half paragraph, full run	I	ffff0000	1	ff808000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | transparent paragraph, red run	P	00000000	1	8000ff00
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | transparent paragraph, red run	S	ffff0000	1	ff808000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | transparent paragraph, red run	I	ffff0000	1	ff808000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | faded run	P	ff0000ff	1	ff008080
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | faded run	S	ffff0000	0.5	ff808000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | faded run	I	ffff0000	0.5	ff808000
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | plain run	P	ff0000ff	1	ff008080
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | plain run	S	ff0000ff	1	ff008080
+PIECE 0 60px color-mix(in srgb, currentColor 50%, lime) | plain run	I	ff0000ff	1	ff008080
+PIECE 0 60px lime | run in a run	P	ff0000ff	1	ff00ff00
+PIECE 0 60px lime | run in a run	S	ffffff00	1	ff00ff00
+PIECE 0 60px lime | run in a run	I	ffff0000	1	ff00ff00
+PIECE 0 60px lime | run in a run, inner inherits	P	ff0000ff	1	ff00ff00
+PIECE 0 60px lime | run in a run, inner inherits	S	ffff0000	1	ff00ff00
+PIECE 0 60px lime | run in a run, inner inherits	I	ffff0000	1	ff00ff00
+PIECE 0 60px lime | half run	P	ff0000ff	1	ff00ff00
+PIECE 0 60px lime | half run	S	80ff0000	1	ff00ff00
+PIECE 0 60px lime | half run	I	80ff0000	1	ff00ff00
+PIECE 0 60px lime | transparent run	P	ff0000ff	1	ff00ff00
+PIECE 0 60px lime | transparent run	S	00000000	1	ff00ff00
+PIECE 0 60px lime | transparent run	I	00000000	1	ff00ff00
+PIECE 0 60px lime | half paragraph, full run	P	800000ff	1	ff00ff00
+PIECE 0 60px lime | half paragraph, full run	S	ffff0000	1	ff00ff00
+PIECE 0 60px lime | half paragraph, full run	I	ffff0000	1	ff00ff00
+PIECE 0 60px lime | transparent paragraph, red run	P	00000000	1	ff00ff00
+PIECE 0 60px lime | transparent paragraph, red run	S	ffff0000	1	ff00ff00
+PIECE 0 60px lime | transparent paragraph, red run	I	ffff0000	1	ff00ff00
+PIECE 0 60px lime | faded run	P	ff0000ff	1	ff00ff00
+PIECE 0 60px lime | faded run	S	ffff0000	0.5	ff00ff00
+PIECE 0 60px lime | faded run	I	ffff0000	0.5	ff00ff00
+PIECE 0 60px lime | plain run	P	ff0000ff	1	ff00ff00
+PIECE 0 60px lime | plain run	S	ff0000ff	1	ff00ff00
+PIECE 0 60px lime | plain run	I	ff0000ff	1	ff00ff00
+RUNONLY slow true changed	P	ff00ff00	1	ff00ff00
+RUNONLY slow true changed	S	ffff0000	1	ffff0000
+RUNONLY frame 0	P	ff00ff00	1	ff00ff00
+RUNONLY frame 0	S	ffff0000	1	ffff0000
+RUNONLY frame 100	P	ff00ff00	1	ff00ff00
+RUNONLY frame 100	S	ff800080	1	ff800080
+RUNONLY frame 200	P	ff00ff00	1	ff00ff00
+RUNONLY frame 200	S	ff0000ff	1	ff0000ff
+RUNONLY frame 300	P	ff00ff00	1	ff00ff00
+RUNONLY frame 300	S	ff0000ff	1	ff0000ff
+RUNONLY slow false changed	P	ff00ff00	1	ff00ff00
+RUNONLY slow false changed	S	ff0000ff	1	ff0000ff
+# rows 164, painted differently 0
