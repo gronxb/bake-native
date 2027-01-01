@@ -58,7 +58,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 // @ts-ignore -- bake-native/compiler is built into packages/cli/dist/compiler.js without .d.ts
 import { parseSync } from 'bake-native/compiler';
-import { componentClassifier } from './lower-views.ts';
+import { classifyTags } from './lower-views.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -491,7 +491,7 @@ export function checkSource(code: string, file = 'App.tsrx'): AotFinding[] {
     return { line: lo + 1, column: offset - lineStarts[lo] + 1 };
   };
   const src = (n: any): string => code.slice(n.start, n.end);
-  const isComponent = componentClassifier(program);
+  const { isComponent, isView } = classifyTags(program);
   const short = (n: any, max = 48): string => {
     const s = src(n).replace(/\s+/g, ' ');
     return s.length > max ? s.slice(0, max - 1) + '…' : s;
@@ -898,11 +898,11 @@ export function checkSource(code: string, file = 'App.tsrx'): AotFinding[] {
             );
           }
           const canon = name === 'className' ? 'class' : name;
-          if (host && names.has(canon))
+          if ((host || isView(node)) && names.has(canon))
             report(
               'aot-control-flow',
               a,
-              `\`${name}\` is set twice on <${jsxName(node)}>.`,
+              `\`${name}\` is set twice on <${src(open.name)}>.`,
               RULE3_PROPS_WHY,
               'keep one of them',
             );

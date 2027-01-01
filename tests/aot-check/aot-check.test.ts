@@ -327,6 +327,40 @@ ${body}
   );
 });
 
+test('an attribute written twice on a View or Text is reported, with or without a spread between', () => {
+  const check = (body, imports = `import { Image, Text, View } from '@bake-native/octane';`) =>
+    checkSource(`${imports}\n\nexport function App(props) @{\n${body}\n}\n`, 'App.tsrx').map(
+      (f) => `${f.line}:${f.column} ${f.rule} ${f.message}`,
+    );
+  const twice = (at, name, tag) => `${at} aot-control-flow \`${name}\` is set twice on <${tag}>.`;
+
+  for (const tag of ['View', 'Text', 'view', 'text']) {
+    assert.deepEqual(check(`<${tag} class="a" class="b" />`), [twice('4:17', 'class', tag)]);
+    assert.deepEqual(check(`<${tag} class="a" {...props.rest} class="b" />`), [twice('4:33', 'class', tag)]);
+    assert.deepEqual(check(`<${tag} id="a" {...props.rest} id="b" />`), [twice('4:30', 'id', tag)]);
+    // `className` is another spelling of `class`.
+    assert.deepEqual(check(`<${tag} class="a" className="b" />`), [twice('4:17', 'className', tag)]);
+
+    // One attribute after a spread overrides the spread value, and one before it is a default.
+    assert.deepEqual(check(`<${tag} {...props.rest} class="a" />`), []);
+    assert.deepEqual(check(`<${tag} class="a" {...props.rest} id="b" />`), []);
+  }
+
+  // Each way to get the component: another name, a namespace, and a file with a scoped style.
+  assert.deepEqual(check(`<Box class="a" class="b" />`, `import { View as Box } from '@bake-native/octane';`), [
+    twice('4:16', 'class', 'Box'),
+  ]);
+  assert.deepEqual(check(`<Bake.Text class="a" class="b" />`, `import * as Bake from '@bake-native/octane';`), [
+    twice('4:22', 'class', 'Bake.Text'),
+  ]);
+  assert.deepEqual(check(`<><View class="a" class="b" /><style>.a { color: red; }</style></>`), [
+    twice('4:19', 'class', 'View'),
+  ]);
+
+  // A component of the app that is only called View is not the built-in one.
+  assert.deepEqual(check(`<View class="a" class="b" />`, `import { View } from './view.tsrx';`), []);
+});
+
 test('examples pass strict AOT (only the listed bake-allow sites) and @bake-native/octane has no findings', () => {
   const roots = readdirSync(join(repo, 'examples'))
     .map((d) => join(repo, 'examples', d))
