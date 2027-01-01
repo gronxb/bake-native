@@ -29,15 +29,10 @@ jobs:
           workspaces: native/rust -> target/tools
           shared-key: ci-js-rules-tools
           save-if: false
+      - uses: ./.github/actions/css-checker
       - name: The support list in the docs matches the allow lists (fix with pnpm support-list)
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
-          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
         run: pnpm check:support
       - name: The generated files are committed
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
-          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
         run: |
           pnpm support-list
           git diff --exit-code -- docs/content/docs/reference/support.mdx packages/core/src/native-globals.d.ts \

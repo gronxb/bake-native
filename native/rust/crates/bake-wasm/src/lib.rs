@@ -11,6 +11,7 @@
 
 mod compat;
 mod dto;
+mod first_screen;
 mod format;
 mod host;
 mod inspector;

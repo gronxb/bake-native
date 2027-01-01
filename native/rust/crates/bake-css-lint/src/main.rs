@@ -6,6 +6,7 @@
 //!
 //! `--supported-features`: the support data the docs are generated from (tools/native-support.ts).
 //! `--font-faces`: the `@font-face` rules of a stylesheet (stdin), as the bundle's `fonts` entries.
+//! `--first-screens`: which baked first screens show nothing before JavaScript runs (rule `first-screen-empty`).
 //! `--version`: what the tool was built for (`@bake-native/core`'s compat.json), checked by `bake`.
 
 use serde_json::{Value, json};
@@ -84,6 +85,22 @@ fn font_faces(css: &str) -> Value {
     )
 }
 
+/// stdin: one line of JSON, the size of each `.baked` file in bytes, then the files one after the other. Gives for
+/// each one whether it certainly shows nothing.
+fn first_screens(input: &[u8]) -> Result<Value, Box<dyn Error>> {
+    let end = input.iter().position(|&b| b == b'\n').ok_or("no line with the sizes of the files")?;
+    let mut files = &input[end + 1..];
+    let mut empty = Vec::new();
+    for size in serde_json::from_slice::<Vec<usize>>(&input[..end])? {
+        let (file, rest) = files.split_at_checked(size).ok_or("a screen is cut off")?;
+        files = rest;
+        let mut session = bake_wasm::StudioSession::new();
+        session.load_baked(file, None).map_err(|e| format!("a baked first screen does not load: {e:?}"))?;
+        empty.push(session.is_first_screen_empty());
+    }
+    Ok(json!(empty))
+}
+
 /// The diagnostics for one build input (see the module docs).
 fn lint(input: &str) -> Result<String, Box<dyn Error>> {
     let data: Value = serde_json::from_str(input)?;
@@ -113,6 +130,12 @@ fn run() -> Result<(), Box<dyn Error>> {
             let mut css = String::new();
             io::stdin().read_to_string(&mut css)?;
             println!("{}", font_faces(&css));
+            return Ok(());
+        }
+        Some("--first-screens") => {
+            let mut input = Vec::new();
+            io::stdin().read_to_end(&mut input)?;
+            println!("{}", first_screens(&input)?);
             return Ok(());
         }
         Some(other) => return Err(format!("unknown argument {other}").into()),

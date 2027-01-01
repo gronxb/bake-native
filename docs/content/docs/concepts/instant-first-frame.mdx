@@ -92,6 +92,31 @@ export function App({ name = 'there' }) @{
 App-level `bake: false` in [`bake.config.ts`](/docs/reference/config#bake) works only for non-Strong Octane apps.
 Native React and Strong Octane builds require a deterministic default, fallback, or per-screen `bake: false` in [`createRouter`](/docs/guides/screens).
 
+### Show something at once [#empty-first-screen]
+
+On iOS and Android, the baked screen is all your app shows until JavaScript has run. From the next release, the build fails with `first-screen-empty` when nothing on it can show on any device. The build checks the baked screens for macOS and Windows too.
+
+The error points to the root component. In an app with routes, it also names the route.
+
+| Passes | Fails when there is nothing else |
+|---|---|
+| Text, text fields, switches and other controls | Text that is empty, transparent or hidden |
+| An image, a gradient or a shadow | A view without a background or a border |
+| A box or a border in another color than the page | A box or a border in the color that your CSS gives the page |
+| An inline `<svg>` with a shape | An `<svg>` without a shape |
+| A native view, a `<Header>`, a `<TabBar>` | A native view with `display: none`, or a canvas view: JavaScript draws it |
+
+The build stops only when it is certain. So it also passes what can show later or on some devices: text in an `@media` rule, an `animation`, a `transition` or a route parameter.
+
+Some empty screens pass too. The build does not know sizes and places, so text under another box counts. So does one color over the whole screen, and a screen that is empty only in dark mode.
+
+To repair it, do one of these:
+
+- Render text or a placeholder at once, for example in the `<Suspense>` fallback (React) or the `@pending` branch (Octane).
+- Set `bake: false` on the route in [`createRouter`](/docs/guides/screens), or on the entry in [`screens`](/docs/reference/config-startup#screens).
+
+If the screen is empty on purpose, set [`allowEmptyFirstScreen: true`](/docs/reference/config-startup#allow-empty-first-screen).
+
 ### Dark mode [#dark-mode]
 
 The build draws the first screen in light mode. CSS recolors it at launch, so both modes start instantly:

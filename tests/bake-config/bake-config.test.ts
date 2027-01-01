@@ -135,7 +135,7 @@ test('a bad config is an error that names the file, line and column', (t) => {
     ],
     [
       "export default { tragets: ['web'] };\n",
-      /bake\.config\.ts:1:18: unknown key "tragets"; bake\.config\.ts has: renderer, reactNativeCompat, vite, targets, app, viewportFit, android, permissions, registries, direct, locales, intl, screens, bake, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins\r?\n?$/,
+      /bake\.config\.ts:1:18: unknown key "tragets"; bake\.config\.ts has: renderer, reactNativeCompat, vite, targets, app, viewportFit, android, permissions, registries, direct, locales, intl, screens, bake, allowEmptyFirstScreen, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins\r?\n?$/,
     ],
     [
       'export default { android: { minSdk: 27 } };\n',
