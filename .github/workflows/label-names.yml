@@ -1,0 +1,26 @@
+# Prints the names and descriptions that come from another element, on main. It is on this branch only.
+name: Names from another element
+on:
+  push:
+    branches: ['keep/label-names*']
+permissions:
+  contents: read
+env:
+  BASE: 883f12d4746eb8bd3d02bc9e919cc67646c55875
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: |
+          git -C tools worktree add -q ../par "$BASE"; git -C par rev-parse HEAD 'HEAD^{tree}'
+          cp tools/probe/rv_refs.rs par/native/rust/crates/bake-core/tests/; cd par/native/rust
+          cargo test --locked -p bake-core --features url-ffi --test rv_refs -- --nocapture 2>&1 | grep 'REF \|^error\|panicked\|test result' -A4
