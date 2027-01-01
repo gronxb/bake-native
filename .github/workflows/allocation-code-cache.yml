@@ -1,0 +1,56 @@
+# Not for main. Measures the code cache of the Android allocation tests before and after a change (#1736).
+# Nothing secret, nothing uploaded, no cache saved.
+name: Allocation code cache
+
+on:
+  push:
+    branches: ['keep/allocation-code-cache-1736*']
+
+permissions:
+  contents: read
+
+env:
+  BASE: bf8796a37c5c624ea682c1fbf776750dbe174ef8
+  COMMIT: 394f9719864555799089eae2dd44017c0a847205
+
+jobs:
+  measure:
+    name: ${{ matrix.side }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with:
+          path: code
+          ref: ${{ matrix.side == 'before' && env.BASE || env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+        with: { packages: 'platforms;android-37.0 build-tools;37.0.0' }
+      - name: Compile
+        run: native/android/gradlew --project-dir native/android --no-daemon :bakenative:compileDebugUnitTestKotlin :bakenative:compileDebugUnitTestJavaWithJavac 2>&1 | tail -15
+        shell: bash
+        working-directory: code
+      - name: Three runs
+        run: probe/probe.sh code ${{ matrix.side }} 3
+      - name: With an own JAVA_TOOL_OPTIONS
+        if: matrix.side == 'after'
+        run: probe/probe.sh code own-options 1 -XX:ReservedCodeCacheSize=200m
+      - name: Control, one object in each commit must fail
+        if: matrix.side == 'after'
+        working-directory: code
+        run: |
+          set -euo pipefail
+          f=native/android/bakenative/src/main/kotlin/com/bakenative/batch/BakeCommitBatchDecoder.kt
+          sed -i 's/^    private val input = BatchInput()$/&\n    @Volatile private var control: Any? = null/; s/^            input.bind(buffer, ops, ints, floats, ids, base, additions)$/&\n            control = Any()/' $f
+          git diff --stat; test "$(git diff --numstat | cut -f1)" = 2
+          if ../probe/probe.sh . control 1; then echo "the control was not seen"; exit 1; else echo "the control was seen"; fi
