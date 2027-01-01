@@ -334,6 +334,28 @@ fn an_error_of_a_microtask_is_told_after_the_one_of_the_listener_and_the_others_
     expect(MICROTASKS, &ran, &["from the first", "from the third"]);
 }
 
+/// The host takes the answer of a bundle as "the app has started", so an error of its microtasks counts too.
+#[test]
+fn the_first_error_of_a_bundle_or_its_microtasks_is_the_answer() {
+    const MICROTASKS: &str = "
+        queueMicrotask(() => { throw new Error('from the first'); });
+        queueMicrotask(() => { throw new Error('from the second'); });";
+    let own = format!("{MICROTASKS} throw new Error('from the bundle');");
+    for (source, answer, told) in [
+        (MICROTASKS, "from the first", &["from the second"][..]),
+        (&own, "from the bundle", &["from the first", "from the second"]),
+    ] {
+        let mut page = Page::new();
+        let error = page.eval(source).expect("the bundle failed");
+        assert!(error.contains(answer), "{error}");
+        let errors = page.errors();
+        assert_eq!(errors.len(), told.len(), "{errors:?}");
+        for (got, want) in std::iter::zip(&errors, told) {
+            assert!(got.contains(want), "{errors:?}");
+        }
+    }
+}
+
 #[test]
 fn a_microtask_that_always_queues_one_that_throws_does_not_hold_the_app() {
     for way in WAYS {
