@@ -37,11 +37,14 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
     const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
     const LINE: &str = "height: 100px; flex-shrink: 0";
-    let cases: [(&str, &[&str], f32, f32); 84] = [
+    let cases: [(&str, &[&str], f32, f32); 86] = [
         ("", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
         ("body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
+        // A margin in it is not part of what runs out of the box around it.
+        ("", &["height: 50px; flex-shrink: 0 > display: contents > width: 50px; height: 300px; margin-bottom: 200px; flex-shrink: 0"], 0., 140.),
+        ("", &["width: 50px; height: 50px; flex-shrink: 0 > display: contents > width: 300px; height: 30px; margin-right: 200px; flex-shrink: 0"], 20., 0.),
         (CUT, &[WIDE], 0., 340.),
         ("html { overflow: auto } body { overflow: clip }", &[WIDE], 0., 340.),
         ("body { overflow-x: hidden }", &[WIDE], 0., 340.),
@@ -447,6 +450,118 @@ fn a_transform_that_changes_without_a_layout_moves_the_end_of_the_page() {
             }
         }
     }
+}
+
+/// The box that a state moves, and how far the page scrolls then. One axis alone counts, an absolute box counts in spite of
+/// what cuts around it, and an animation counts when it is over, also when it ends where it stands. The numbers are of Chromium.
+#[test]
+fn each_way_to_move_a_box_without_a_layout_moves_the_end_of_the_page() {
+    const BOX: &str = "width: 50px; height: 50px; flex-shrink: 0";
+    const CUT: &str = "width: 100px; height: 50px; overflow: hidden; flex-shrink: 0 > position: absolute; width: 50px; height: 50px";
+    let mut wrong = vec![];
+    for (kid, hover, right, down) in [
+        (BOX, "transform: translateX(400px)", 170., 0.),
+        (BOX, "transform: translateY(400px)", 0., 290.),
+        (CUT, "transform: translateY(400px)", 0., 290.),
+        (BOX, "animation: stay 100ms linear forwards", 0., 290.),
+        (BOX, "animation: stay 100ms linear", 0., 0.),
+    ] {
+        // `stays`: the state ends in the middle, and the next one holds the box where it is.
+        for stays in [false, true] {
+            unsafe {
+                let states = format!(".state {{ transform: translateX(0) }} .state:hover {{ {hover} }} .state:active {{ transform: translateY(400px) }}");
+                let mut doc = page(&format!("body {{ margin: 0 }} @keyframes stay {{ from, to {{ transform: translateY(400px) }} }} {states}"), &[kid]);
+                let mut node = (&(*doc.root).children)[0];
+                if kid == CUT {
+                    node = (&(*node).children)[0];
+                }
+                doc.set_class_list(node, "state");
+                doc.commit(WINDOW.0, WINDOW.1);
+                let runs = doc.layout_runs;
+                doc.input.set_hover(node);
+                doc.commit(WINDOW.0, WINDOW.1);
+                for now in [0., 50.] {
+                    doc.tick_motion_and_flush(now);
+                }
+                if stays {
+                    doc.input.set_hover(null_mut());
+                    doc.input.set_active(node);
+                    doc.commit(WINDOW.0, WINDOW.1);
+                }
+                for now in [100., 150., 200.] {
+                    doc.tick_motion_and_flush(now);
+                }
+                let root = doc.root;
+                doc.scroll_to(root, 999., 999., false);
+                let (got, want) = (((*root).scroll_x, (*root).scroll_y), if stays { (0., 290.) } else { (right, down) });
+                let height = doc.host.page_heights.last().copied();
+                if got != want || want.1 > 0. && height != Some(WINDOW.1 + want.1) || doc.layout_runs != runs {
+                    wrong.push(format!("{kid}, {hover}, stays {stays}: scrolls {got:?}, not {want:?}, host {height:?}, {} layouts", doc.layout_runs - runs));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A page with a text in a box that a state draws elsewhere, 20 px high with lines of 20 px and ten letters.
+unsafe fn page_with_text(state: &str, words: usize) -> (Box<MockDoc>, *mut Node, *mut Node) {
+    let css = format!(
+        "html, body, #root {{ height: 100%; margin: 0 }} @keyframes stay {{ from, to {{ transform: translateY(100px) }} }}
+         .state {{ transform: translateX(0); transform-origin: 0 0 }} .state:hover {{ {state} }}"
+    );
+    let mut doc = page(&css, &["flex-shrink: 0"]);
+    let around = (&(*doc.root).children)[0];
+    doc.set_class_list(around, "state");
+    let text = doc.create_node(Tag::Text);
+    doc.set_attr(text, "style", Some("font-size: 16px; line-height: 20px; width: 100px; height: 20px; flex-shrink: 0"));
+    doc.insert_node(around, text, null_mut());
+    doc.set_text(text, &"ten letter".repeat(words));
+    doc.commit(WINDOW.0, WINDOW.1);
+    (doc, around, text)
+}
+
+/// A transform without a layout draws the text lower, and then fewer lines of it end inside the window. The page ends where
+/// that of a new document does, and lines that change nothing run no layout.
+#[test]
+fn a_longer_text_in_a_moved_box_moves_the_end_of_the_page() {
+    let mut wrong = vec![];
+    for state in ["transform: translateY(100px)", "transform: translateY(150px)", "transform: scale(3)", "animation: stay 100ms linear forwards"] {
+        unsafe {
+            // Each number of lines again after the state came: in the middle of an animation, and after it.
+            for (during, after) in [(1, 1), (1, 5), (5, 5), (5, 1), (3, 3)] {
+                let (mut doc, around, text) = page_with_text(state, 1);
+                let write = |doc: &mut MockDoc, words: usize, letter: &str| {
+                    let runs = doc.layout_runs;
+                    doc.set_text(text, &format!("{letter}en letter").repeat(words));
+                    doc.commit(WINDOW.0, WINDOW.1);
+                    doc.layout_runs - runs
+                };
+                assert_eq!(write(&mut doc, 2, "t"), 0, "SETUP: there is room");
+                doc.input.set_hover(around);
+                doc.commit(WINDOW.0, WINDOW.1);
+                doc.tick_motion_and_flush(0.);
+                doc.tick_motion_and_flush(50.);
+                write(&mut doc, during, "T");
+                doc.tick_motion_and_flush(100.);
+                doc.tick_motion_and_flush(200.);
+                write(&mut doc, after, "t");
+                let same = write(&mut doc, after, "T");
+                let (mut new, new_around, _) = page_with_text(state, after);
+                new.input.set_hover(new_around);
+                new.commit(WINDOW.0, WINDOW.1);
+                for now in [0., 100., 200.] {
+                    new.tick_motion_and_flush(now);
+                }
+                let (got, want) = (doc.content_height().max(WINDOW.1), new.content_height().max(WINDOW.1));
+                let told = doc.host.page_heights.last().map_or(WINDOW.1, |height| height.max(WINDOW.1));
+                if (got, told, same) != (want, want, 0) {
+                    wrong.push(format!("{state}: {during}, then {after} lines: {got}, host {told}, not {want}, {same} layouts for the same lines"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// Commits another style of `node`. How many offsets and heights of the page the host gets.

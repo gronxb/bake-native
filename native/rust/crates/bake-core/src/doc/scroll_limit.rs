@@ -201,6 +201,45 @@ mod tests {
         }
     }
 
+    /// The page asks for its end again only when a transform starts or ends at that end or past it.
+    #[test]
+    fn a_transform_inside_the_page_asks_for_no_end() {
+        unsafe {
+            // The window is 390 x 844. `size`: of the content beside the box of 50 x 50.
+            for (direction, size, to, asks) in [
+                ("ltr", "width: 20px; height: 20px", "20px, 200px", 0),
+                ("ltr", "width: 20px; height: 20px", "20px, 900px", 1),
+                ("ltr", "width: 20px; height: 20px", "400px, 0", 1),
+                ("ltr", "width: 20px; height: 2000px", "20px, 1500px", 0),
+                ("ltr", "width: 800px; height: 20px", "600px, 0", 0),
+                ("ltr", "width: 800px; height: 20px", "760px, 0", 1),
+                ("rtl", "width: 20px; height: 20px", "-20px, 200px", 0),
+                ("rtl", "width: 20px; height: 20px", "-400px, 0", 1),
+                ("rtl", "width: 800px; height: 20px", "-600px, 0", 0),
+            ] {
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                doc.load_stylesheet(&format!(
+                    "html {{ direction: {direction} }} body {{ margin: 0 }} .box {{ width: 50px; height: 50px; flex-shrink: 0; transform: translateX(0) }}
+                     .box:hover {{ transform: translate({to}) }}"
+                ));
+                let node = doc.create_node(Tag::View);
+                doc.set_class_list(node, "box");
+                let other = doc.create_node(Tag::View);
+                doc.set_attr(other, "style", Some(&format!("{size}; flex-shrink: 0")));
+                for child in [node, other] {
+                    doc.insert_node(doc.root, child, null_mut());
+                }
+                doc.commit(390., 844.);
+                let (asked, runs) = (doc.limits_asked, doc.layout_runs);
+                for hovered in [node, null_mut()] {
+                    doc.input.set_hover(hovered);
+                    doc.commit(390., 844.);
+                }
+                assert_eq!((doc.limits_asked - asked, doc.layout_runs - runs), (2 * asks, 0), "{direction}, {size}, {to}");
+            }
+        }
+    }
+
     #[test]
     fn only_an_offset_from_inside_moves_and_only_to_the_new_limit() {
         for old in [0., 150., 300.] {
