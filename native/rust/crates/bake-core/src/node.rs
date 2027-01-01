@@ -104,6 +104,8 @@ pub struct Node {
     pub generated: Option<GeneratedKind>,
     pub(crate) pending_pseudo_css: Option<Arc<bake_css::ComputedStyle>>,
     pub css_computed: Option<Arc<bake_css::ComputedStyle>>,
+    /// The font that a text without an element of its own took from the boxes around it at its last restyle.
+    pub(crate) run_font: RunFont,
     /// Laid-out content-box `(width, height)` for `@container` queries (`container-type != normal`).
     pub container_size: Option<(f32, f32)>,
 
@@ -199,6 +201,14 @@ pub struct Node {
     pub removed: bool,
 }
 
+/// What an anonymous text inherits that its [`InheritedStyle`] does not hold.
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct RunFont {
+    /// None: no box around the text has a style.
+    pub(crate) families: Option<Arc<Vec<String>>>,
+    pub(crate) synthesis: u8,
+}
+
 impl Node {
     /// Whether a transform can move this box without a commit, moved at the moment or not. Such a box is a
     /// stacking context, as with `will-change: transform`: what it holds must hang on its view to follow it.
@@ -246,6 +256,7 @@ impl Node {
             generated: None,
             pending_pseudo_css: None,
             css_computed: None,
+            run_font: RunFont::default(),
             container_size: None,
             computed,
             keyboard_y: 0.,

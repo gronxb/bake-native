@@ -16,22 +16,14 @@ pub(super) fn run_font(n: &Node) -> (&str, u8) {
 }
 
 pub(super) fn node_font_families(n: &Node) -> &[String] {
-    if let Some(cs) = &n.css_computed {
-        if !cs.font_family.is_empty() {
-            return cs.font_family.as_slice();
-        }
-    }
-    let mut anc = n.parent;
-    while !anc.is_null() {
-        let an = unsafe { &*anc };
-        if let Some(cs) = &an.css_computed {
-            if !cs.font_family.is_empty() {
-                return cs.font_family.as_slice();
-            }
-        }
-        anc = an.parent;
-    }
-    &[]
+    font_list(n).map_or(&[], |families| families.as_slice())
+}
+
+/// The `font-family` of the nearest style, that of `n` or of a box around it.
+pub(super) fn font_list(n: &Node) -> Option<&Arc<Vec<String>>> {
+    std::iter::successors(Some(n), |n| unsafe { n.parent.as_ref() })
+        .find_map(|n| n.css_computed.as_deref())
+        .map(|style| &style.font_family)
 }
 
 pub(super) unsafe fn single_line_height(
