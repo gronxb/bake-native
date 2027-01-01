@@ -51,6 +51,9 @@ impl<H: NativeHostConfig> Doc<H> {
             stats.host_calls += self.detach_view(node);
         }
         self.end_overscroll(node);
+        // Nothing in here is applied, so nothing else takes this mark away. The next change would stop at it and never
+        // reach the boxes around this one (`mark_dirty`).
+        (*node).dirty &= !DIRTY_SUBTREE;
         (*node).applied.place = PagePlace::ORIGIN;
         // The frame says "empty" from here on. The drawing does not: no ring equals this one, so a box that comes
         // back empty is drawn again.
@@ -121,6 +124,8 @@ impl<H: NativeHostConfig> Doc<H> {
             // would stay: only the view that leaves with the focus closes it.
             stats.host_calls += self.detach_view(node);
             self.clear_hidden_frames(node, stats);
+            // The host still has the old text. A stylesheet or a media query that shows this one again marks no text.
+            (*node).applied.text_applied &= dirty & DIRTY_TEXT == 0;
             (*node).dirty = 0;
             return;
         }
