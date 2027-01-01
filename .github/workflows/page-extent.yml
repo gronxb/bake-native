@@ -1,0 +1,22 @@
+name: How far a page scrolls
+on: { push: { branches: [keep/1723-tests-31] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never }
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: where the boxes are at the parent
+        run: |
+          git fetch -q --unshallow || true; cp .github/probe/box.rs "$RUNNER_TEMP/box.rs"
+          git checkout -q b9aa2451ae92b9675a46d7c1e2aa2149affbf75b && git rev-parse HEAD 'HEAD^{tree}'; cp "$RUNNER_TEMP/box.rs" native/rust/crates/bake-core/tests/zz_box.rs
+          if cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_box > "$RUNNER_TEMP/red" 2>&1; then exit 1; fi
+          cat "$RUNNER_TEMP/red"; grep -q 'of_the_page ... FAILED' "$RUNNER_TEMP/red"; rm native/rust/crates/bake-core/tests/zz_box.rs
+      - name: tests of bake-core
+        run: |
+          git checkout -q 20b320cc4dce3aab34a7fffea4a6c0be24c35fa3 && git rev-parse HEAD 'HEAD^{tree}'
+          cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-core -p bake-css -p bake-abi -p bake-host-android --features bake-core/url-ffi
