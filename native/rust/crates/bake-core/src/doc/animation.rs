@@ -107,7 +107,10 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
                 let view = (*node).view;
                 if (d & DIRTY_TRANSFORM) != 0 {
-                    self.apply_view_transform(node, false);
+                    let old = (*node).applied.transform.unwrap_or_default();
+                    if self.apply_view_transform(node, false) {
+                        self.note_transform(node, old);
+                    }
                 }
                 if d & DIRTY_VISUAL != 0 {
                     self.update_paint(node, false);
@@ -129,6 +132,10 @@ impl<H: NativeHostConfig> Doc<H> {
                     }
                 }
                 (*node).dirty &= !(DIRTY_TRANSFORM | DIRTY_VISUAL | DIRTY_TEXT);
+            }
+            if self.transform_changed {
+                self.limit_moved_page(&mut CommitStats::default());
+                self.tell_scroll_moves();
             }
             true
         };

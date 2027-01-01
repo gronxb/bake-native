@@ -30,7 +30,7 @@ use crate::tags::{
 };
 
 pub(crate) use measure::LayoutEnv;
-pub(crate) use page_root::{PageStyles, PlacedFrom, holder as page_holder};
+pub(crate) use page_root::{PageStyles, PlacedFrom, Sides, holder as page_holder};
 pub use measure::{MeasureWidth, HEADER_HEIGHT, LARGE_HEADER_HEIGHT};
 
 pub type LayoutNodeId = taffy::NodeId;
