@@ -1,0 +1,86 @@
+name: Probe page scroll
+on:
+  push:
+    branches: ['keep/page-scroll-1723-**']
+permissions:
+  contents: read
+env:
+  FIX: 9222666189135aeb455e9b249a6bfeb88ad44555
+  FIRST: 7f6a166aee118ca2ef8042f642cede3643d56ef9
+  BASE: f880b10e0df2930f5960ce61509e19b5078dd228
+  TESTS: native/rust/crates/bake-core/tests
+  GRID: ${{ github.workspace }}/probe/pages.txt
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && cargo --version
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          ref: ${{ env.FIX }}
+          path: fix
+      - working-directory: fix
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$FIX"
+      - name: Compile
+        working-directory: fix/native/rust
+        run: cargo test --no-run --locked -p bake-core --features url-ffi
+      - name: bake-core
+        working-directory: fix/native/rust
+        run: cargo test --no-fail-fast --locked -p bake-core --features url-ffi
+      - name: bake-abi
+        if: ${{ !cancelled() }}
+        working-directory: fix/native/rust
+        run: cargo test --no-fail-fast --locked -p bake-abi
+      - name: Pages
+        if: ${{ !cancelled() }}
+        working-directory: fix
+        run: |
+          cp ../probe/grid_fix.rs "$TESTS/zz_grid.rs"
+          cd native/rust && cargo test --locked -p bake-core --features url-ffi --test zz_grid -- --nocapture
+  before:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && cargo --version
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.BASE }}
+          path: base
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.FIRST }}
+          path: first
+      - run: |
+          for c in base first; do git -C $c rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C base rev-parse HEAD)" = "$BASE"
+          test "$(git -C first rev-parse HEAD)" = "$FIRST"
+      - name: Pages of the base
+        working-directory: base
+        run: |
+          cp ../probe/grid_before.rs "$TESTS/zz_grid.rs"
+          cd native/rust && cargo test --locked -p bake-core --features url-ffi --test zz_grid -- --nocapture
+      - name: Pages of the first version
+        working-directory: first
+        run: |
+          cp ../probe/grid_before.rs "$TESTS/zz_grid.rs"
+          cd native/rust && cargo test --locked -p bake-core --features url-ffi --test zz_grid -- --nocapture
+      - name: The new tests on the base fail
+        working-directory: base
+        run: |
+          cp ../probe/page_root_before.rs "$TESTS/page_root.rs"
+          cd native/rust
+          if cargo test --locked -p bake-core --features url-ffi --test page_root > ../../out.txt 2>&1; then cat ../../out.txt; exit 1; fi
+          cat ../../out.txt; grep -q 'test result: FAILED' ../../out.txt
