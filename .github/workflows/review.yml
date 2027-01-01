@@ -1,0 +1,44 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1716-h2']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0, CARGO_TERM_COLOR: never, HEAD_SHA: '5e700d72408e8c37c23a95133fa6dd76473d63a8', BASE_SHA: '0e0978fc42607457484710787093aaa4a3902461' }
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '5e700d72408e8c37c23a95133fa6dd76473d63a8', path: head, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commit
+        run: |
+          git -C head rev-parse HEAD 'HEAD^{tree}' HEAD^; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"
+          git -C head diff --stat HEAD^ HEAD; mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc -V
+          cp -r head r0; for d in r0; do cp probes/probe/rv_order.rs $d/native/rust/crates/bake-core/tests/; node probes/probe/mutants.mjs $d/native/rust check; done
+          node probes/probe/rand.mjs rand.json 14000 716090451; sha256sum rand.json; true
+      - name: Builds, side by side
+        run: |
+          b() { CARGO_TARGET_DIR="$RUNNER_TEMP/t$1" cargo test --manifest-path r$1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test paint_order --test rv_order --no-run > "$L/build$1.log" 2>&1 || { grep -E "^error" -A14 "$L/build$1.log" | head -120; return 1; }; }
+          (cd head && git fetch -q --depth 1 origin main:refs/remotes/origin/main && pnpm install --frozen-lockfile > "$L/install.log" 2>&1) & p=$!; b 0 & x=$!
+          r=0; wait $x || r=1; wait $p || { tail -40 "$L/install.log"; r=1; }; exit $r
+      - name: Tests, my cases, the page and its generator, side by side
+        run: |
+          t() { CARGO_TARGET_DIR="$RUNNER_TEMP/t0" cargo test --manifest-path r0/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi "$@"; }
+          page() { set -e; cd head; node tools/native-support.ts --check; node tools/doc-page.ts docs/content/docs/reference/support.mdx; node tools/check-changeset.ts --base "$BASE_SHA"
+            sed -i 's/that is sticky or has no/that is fixed or has no/' tools/native-support.ts; git diff --stat; if node tools/native-support.ts --check > "$L/control.txt" 2>&1; then echo "control not seen"; exit 1; fi; echo "control seen"; }
+          (page) > "$L/page.txt" 2>&1 & p=$!
+          r=0; t --test paint_order > "$L/paint_order.txt" 2>&1 || r=1; grep -E "test result|FAILED|^test a" "$L/paint_order.txt"
+          RV_IN=$PWD/rand.json RV_OUT=$PWD/rand.tsv t --test rv_order -- --nocapture > "$L/rv_rand.txt" 2>&1 || r=1; grep -E "test result" "$L/rv_rand.txt"; gzip -c rand.tsv > "$L/rand.tsv.gz"
+          wait $p || r=1; tail -20 "$L/page.txt"; exit $r
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
