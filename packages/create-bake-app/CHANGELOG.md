@@ -1,5 +1,12 @@
 # create-bake-app
 
+## 0.16.0
+
+### Patch Changes
+
+- d8765f2: Generated Android apps now tell you to run `pnpm build:android` before Kotlin compilation if `dist/android/app.hbc` is missing.
+- 4915832: Fix native builds of the React blank and router starters by moving the logo animation from the SVG to its enclosing view.
+
 ## 0.15.0
 
 ### Minor Changes

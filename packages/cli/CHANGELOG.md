@@ -1,5 +1,47 @@
 # bake-native
 
+## 0.16.0
+
+### Patch Changes
+
+- 23e038e: Android apps can set `BakeNativeRootView.onUncaughtError` to receive each full uncaught JavaScript error on the main thread, even when the error panel is off.
+- 7fc7c28: Keep the configured license name and source URL when an app supplies the missing license text for a bundled package. A license declared by the package still takes precedence.
+- ebbd224: Repeated imports of a native lazy chunk that failed during initialization now reject with the original error instead of returning partial exports.
+- c884bea: When an iOS or Android app replaces a built-in module, its package now lists the methods declared in the host schema. For example, if the host provides only `Linking.openURL`, `bake release check` rejects an update that requires `Linking.openSettings`.
+- 4d2b301: Keep calls to built-in methods such as `Linking.openURL` in update requirements even when the build host declares them. `bake release check` now rejects those updates if the installed app lacks the method.
+- 88fe7a2: Install native globals before loading app dependencies so libraries that capture Headers during import can make their first request.
+- 8c31f2a: Native builds now warn when Octane Picker or Slider uses `appearance="native"`. This option selects a browser control on the web and has no effect on iOS, Android, macOS or Windows.
+- 2ca4f06: Allow parallel builds to finish when another build has already published the same generated entry on Windows.
+- d25a635: Reload web modules when a Vite plugin watches a file with a native source extension, such as Swift, Kotlin or Rust.
+- 4a48f34: iOS: a SwiftUI `Toggle`, `Picker` or `TabView` goes back when your app does not take the new value, as a controlled checkbox does on the web. Before, the control kept the value of the tap until something else on its `Host` changed. The same is true for `Switch`, `Checkbox` and `Picker` of `@bake-native/react/ui` inside a `Host`. A `Toggle` without `isOn`, or a `Picker` or `TabView` without `selection`, keeps its own value, now also when something else on its `Host` changes. A `Switch` or `Checkbox` without `value` is off and goes back to off, as on the web and on Android. A second quick tap is never undone by the answer to the first one. Text fields, sliders and sheets work as before. `selection={null}` of a `Picker` means no choice, and the React type allows it.
+  
+  This needs an app that you build with this version. An app of version 0.13.0 that gets the new bundle by an update keeps its old behavior.
+- Updated dependencies [f781624]
+- Updated dependencies [606cc0a]
+- Updated dependencies [3663801]
+- Updated dependencies [cd70695]
+- Updated dependencies [ce4cbd4]
+- Updated dependencies [65a196c]
+- Updated dependencies [b417d4b]
+- Updated dependencies [43cb452]
+- Updated dependencies [2295787]
+- Updated dependencies [3aa81a2]
+- Updated dependencies [aa61ba7]
+- Updated dependencies [f63b7e0]
+- Updated dependencies [18b9f8b]
+- Updated dependencies [8c31f2a]
+- Updated dependencies [e2e8d9a]
+- Updated dependencies [aa61ba7]
+- Updated dependencies [2eb08e8]
+- Updated dependencies [ce02212]
+- Updated dependencies [994f96a]
+- Updated dependencies [b35829b]
+- Updated dependencies [4a48f34]
+  - @bake-native/compiler@0.16.0
+  - @bake-native/core@0.16.0
+  - @bake-native/bundler-vite@0.16.0
+  - @bake-native/codegen@0.16.0
+
 ## 0.15.0
 
 ### Minor Changes

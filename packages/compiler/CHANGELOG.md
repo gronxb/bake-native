@@ -1,5 +1,36 @@
 # @bake-native/compiler
 
+## 0.16.0
+
+### Minor Changes
+
+- b35829b: Pass `{ svgTag: 'path' }` as the third argument to `inlineStyleIssues` to check SVG declarations. Calls with one or two arguments keep the existing HTML checks and result type.
+  
+  React native builds now point to unsupported inline styles on SVG elements, including filters such as `blur(3px)`. Web builds are unchanged.
+
+### Patch Changes
+
+- f781624: Report unsupported native styles and pseudo-elements when an app calls getComputedStyle through globalThis or a static alias.
+- 18b9f8b: Report unused props on Octane web components imported through a namespace, and leave locally shadowed components alone.
+- 8c31f2a: Native builds now warn when Octane Picker or Slider uses `appearance="native"`. This option selects a browser control on the web and has no effect on iOS, Android, macOS or Windows.
+- 994f96a: Ignore invalid `@supports` rules with trailing tokens after a negated condition. Wrap the negation in parentheses to combine it with `and` or `or`.
+- Updated dependencies [606cc0a]
+- Updated dependencies [3663801]
+- Updated dependencies [cd70695]
+- Updated dependencies [ce4cbd4]
+- Updated dependencies [b417d4b]
+- Updated dependencies [43cb452]
+- Updated dependencies [2295787]
+- Updated dependencies [3aa81a2]
+- Updated dependencies [aa61ba7]
+- Updated dependencies [f63b7e0]
+- Updated dependencies [e2e8d9a]
+- Updated dependencies [aa61ba7]
+- Updated dependencies [2eb08e8]
+- Updated dependencies [ce02212]
+- Updated dependencies [4a48f34]
+  - @bake-native/core@0.16.0
+
 ## 0.15.0
 
 ### Patch Changes
