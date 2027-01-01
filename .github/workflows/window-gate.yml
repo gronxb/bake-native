@@ -19,24 +19,21 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - part: dev-browser
-            sha: 92b7b56feecc217034a238492ca1aae5a527bbfd
-            tree: 5dec0b8095993efb23269ca5dee92dde5cdc60cc
           - part: signal-engine
-            sha: feca7cae5e1fafd86a7f8a979c2c83595637638d
-            tree: 25f2cb8a980acebf0fd121d635e21759e55a43fb
+            sha: 794e2c170c4ad76efc6eec3cf952bae54650b214
+            tree: 2a2017ff475207f4ea2439d591388b293825ae0e
           - part: rust
-            sha: feca7cae5e1fafd86a7f8a979c2c83595637638d
-            tree: 25f2cb8a980acebf0fd121d635e21759e55a43fb
-          - part: list
-            sha: e9f9df8d95bfadaa62687ae90ac88cf975463ce8
-            tree: c7268629e1bde000981c8209daf5e856f8d42a1b
+            sha: 794e2c170c4ad76efc6eec3cf952bae54650b214
+            tree: 2a2017ff475207f4ea2439d591388b293825ae0e
+          - part: js
+            sha: 433536b4000b2888ed90b9ae960de0a856a5b6ee
+            tree: 963e7e483e45bc364b4cc3aefb2d8d14f3bc7ea9
           - part: signal-engine
-            sha: 37e97458a7ae0911f105b11090fe980f54a89b3c
-            tree: 25333bf34a734c579ad6932844b593793564d16a
+            sha: 12ead79a7af0de0a8ca9f98329bafe52715c05fa
+            tree: 978b132d0fa1ab17ca49ce3a914a7e077b45a860
           - part: rust
-            sha: 37e97458a7ae0911f105b11090fe980f54a89b3c
-            tree: 25333bf34a734c579ad6932844b593793564d16a
+            sha: 12ead79a7af0de0a8ca9f98329bafe52715c05fa
+            tree: 978b132d0fa1ab17ca49ce3a914a7e077b45a860
     runs-on: windows-2022
     timeout-minutes: 150
     defaults:
@@ -50,6 +47,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ matrix.sha }}
+          # check-repo-rules.test.ts compares with main.
+          fetch-depth: ${{ matrix.part == 'js' && '0' || '1' }}
           persist-credentials: false
       - name: Commit and tree
         run: |
@@ -182,40 +181,97 @@ jobs:
         shell: pwsh
         # The programs with their own main (last_window, window_focus, atlas_pictures) know no --list and simply run.
         run: cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --no-fail-fast -- --list
-      - name: Packages and CSS checker for the dev tests
+      - name: text_sent_once with its output
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: cargo test --manifest-path native/rust/Cargo.toml -p bake-core -p bake-jsi -p bake-host-gpui -p bake-wasm --test text_sent_once -- --nocapture --test-threads=1
+      - name: Runner script
+        if: matrix.part == 'signal-engine'
+        shell: pwsh
+        run: |
+          @'
+          param([string]$Process, [string]$Command)
+          $look = Start-Job -ArgumentList $Process {
+            param($name)
+            $seen = @{}
+            while ($true) {
+              foreach ($p in Get-Process -Name $name -ErrorAction SilentlyContinue) {
+                foreach ($m in $p.Modules) {
+                  if ($m.ModuleName -match '^(d3d|dxgi|dcomp)' -and -not $seen[$m.ModuleName]) {
+                    $seen[$m.ModuleName] = $true
+                    $m.ModuleName
+                  }
+                }
+              }
+              Start-Sleep -Milliseconds 400
+            }
+          }
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          Invoke-Expression $Command | Out-Host
+          $code = $LASTEXITCODE
+          "END exit code $code after $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s: $Command"
+          Stop-Job $look
+          "LOADED by ${Process}: $((Receive-Job $look -ErrorAction SilentlyContinue) -join ', ')"
+          exit $code
+          '@ | Set-Content "$env:RUNNER_TEMP\run.ps1"
+
+      # On the packages that the tests above have built.
+      - name: Programs, packages and CSS checker for desktop-issues
+        id: programs
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        timeout-minutes: 45
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo build --locked --manifest-path native/rust/Cargo.toml -p bake-core -p bake-jsi -p bake-host-gpui -p bake-wasm --bin bake_gpui_check --bin bake_desktop
+          pnpm check --only js-build --no-cache
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target-dir native/rust/target/tools -p bake-css-lint --bin bake-css-lint
+          "BAKE_CSS_LINT=$PWD\native\rust\target\tools\release\bake-css-lint.exe" >> $env:GITHUB_ENV
+          Get-Item native/rust/target/debug/bake_gpui_check.exe, native/rust/target/debug/bake_desktop.exe | Format-Table Name, Length, LastWriteTime
+      - name: desktop-issues
+        if: ${{ !cancelled() && steps.programs.outcome == 'success' }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP\run.ps1" "bake_desktop" "pnpm exec vitest run tests/e2e/desktop-issues.test.ts --reporter verbose"'
+      - name: Packages, CSS checker and Chromium for the JS tests
         id: js
-        if: startsWith(matrix.part, 'dev')
+        if: matrix.part == 'js'
         timeout-minutes: 30
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           pnpm check --only js-build --no-cache
           cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+          pnpm --filter @bake-native/e2e-tests exec playwright install chromium
+          git rev-parse origin/main
+      - name: css-rules.test.ts
+        if: ${{ !cancelled() && steps.js.outcome == 'success' }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: node node_modules/vitest/vitest.mjs run tests/fail-closed/css-rules.test.ts --reporter=verbose
+      - name: first-frame.test.ts
+        if: ${{ !cancelled() && steps.js.outcome == 'success' }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: node node_modules/vitest/vitest.mjs run tests/fail-closed/first-frame.test.ts --reporter=verbose
+      - name: check-repo-rules.test.ts
+        if: ${{ !cancelled() && steps.js.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: node node_modules/vitest/vitest.mjs run tools/check-repo-rules.test.ts --reporter=verbose
+      - name: debugger-frontend.test.ts
+        if: ${{ !cancelled() && steps.js.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: node node_modules/vitest/vitest.mjs run packages/debugger-frontend/test/debugger-frontend.test.ts --reporter=verbose
       - name: The dev tests in one set
-        if: ${{ !cancelled() && matrix.part == 'dev' && steps.js.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.js.outcome == 'success' }}
         timeout-minutes: 40
         run: |
           git ls-files packages/cli | grep -iE 'dev.*\.test\.ts$' > "$RUNNER_TEMP/dev.txt"
           wc -l < "$RUNNER_TEMP/dev.txt"
           node node_modules/vitest/vitest.mjs run $(cat "$RUNNER_TEMP/dev.txt") --reporter=verbose
-      - name: watch.test.ts alone
-        if: ${{ !cancelled() && matrix.part == 'dev' && steps.js.outcome == 'success' }}
-        timeout-minutes: 15
-        run: node node_modules/vitest/vitest.mjs run packages/cli/src/dev/watch.test.ts --reporter=verbose
-      - name: web-errors.test.ts alone
-        if: ${{ !cancelled() && matrix.part == 'dev' && steps.js.outcome == 'success' }}
-        timeout-minutes: 15
-        run: node node_modules/vitest/vitest.mjs run packages/cli/src/dev/web-errors.test.ts --reporter=verbose
-      # This file starts the Chromium of Playwright, which the run of the whole set did not have.
-      - name: Chromium of Playwright
-        id: chromium
-        if: matrix.part == 'dev-browser'
-        shell: pwsh
-        run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
-      - name: template-development.test.ts with the Chromium of Playwright
-        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
-        timeout-minutes: 15
-        run: node node_modules/vitest/vitest.mjs run packages/cli/test/template-development.test.ts --reporter=verbose
       - name: After the tests
         if: ${{ !cancelled() }}
         run: |
