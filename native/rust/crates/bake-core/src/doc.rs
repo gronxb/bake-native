@@ -536,7 +536,12 @@ pub unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
     ) {
         return text;
     }
-    match node.computed.inherited.white_space {
+    trimmed_item(text, node.computed.inherited.white_space)
+}
+
+/// A text that is an item of a flex or grid box, without the spaces at its ends that collapse.
+fn trimmed_item(text: &str, white_space: u8) -> &str {
+    match white_space {
         0 | 1 => text.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c')),
         4 => text.trim_matches(|c: char| matches!(c, ' ' | '\t')),
         _ => text,
