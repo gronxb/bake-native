@@ -44,6 +44,7 @@ impl DocCore {
             self.labels_dirty = false;
             self.mark_labelable_dirty();
         }
+        self.references.mark_asked();
         true
     }
 
