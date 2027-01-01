@@ -239,8 +239,8 @@ pub struct DocCore {
     refresh_writes: Vec<refresh::RefreshWrite>,
     page_background: page_background::PageBackground,
     page_style: Option<page_style::PageStyle>,
-    /// The boxes that the hosts hold in the window.
-    page_holds: crate::layout::PageHolds,
+    /// The boxes that the hosts hold in the window. None on nearly every page.
+    page_holds: Option<crate::layout::PageHolds>,
     /// See `page_start`: the layout it is from, and the answer.
     page_start: std::cell::Cell<(u64, f64)>,
     /// A commit without a layout changed a transform, which can move the end of the page.
@@ -336,7 +336,7 @@ impl DocCore {
             refresh_writes: Vec::new(),
             page_background: Default::default(),
             page_style: None,
-            page_holds: Default::default(),
+            page_holds: None,
             page_start: Default::default(),
             transform_changed: false,
             transform_run: 1,

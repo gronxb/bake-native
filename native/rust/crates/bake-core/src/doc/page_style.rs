@@ -383,15 +383,16 @@ impl DocCore {
         Some(PageReach { sides, content, html, body: range })
     }
 
-    /// Which boxes stay in the window while the page scrolls. The last layout and the transforms of now decide.
-    pub(super) unsafe fn page_holds_now(&self) -> PageHolds {
+    /// Which boxes stay in the window while the page scrolls. The last layout and the transforms of now decide. None: none.
+    pub(super) unsafe fn page_holds_now(&self) -> Option<PageHolds> {
         if !self.layout.page_has_limits() || self.wraps_content {
-            return PageHolds::default();
+            return None;
         }
         let (html, body) = self.page_reach().map_or_else(Default::default, |page| (page.html, page.body));
         // Less than a device pixel is no way to scroll.
         let scrolls = |way: f32| self.layout.grid().device(way) >= 1. - 1. / 128.;
-        self.layout.page_holds((scrolls(html.0), scrolls(html.1)), (scrolls(body.0), scrolls(body.1)))
+        let holds = self.layout.page_holds((scrolls(html.0), scrolls(html.1)), (scrolls(body.0), scrolls(body.1)));
+        (holds != PageHolds::default()).then_some(holds)
     }
 
     /// The boxes that the page itself places from `from`, absolute or fixed, however deep they are. The boxes around one

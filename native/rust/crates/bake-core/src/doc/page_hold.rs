@@ -1,7 +1,7 @@
 //! Keeps the boxes in the window that the page does not move ([`crate::layout::PageHolds`]), as a sticky box that sticks
 //! from the start. A host moves it with the scroll offset, and nothing crosses to it while the page scrolls.
 use super::*;
-use crate::layout::{PageHolds, PlacedFrom};
+use crate::layout::PlacedFrom;
 use crate::sticky::StickyConstraint;
 
 /// Further than any page goes.
@@ -43,11 +43,12 @@ impl DocCore {
     /// In which axes `node` stays in the window while the page scrolls. A box that the window itself places does in both
     /// without this.
     pub(super) unsafe fn held_on_page(&self, node: *const Node) -> (bool, bool) {
-        if self.page_holds == PageHolds::default() || (*node).is_root || self.overlays.is_open(node.cast_mut()) {
+        let Some(holds) = self.page_holds else { return (false, false) };
+        if (*node).is_root || self.overlays.is_open(node.cast_mut()) {
             return (false, false);
         }
         if let Some(i) = (*node).page_box() {
-            return self.page_holds.page_box(i);
+            return holds.page_box(i);
         }
         let position = (*node).computed.position;
         let from = match position {
@@ -57,7 +58,7 @@ impl DocCore {
             _ => PlacedFrom::Flow,
         };
         let block = if from == PlacedFrom::Flow { (*node).parent } else { containing_block_of(node, position) };
-        if block.is_null() || !(*block).is_root { (false, false) } else { self.page_holds.placed(from) }
+        if block.is_null() || !(*block).is_root { (false, false) } else { holds.placed(from) }
     }
 
     /// What the host gets for `node`, with `own` from its own style and its box in the content that scrolls.

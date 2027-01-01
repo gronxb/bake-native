@@ -445,7 +445,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 && (*node).paragraph.as_ref().is_some_and(|p| !p.box_paint.is_empty())
                 && (old_insets[0], old_insets[3]) != (snapped_insets[0], snapped_insets[3]);
             // An obsolete constraint goes first.
-            let sticky = if window_modal
+            let mut sticky = if window_modal
                 || ((*node).computed.position == POSITION_FIXED && has_fixed_cb_ancestor(node))
             {
                 None
@@ -465,7 +465,9 @@ impl<H: NativeHostConfig> Doc<H> {
                     &(*node).computed, in_port(my_in_scroll), in_port(sticky_limit), size, insets,
                 )
             };
-            let sticky = if window_modal { None } else { self.hold_on_page(node, sticky, my_in_scroll) };
+            if self.page_holds.is_some() && !window_modal {
+                sticky = self.hold_on_page(node, sticky, my_in_scroll);
+            }
             if sticky.is_none() {
                 stats.host_calls += self.clear_sticky(node);
             }
