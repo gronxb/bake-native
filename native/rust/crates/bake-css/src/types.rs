@@ -59,9 +59,10 @@ pub trait CssElement: Clone {
     fn state(&self) -> ElementState {
         ElementState::NONE
     }
-    /// Nearest ancestor size query container matching `name` (or any size container when `None`):
+    /// Nearest ancestor size query container matching `name` (or any size container when `None`), and with
+    /// `asks_height` only one that contains its height too:
     /// `(content_width_px, content_height_px, queries_both_axes)`.
-    fn container_query_size(&self, _name: Option<&str>) -> Option<(f64, f64, bool)> {
+    fn container_query_size(&self, _name: Option<&str>, _asks_height: bool) -> Option<(f64, f64, bool)> {
         None
     }
 }
