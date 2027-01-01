@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use std::ffi::CStr;
 use std::os::raw::c_char;
 
-use crate::doc::DocCore;
+use crate::doc::{DocCore, is_text_run};
 use crate::node::Node;
 use crate::screen::parse_screen_params_json;
 use crate::style_keys::{StyleKey, STYLE_KEY_COUNT, STYLE_SCHEMA_VERSION, UNIT_MAX, UNIT_UNSET};
@@ -513,6 +513,10 @@ pub fn load_baked_with_params(
             for &(name, val) in &item.attrs {
                 let resolved = substitute_baked_params(val, &params);
                 doc.set_attr(node, name, Some(&resolved));
+            }
+            // The file has no mark for an element without a text. Only a text without an element can be empty.
+            if !is_text_run(&*node) && (*node).text.as_deref() == Some("") {
+                (*node).text = None;
             }
             let parent_ptr = if item.parent == NO_PARENT {
                 root

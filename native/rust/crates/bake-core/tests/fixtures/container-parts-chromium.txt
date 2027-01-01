@@ -1,0 +1,237 @@
+//! Chromium 159.0.8154.6, headless, window 320 x 480 at a scale of 1, written by container-parts-chromium.mjs.
+//! ? condition
+//! style of the page | of the text in it | of the text in that one, which holds a part per condition | 1 for each part whose rule applies
+? (min-width: 150px)
+? (max-width: 150px)
+? (max-width: 400px)
+? (width >= 0px)
+? not (min-width: 150px)
+? not (max-width: 150px)
+? (min-width: 150px) or (max-width: 150px)
+? (min-width: 0px) and (max-width: 9999px)
+? (max-height: 100px)
+? (min-height: 100px)
+? not (min-height: 100px)
+? (orientation: landscape)
+? own (min-width: 150px)
+? own (max-width: 150px)
+? around (min-width: 150px)
+? around (max-width: 150px)
+? around (max-height: 250px)
+ |  | container: own / inline-size | 00000000000000000
+ |  | container: own / inline-size; display: block | 10110111000010000
+ |  | container: own / inline-size; display: block; width: 50%; padding-left: 20px | 01111011000001000
+ |  | container: own / inline-size; display: inline-block | 01111011000001000
+ |  | container: own / inline-size; display: inline-block; width: 200px | 10110111000010000
+ |  | container: own / inline-size; display: inline-block; width: 200px; height: 150px; box-sizing: content-box; padding: 5px | 10110111000010000
+ |  | container: own / inline-size; display: inline-flex; width: 160px | 10110111000010000
+ |  | container: own / inline-size; display: contents | 00000000000000000
+ |  | container: own / inline-size; display: none | 00000000000000000
+ |  | container: own / inline-size; position: absolute | 01111011000001000
+ |  | container: own / inline-size; position: absolute; width: 200px | 10110111000010000
+ |  | container: own / inline-size; display: flex; height: 60px | 10110111000010000
+ |  | container: own / inline-size; display: grid; height: 60px | 10110111000010000
+ | display: grid | container: own / inline-size | 10110111000010000
+ | display: grid | container: own / inline-size; display: inline-block | 10110111000010000
+ | display: grid | container: own / inline-size; display: contents | 00000000000000000
+ | display: flex; flex-direction: column | container: own / inline-size | 10110111000010000
+ | display: inline-block; width: 250px | container: own / inline-size | 00000000000000000
+ | display: inline-block; width: 250px | container: own / inline-size; display: block | 10110111000010000
+ |  | container: own / size | 00000000000000000
+ |  | container: own / size; display: block | 10110111101110000
+ |  | container: own / size; display: block; width: 50%; padding-left: 20px | 01111011101101000
+ |  | container: own / size; display: inline-block | 01111011101001000
+ |  | container: own / size; display: inline-block; width: 200px | 10110111101110000
+ |  | container: own / size; display: inline-block; width: 200px; height: 150px; box-sizing: content-box; padding: 5px | 10110111010110000
+ |  | container: own / size; display: inline-flex; width: 160px | 10110111101110000
+ |  | container: own / size; display: contents | 00000000000000000
+ |  | container: own / size; display: none | 00000000000000000
+ |  | container: own / size; position: absolute | 01111011101001000
+ |  | container: own / size; position: absolute; width: 200px | 10110111101110000
+ |  | container: own / size; display: flex; height: 60px | 10110111101110000
+ |  | container: own / size; display: grid; height: 60px | 10110111101110000
+ | display: grid | container: own / size | 10110111101110000
+ | display: grid | container: own / size; display: inline-block | 10110111101110000
+ | display: grid | container: own / size; display: contents | 00000000000000000
+ | display: flex; flex-direction: column | container: own / size | 10110111101110000
+ | display: inline-block; width: 250px | container: own / size | 00000000000000000
+ | display: inline-block; width: 250px | container: own / size; display: block | 10110111101110000
+container: around / size; height: 200px |  | container: own / inline-size | 00000000010100101
+container: around / size; height: 200px |  | container: own / inline-size; display: block | 10110111010110101
+container: around / size; height: 200px |  | container: own / inline-size; display: block; width: 50%; padding-left: 20px | 01111011010101101
+container: around / size; height: 200px |  | container: own / inline-size; display: inline-block | 01111011010101101
+container: around / size; height: 200px |  | container: own / inline-size; display: inline-block; width: 200px | 10110111010110101
+container: around / size; height: 200px |  | container: own / inline-size; display: inline-block; width: 200px; height: 150px; box-sizing: content-box; padding: 5px | 10110111010110101
+container: around / size; height: 200px |  | container: own / inline-size; display: inline-flex; width: 160px | 10110111010110101
+container: around / size; height: 200px |  | container: own / inline-size; display: contents | 00000000010100101
+container: around / size; height: 200px |  | container: own / inline-size; display: none | 00000000010100101
+container: around / size; height: 200px |  | container: own / inline-size; position: absolute | 01111011010101101
+container: around / size; height: 200px |  | container: own / inline-size; position: absolute; width: 200px | 10110111010110101
+container: around / size; height: 200px |  | container: own / inline-size; display: flex; height: 60px | 10110111010110101
+container: around / size; height: 200px |  | container: own / inline-size; display: grid; height: 60px | 10110111010110101
+container: around / size; height: 200px | display: grid | container: own / inline-size | 10110111010110101
+container: around / size; height: 200px | display: grid | container: own / inline-size; display: inline-block | 10110111010110101
+container: around / size; height: 200px | display: grid | container: own / inline-size; display: contents | 00000000010100101
+container: around / size; height: 200px | display: flex; flex-direction: column | container: own / inline-size | 10110111010110101
+container: around / size; height: 200px | display: inline-block; width: 250px | container: own / inline-size | 00000000010100101
+container: around / size; height: 200px | display: inline-block; width: 250px | container: own / inline-size; display: block | 10110111010110101
+container: around / size; height: 200px |  | container: own / size | 00000000000000101
+container: around / size; height: 200px |  | container: own / size; display: block | 10110111101110101
+container: around / size; height: 200px |  | container: own / size; display: block; width: 50%; padding-left: 20px | 01111011101101101
+container: around / size; height: 200px |  | container: own / size; display: inline-block | 01111011101001101
+container: around / size; height: 200px |  | container: own / size; display: inline-block; width: 200px | 10110111101110101
+container: around / size; height: 200px |  | container: own / size; display: inline-block; width: 200px; height: 150px; box-sizing: content-box; padding: 5px | 10110111010110101
+container: around / size; height: 200px |  | container: own / size; display: inline-flex; width: 160px | 10110111101110101
+container: around / size; height: 200px |  | container: own / size; display: contents | 00000000000000101
+container: around / size; height: 200px |  | container: own / size; display: none | 00000000000000101
+container: around / size; height: 200px |  | container: own / size; position: absolute | 01111011101001101
+container: around / size; height: 200px |  | container: own / size; position: absolute; width: 200px | 10110111101110101
+container: around / size; height: 200px |  | container: own / size; display: flex; height: 60px | 10110111101110101
+container: around / size; height: 200px |  | container: own / size; display: grid; height: 60px | 10110111101110101
+container: around / size; height: 200px | display: grid | container: own / size | 10110111101110101
+container: around / size; height: 200px | display: grid | container: own / size; display: inline-block | 10110111101110101
+container: around / size; height: 200px | display: grid | container: own / size; display: contents | 00000000000000101
+container: around / size; height: 200px | display: flex; flex-direction: column | container: own / size | 10110111101110101
+container: around / size; height: 200px | display: inline-block; width: 250px | container: own / size | 00000000000000101
+container: around / size; height: 200px | display: inline-block; width: 250px | container: own / size; display: block | 10110111101110101
+container: own / size; height: 200px |  | container: own / inline-size | 00000000010100000
+container: own / size; height: 200px |  | container: own / inline-size; display: block | 10110111010110000
+container: own / size; height: 200px |  | container: own / inline-size; display: block; width: 50%; padding-left: 20px | 01111011010101000
+container: own / size; height: 200px |  | container: own / inline-size; display: inline-block | 01111011010101000
+container: own / size; height: 200px |  | container: own / inline-size; display: inline-block; width: 200px | 10110111010110000
+container: own / size; height: 200px |  | container: own / inline-size; display: inline-block; width: 200px; height: 150px; box-sizing: content-box; padding: 5px | 10110111010110000
+container: own / size; height: 200px |  | container: own / inline-size; display: inline-flex; width: 160px | 10110111010110000
+container: own / size; height: 200px |  | container: own / inline-size; display: contents | 00000000010100000
+container: own / size; height: 200px |  | container: own / inline-size; display: none | 00000000010100000
+container: own / size; height: 200px |  | container: own / inline-size; position: absolute | 01111011010101000
+container: own / size; height: 200px |  | container: own / inline-size; position: absolute; width: 200px | 10110111010110000
+container: own / size; height: 200px |  | container: own / inline-size; display: flex; height: 60px | 10110111010110000
+container: own / size; height: 200px |  | container: own / inline-size; display: grid; height: 60px | 10110111010110000
+container: own / size; height: 200px | display: grid | container: own / inline-size | 10110111010110000
+container: own / size; height: 200px | display: grid | container: own / inline-size; display: inline-block | 10110111010110000
+container: own / size; height: 200px | display: grid | container: own / inline-size; display: contents | 00000000010100000
+container: own / size; height: 200px | display: flex; flex-direction: column | container: own / inline-size | 10110111010110000
+container: own / size; height: 200px | display: inline-block; width: 250px | container: own / inline-size | 00000000010100000
+container: own / size; height: 200px | display: inline-block; width: 250px | container: own / inline-size; display: block | 10110111010110000
+container: own / size; height: 200px |  | container: own / size | 00000000000000000
+container: own / size; height: 200px |  | container: own / size; display: block | 10110111101110000
+container: own / size; height: 200px |  | container: own / size; display: block; width: 50%; padding-left: 20px | 01111011101101000
+container: own / size; height: 200px |  | container: own / size; display: inline-block | 01111011101001000
+container: own / size; height: 200px |  | container: own / size; display: inline-block; width: 200px | 10110111101110000
+container: own / size; height: 200px |  | container: own / size; display: inline-block; width: 200px; height: 150px; box-sizing: content-box; padding: 5px | 10110111010110000
+container: own / size; height: 200px |  | container: own / size; display: inline-flex; width: 160px | 10110111101110000
+container: own / size; height: 200px |  | container: own / size; display: contents | 00000000000000000
+container: own / size; height: 200px |  | container: own / size; display: none | 00000000000000000
+container: own / size; height: 200px |  | container: own / size; position: absolute | 01111011101001000
+container: own / size; height: 200px |  | container: own / size; position: absolute; width: 200px | 10110111101110000
+container: own / size; height: 200px |  | container: own / size; display: flex; height: 60px | 10110111101110000
+container: own / size; height: 200px |  | container: own / size; display: grid; height: 60px | 10110111101110000
+container: own / size; height: 200px | display: grid | container: own / size | 10110111101110000
+container: own / size; height: 200px | display: grid | container: own / size; display: inline-block | 10110111101110000
+container: own / size; height: 200px | display: grid | container: own / size; display: contents | 00000000000000000
+container: own / size; height: 200px | display: flex; flex-direction: column | container: own / size | 10110111101110000
+container: own / size; height: 200px | display: inline-block; width: 250px | container: own / size | 00000000000000000
+container: own / size; height: 200px | display: inline-block; width: 250px | container: own / size; display: block | 10110111101110000
+display: block | container: own / inline-size; display: inline |  | 00000000000000000
+display: block | container: own / inline-size; display: inline-block |  | 01111011000001000
+display: block | container: own / inline-size |  | 10110111000010000
+display: block | container: own / inline-size; display: inline-flex |  | 01111011000001000
+display: block | container: own / inline-size; display: inline-block; width: 200px |  | 10110111000010000
+display: block | container: own / inline-size; display: inline-block; max-width: 50%; min-width: 100px; padding: 5px |  | 01111011000001000
+display: block | container: own / size; display: inline |  | 00000000000000000
+display: block | container: own / size; display: inline-block |  | 01111011101001000
+display: block | container: own / size |  | 10110111101110000
+display: block | container: own / size; display: inline-flex |  | 01111011101001000
+display: block | container: own / size; display: inline-block; width: 200px |  | 10110111101110000
+display: block | container: own / size; display: inline-block; max-width: 50%; min-width: 100px; padding: 5px |  | 01111011101101000
+display: block | display: contents | container: own / inline-size | 00000000000000000
+display: block | display: contents | container: own / inline-size; display: inline-block | 01111011000001000
+display: block | display: contents | container: own / inline-size; display: block | 10110111000010000
+display: inline | container: own / inline-size; display: inline |  | 00000000000000000
+display: inline | container: own / inline-size; display: inline-block |  | 01111011000001000
+display: inline | container: own / inline-size |  | 10110111000010000
+display: inline | container: own / inline-size; display: inline-flex |  | 01111011000001000
+display: inline | container: own / inline-size; display: inline-block; width: 200px |  | 10110111000010000
+display: inline | container: own / inline-size; display: inline-block; max-width: 50%; min-width: 100px; padding: 5px |  | 01111011000001000
+display: inline | container: own / size; display: inline |  | 00000000000000000
+display: inline | container: own / size; display: inline-block |  | 01111011101001000
+display: inline | container: own / size |  | 10110111101110000
+display: inline | container: own / size; display: inline-flex |  | 01111011101001000
+display: inline | container: own / size; display: inline-block; width: 200px |  | 10110111101110000
+display: inline | container: own / size; display: inline-block; max-width: 50%; min-width: 100px; padding: 5px |  | 01111011101101000
+display: inline | display: contents | container: own / inline-size | 00000000000000000
+display: inline | display: contents | container: own / inline-size; display: inline-block | 01111011000001000
+display: inline | display: contents | container: own / inline-size; display: block | 10110111000010000
+display: inline-block | container: own / inline-size; display: inline |  | 00000000000000000
+display: inline-block | container: own / inline-size; display: inline-block |  | 01111011000001000
+display: inline-block | container: own / inline-size |  | 10110111000010000
+display: inline-block | container: own / inline-size; display: inline-flex |  | 01111011000001000
+display: inline-block | container: own / inline-size; display: inline-block; width: 200px |  | 10110111000010000
+display: inline-block | container: own / inline-size; display: inline-block; max-width: 50%; min-width: 100px; padding: 5px |  | 01111011000001000
+display: inline-block | container: own / size; display: inline |  | 00000000000000000
+display: inline-block | container: own / size; display: inline-block |  | 01111011101001000
+display: inline-block | container: own / size |  | 10110111101110000
+display: inline-block | container: own / size; display: inline-flex |  | 01111011101001000
+display: inline-block | container: own / size; display: inline-block; width: 200px |  | 10110111101110000
+display: inline-block | container: own / size; display: inline-block; max-width: 50%; min-width: 100px; padding: 5px |  | 01111011101101000
+display: inline-block | display: contents | container: own / inline-size | 00000000000000000
+display: inline-block | display: contents | container: own / inline-size; display: inline-block | 01111011000001000
+display: inline-block | display: contents | container: own / inline-size; display: block | 10110111000010000
+display: flex | container: own / inline-size; display: inline |  | 10110111000010000
+display: flex | container: own / inline-size; display: inline-block |  | 10110111000010000
+display: flex | container: own / inline-size |  | 10110111000010000
+display: flex | container: own / inline-size; display: inline-flex |  | 10110111000010000
+display: flex | container: own / inline-size; display: inline-block; width: 200px |  | 10110111000010000
+display: flex | container: own / inline-size; display: inline-block; max-width: 50%; min-width: 100px; padding: 5px |  | 11110011000011000
+display: flex | container: own / size; display: inline |  | 10110111101110000
+display: flex | container: own / size; display: inline-block |  | 10110111101110000
+display: flex | container: own / size |  | 10110111101110000
+display: flex | container: own / size; display: inline-flex |  | 10110111101110000
+display: flex | container: own / size; display: inline-block; width: 200px |  | 10110111101110000
+display: flex | container: own / size; display: inline-block; max-width: 50%; min-width: 100px; padding: 5px |  | 11110011101111000
+display: flex | display: contents | container: own / inline-size | 10110111000010000
+display: flex | display: contents | container: own / inline-size; display: inline-block | 10110111000010000
+display: flex | display: contents | container: own / inline-size; display: block | 10110111000010000
+ | display: flex | container: own / inline-size | 01111011000001000
+ | display: flex | container: own / inline-size; display: inline | 01111011000001000
+ | display: flex | container: own / inline-size; width: 200px | 10110111000010000
+ | display: flex | container: own / inline-size; flex-grow: 1 | 10110111000010000
+ | display: flex | container: own / inline-size; min-width: 160px; padding: 5px | 11110011000011000
+ | display: inline-flex | container: own / inline-size | 01111011000001000
+ | display: inline-flex | container: own / inline-size; display: inline | 01111011000001000
+ | display: inline-flex | container: own / inline-size; width: 200px | 10110111000010000
+ | display: inline-flex | container: own / inline-size; flex-grow: 1 | 10110111000010000
+ | display: inline-flex | container: own / inline-size; min-width: 160px; padding: 5px | 11110011000011000
+ | display: flex; height: 120px | container: own / inline-size | 01111011000001000
+ | display: flex; height: 120px | container: own / inline-size; display: inline | 01111011000001000
+ | display: flex; height: 120px | container: own / inline-size; width: 200px | 10110111000010000
+ | display: flex; height: 120px | container: own / inline-size; flex-grow: 1 | 10110111000010000
+ | display: flex; height: 120px | container: own / inline-size; min-width: 160px; padding: 5px | 11110011000011000
+flex-direction: row | container: own / inline-size |  | 01111011000001000
+ | container: around / inline-size; position: absolute | container: own / inline-size; display: block | 01111011000001010
+ | container: around / inline-size; position: absolute | container: own / inline-size; display: block; width: 50% | 01111011000001010
+flex-direction: row | container: around / inline-size; display: flex | container: own / inline-size; display: block | 01111011000001010
+flex-direction: row | container: around / inline-size; display: flex | container: own / inline-size; display: block; width: 50% | 01111011000001010
+ | container: around / inline-size; width: 120px | container: own / inline-size; display: block | 01111011000001010
+ | container: around / inline-size; width: 120px | container: own / inline-size; display: block; width: 50% | 01111011000001010
+ | container: around / inline-size; display: inline-block | container: own / inline-size; display: block | 10110111000010100
+ | container: around / inline-size; display: inline-block | container: own / inline-size; display: block; width: 50% | 10110111000010100
+ | display: flex | container: own / size | 01111011101001000
+ | display: flex | container: own / size; display: inline | 01111011101001000
+ | display: flex | container: own / size; width: 200px | 10110111101110000
+ | display: flex | container: own / size; flex-grow: 1 | 10110111101110000
+ | display: flex | container: own / size; min-width: 160px; padding: 5px | 11110011101111000
+ | display: inline-flex | container: own / size | 01111011101001000
+ | display: inline-flex | container: own / size; display: inline | 01111011101001000
+ | display: inline-flex | container: own / size; width: 200px | 10110111101110000
+ | display: inline-flex | container: own / size; flex-grow: 1 | 10110111101110000
+ | display: inline-flex | container: own / size; min-width: 160px; padding: 5px | 11110011101111000
+flex-direction: row | container: own / size |  | 01111011101001000
+ | container: around / inline-size; position: absolute | container: own / size; display: block | 01111011101001010
+ | container: around / inline-size; position: absolute | container: own / size; display: block; width: 50% | 01111011101001010
+flex-direction: row | container: around / inline-size; display: flex | container: own / size; display: block | 01111011101001010
+flex-direction: row | container: around / inline-size; display: flex | container: own / size; display: block; width: 50% | 01111011101001010
+ | container: around / inline-size; width: 120px | container: own / size; display: block | 01111011101101010
+ | container: around / inline-size; width: 120px | container: own / size; display: block; width: 50% | 01111011101101010
+ | container: around / inline-size; display: inline-block | container: own / size; display: block | 10110111101110100
+ | container: around / inline-size; display: inline-block | container: own / size; display: block; width: 50% | 10110111101110100
