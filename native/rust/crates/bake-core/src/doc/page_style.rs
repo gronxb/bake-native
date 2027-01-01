@@ -3,7 +3,7 @@
 //! paint themselves are up to three generated boxes, the first children of the root node.
 use super::*;
 use crate::css_bridge::{PageLooks, page_box_style, page_looks};
-use crate::events::transformed_right;
+use crate::events::transformed_end;
 use crate::layout::{PageStyles, PlacedFrom, page_holder};
 use crate::node::GeneratedKind;
 use crate::style::StyleSpecified;
@@ -92,21 +92,23 @@ impl DocCore {
             reach = [(f32::INFINITY, f32::INFINITY), (f32::INFINITY, f32::INFINITY), (0., 0.)];
         }
         let mut end = (self.layout.page_boxes_right(), 0f32);
-        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], &reach, &mut end);
+        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], (0., 0.), &reach, &mut end);
         if self.page_style.as_ref().is_some_and(|page| page.holds_sideways) {
             end.0 = 0.;
         }
         (end.0, self.layout.page_end(end.1, self.viewport_h))
     }
 
-    /// Takes `end` as far as each child of the page reaches. `reach`: how far one can take it, by what it is placed from.
-    unsafe fn extend_page(&self, children: &[*mut Node], reach: &[(f32, f32); 3], end: &mut (f32, f32)) {
+    /// Takes `end` as far as each child of the page reaches. `from`: where their parent starts. `reach`: how far one can
+    /// take it, by what it is placed from.
+    unsafe fn extend_page(&self, children: &[*mut Node], from: (f32, f32), reach: &[(f32, f32); 3], end: &mut (f32, f32)) {
         for &c in children {
             if c.is_null() || (*c).removed || (*c).computed.is_hidden() {
                 continue;
             }
             if (*c).computed.display == DISPLAY_CONTENTS {
-                self.extend_page(&(*c).children, reach, end);
+                let f = (*c).applied.frame.unwrap_or_default();
+                self.extend_page(&(*c).children, (from.0 + f.x, from.1 + f.y), reach, end);
                 continue;
             }
             let reach = match (*c).computed.position {
@@ -123,7 +125,13 @@ impl DocCore {
                 let f = self.layout.frame((*c).layout_id);
                 Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
             });
-            *end = (end.0.max(reach.0.min(transformed_right(&*c, f))), end.1.max(reach.1.min(f.y + f.h)));
+            let f = Frame { x: from.0 + f.x, y: from.1 + f.y, ..f };
+            end.1 = end.1.max(reach.1.min(f.y + f.h));
+            // No page scrolls up to what lies above it, or sideways to a box without an area.
+            let (right, bottom) = transformed_end(&*c, f);
+            if bottom > 0. && (f.w > 0. && f.h > 0. || !(*c).children.is_empty()) {
+                end.0 = end.0.max(reach.0.min(right));
+            }
         }
     }
 

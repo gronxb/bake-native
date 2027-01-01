@@ -626,7 +626,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
     const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
     const LINE: &str = "height: 100px; flex-shrink: 0";
-    let cases: [(&str, &[&str], f32, f32); 27] = [
+    let cases: [(&str, &[&str], f32, f32); 35] = [
         ("", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
@@ -658,6 +658,17 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         ("", &["width: 100px; height: 50px; transform: translateX(300px)"], 120., 0.),
         ("", &["width: 200px; height: 50px; margin-left: 200px"], 120., 0.),
         ("body { width: 400px }", &[LINE], 120., 0.),
+        // Without an area nothing counts, and nothing that lies above the page.
+        ("", &["width: 600px; height: 0"], 0., 0.),
+        ("body { width: 400px }", &[FIXED], 0., 0.),
+        ("", &[LINE, "position: absolute; top: -50px; left: 0; width: 600px; height: 50px"], 0., 0.),
+        ("html { overflow: auto } body { position: absolute; top: -100px; width: 400px }", &[LINE], 0., 0.),
+        // A body that scrolls keeps what is fixed in it.
+        ("html { overflow: auto } body { overflow: auto; transform: translateX(0) }", &[LINE, FIXED], 0., 0.),
+        // A parent without a box of its own, in a page that starts beside the corner of the window.
+        ("body { margin: 20px 40px }", &["display: contents > width: 600px; height: 500px; flex-shrink: 0"], 360., 380.),
+        ("body { margin: 20px 40px }", &["display: contents > position: absolute; top: 0; left: 0; width: 600px; height: 500px"], 320., 340.),
+        ("body { position: relative; left: 40px }", &["display: contents > width: 400px; height: 50px; transform: scale(2)"], 360., 0.),
     ];
     let mut wrong = vec![];
     for (css, kids, right, down) in cases {

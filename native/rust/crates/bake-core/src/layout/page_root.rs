@@ -35,6 +35,9 @@ pub(super) struct PageBoxes {
     grows: bool,
     /// Whether `body` cuts off what runs out of it, sideways and below (`overflow` that the window did not take).
     cuts: (bool, bool),
+    /// Whether `body` scrolls by itself, sideways and down, as no host does. What is in it moves the page instead, except
+    /// what is fixed in it.
+    scrolls: (bool, bool),
     /// Whether `body` cuts or one of the three is `position: fixed`. On nearly every page nothing asks further.
     limits: bool,
 }
@@ -65,8 +68,8 @@ impl TaffyLayout {
         for (outer, inner) in [(window, ids[0]), (ids[0], ids[1]), (ids[1], ids[2])] {
             let _ = self.tree.set_children(outer, &[inner]);
         }
-        let (cuts, limits) = ((false, false), false);
-        self.page = Some(PageBoxes { window, ids, holder: 2, body: true, hidden: false, grows: false, cuts, limits });
+        let (cuts, scrolls, limits) = ((false, false), (false, false), false);
+        self.page = Some(PageBoxes { window, ids, holder: 2, body: true, hidden: false, grows: false, cuts, scrolls, limits });
         window
     }
 
@@ -131,6 +134,7 @@ impl TaffyLayout {
         page.hidden = styles.iter().any(|style| style.display == DISPLAY_NONE);
         page.grows = styles[0].height == Dim::Auto;
         page.cuts = (body && styles[1].overflow_x == 1, body && styles[1].overflow_y == 1);
+        page.scrolls = (body && styles[1].overflow_x == 2, body && styles[1].overflow_y == 2);
         page.limits = page.cuts != (false, false) || styles.iter().any(|style| style.position == POSITION_FIXED);
         self.page = Some(page);
         changed
@@ -199,15 +203,17 @@ impl TaffyLayout {
         }
         match self.page_chain(page, from, page.holder + 1) {
             (_, true) => (0., 0.),
-            (true, _) => self.body_cut(page),
+            (true, _) => self.body_cut(page, from),
             _ => ALL,
         }
     }
 
-    /// Where `body` cuts off what runs out of it, to the right and below.
-    fn body_cut(&self, page: &PageBoxes) -> (f32, f32) {
+    /// Where `body` cuts off what is placed from `from` and runs out of it, to the right and below.
+    fn body_cut(&self, page: &PageBoxes, from: PlacedFrom) -> (f32, f32) {
         let (x, y) = self.page_box_end(page, 1);
-        (if page.cuts.0 { x } else { f32::INFINITY }, if page.cuts.1 { y } else { f32::INFINITY })
+        let fixed = from == PlacedFrom::Fixed;
+        let end = |cuts: bool, scrolls: bool, end: f32| if cuts || fixed && scrolls { end } else { f32::INFINITY };
+        (end(page.cuts.0, page.scrolls.0, x), end(page.cuts.1, page.scrolls.1, y))
     }
 
     /// Where box `i` of the page ends in the window, to the right and below.
@@ -223,9 +229,14 @@ impl TaffyLayout {
     pub(crate) fn page_boxes_right(&self) -> f32 {
         let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return 0. };
         (0..=page.holder).filter(|&i| i != 1 || page.body).fold(0., |right, i| {
-            let (in_body, on_window) = self.page_chain(page, self.placed_from(page, i), i);
-            let end = if on_window { 0. } else { self.page_box_end(page, i).0 };
-            right.max(if in_body { end.min(self.body_cut(page).0) } else { end })
+            let from = self.placed_from(page, i);
+            let (in_body, on_window) = self.page_chain(page, from, i);
+            let (end, bottom) = self.page_box_end(page, i);
+            let area = self.tree.layout(page.ids[i]).is_ok_and(|l| l.size.width > 0. && l.size.height > 0.);
+            if on_window || !area || bottom <= 0. {
+                return right;
+            }
+            right.max(if in_body { end.min(self.body_cut(page, from).0) } else { end })
         })
     }
 
