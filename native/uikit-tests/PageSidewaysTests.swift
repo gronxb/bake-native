@@ -11,6 +11,7 @@ final class PageSidewaysTests: XCTestCase {
   /// The styles, the position of the child of 600, how far the app scrolls sideways, and whether a finger does.
   private let cases: [(css: String, position: String, range: CGFloat, finger: Bool)] = [
     ("", "static", 320, true),
+    ("", "absolute", 320, true),
     ("", "fixed", 0, false),
     ("body { overflow-x: hidden }", "static", 320, false),
     ("body { overflow-x: hidden }", "absolute", 320, false),

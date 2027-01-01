@@ -213,7 +213,7 @@ impl DocCore {
                     continue;
                 }
             }
-            let w = if ends.spreads[kind] { self.layout.grid().css(self.layout.spread((*c).layout_id).1).max(f.w) } else { f.w };
+            let w = if ends.spreads[kind] { self.layout.spread_right((*c).layout_id).max(f.w) } else { f.w };
             let (right, down) = (reach.0.min(transformed_right(&*c, f, w)), reach.1.min(f.y + f.h));
             let end = if !ends.alone[kind] {
                 &mut ends.held

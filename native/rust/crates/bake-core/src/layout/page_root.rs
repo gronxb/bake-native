@@ -224,14 +224,19 @@ impl TaffyLayout {
 
     /// How far a child of the page goes with what runs out of it, from its left edge to the left (0 or less) and to the
     /// right, in device pixels (CSS Overflow 3 §2.2).
-    pub(crate) fn spread(&self, id: LayoutNodeId) -> (f32, f32) {
+    fn spread(&self, id: LayoutNodeId) -> (f32, f32) {
         let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return (0., 0.) };
-        let keeps = self.scrolls(id) || style.overflow().x != Overflow::Visible || style.contain().contains_scrollable_overflow();
+        let keeps = self.scrolls(id) || style.overflow().x != taffy::Overflow::Visible || style.contain().contains_scrollable_overflow();
         if keeps {
             return (0., l.size.width);
         }
         let (left, right) = (l.scrollable_overflow_rect.left(), l.scrollable_overflow_rect.right());
         ((l.border.left + left).min(0.), (l.border.left + right).max(l.size.width))
+    }
+
+    /// How far a child of the page goes to the right of its left edge with what runs out of it.
+    pub(crate) fn spread_right(&self, id: LayoutNodeId) -> f32 {
+        self.grid.css(self.spread(id).1)
     }
 
     /// Where a box that the window places starts with what runs out of it, in device pixels. None: it does not count.
