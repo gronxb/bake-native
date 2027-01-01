@@ -248,7 +248,7 @@ impl DocCore {
         let mut metrics = self.layout.scroll_metrics(n.layout_id);
         if n.is_root {
             // The layout of the window counts neither what overflows to its left nor what it places itself.
-            let sideways = (self.page_extent().width - self.viewport_w).max(0.);
+            let sideways = if n.scroll_limit.0.is_finite() { n.scroll_limit.0.abs() } else { 0. };
             metrics.0.0 += sideways - metrics.1.0;
             metrics.1.0 = sideways;
         }

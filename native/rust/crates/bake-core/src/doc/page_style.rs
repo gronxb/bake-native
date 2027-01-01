@@ -3,7 +3,7 @@
 //! paint themselves are up to three generated boxes, the first children of the root node.
 use super::*;
 use crate::css_bridge::{PageLooks, page_box_style, page_looks};
-use crate::events::transformed_right;
+use crate::events::node_local_transform;
 use crate::layout::{PageStyles, PlacedFrom, page_holder};
 use crate::node::GeneratedKind;
 use crate::style::StyleSpecified;
@@ -43,6 +43,18 @@ struct PageEnds {
     alone_end: (f32, f32),
     /// Where the page starts when it reads from right to left.
     right_edge: Option<f32>,
+}
+
+/// What a child lies in.
+#[derive(Clone, Copy)]
+struct Around {
+    /// From here to the window, with the transforms. `top`: the same down, without them.
+    at: Transform2D,
+    top: f32,
+    /// What the page places a child from that is in the flow, absolute or fixed.
+    kinds: [usize; 3],
+    /// Whether the children count down too. What runs out of a box with an area [`TaffyLayout::page_end`] has.
+    down: bool,
 }
 
 /// The three boxes. Without a stylesheet each fills the one around it, or is as high as its content in a root that
@@ -122,7 +134,8 @@ impl DocCore {
             ends.alone = kinds.map(|from| self.layout.page_holds_none(from));
             ends.spreads = kinds.map(|from| self.layout.page_spreads(from));
         }
-        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], (0., 0.), [0, 1, 2], &mut ends);
+        let around = Around { at: Transform2D::IDENTITY, top: 0., kinds: [0, 1, 2], down: true };
+        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], around, &mut ends);
         let (boxes, PageEnds { held, alone_end, right_edge, .. }) = (self.layout.page_boxes_end(), ends);
         // Nothing scrolls to what ends above the page or before its start. That goes for all that the page holds as one.
         let is_below = wraps || held.1.max(boxes.1) > 0.;
@@ -144,7 +157,7 @@ impl DocCore {
             return last;
         }
         let before = if self.layout.page_holds_none(PlacedFrom::Absolute) && !self.layout.page_on_window() {
-            self.first_start(&(*self.root).children)
+            self.first_start(&(*self.root).children).min(self.layout.page_boxes_start())
         } else {
             0.
         };
@@ -171,24 +184,25 @@ impl DocCore {
         (*self.root).computed.inherited.direction == 1
     }
 
-    /// Takes `ends` as far as each child of the page reaches. `from`: where their parent starts. `kinds`: what the page
-    /// places a child from that is in the flow, absolute or fixed. True: one of them counts.
-    unsafe fn extend_page(&self, children: &[*mut Node], from: (f32, f32), kinds: [usize; 3], ends: &mut PageEnds) -> bool {
+    /// Takes `ends` as far as each of `children` reaches. True: one of them counts.
+    unsafe fn extend_page(&self, children: &[*mut Node], around: Around, ends: &mut PageEnds) -> bool {
         let mut counts = false;
         for &c in children {
             if c.is_null() || (*c).removed || (*c).computed.is_hidden() {
                 continue;
             }
+            let place = |x: f32, y: f32| Transform2D::multiply(around.at, Transform2D { tx: x, ty: y, ..Transform2D::IDENTITY });
             if (*c).computed.display == DISPLAY_CONTENTS {
                 let f = (*c).applied.frame.unwrap_or_default();
-                counts |= self.extend_page(&(*c).children, (from.0 + f.x, from.1 + f.y), kinds, ends);
+                let inner = Around { at: place(f.x, f.y), top: around.top + f.y, ..around };
+                counts |= self.extend_page(&(*c).children, inner, ends);
                 continue;
             }
             let position = (*c).computed.position;
             let kind = match position {
-                POSITION_ABSOLUTE => kinds[1],
-                POSITION_FIXED => kinds[2],
-                _ => kinds[0],
+                POSITION_ABSOLUTE => around.kinds[1],
+                POSITION_FIXED => around.kinds[2],
+                _ => around.kinds[0],
             };
             let reach = ends.reach[kind];
             if reach == (0., 0.) {
@@ -200,29 +214,42 @@ impl DocCore {
                 let f = self.layout.frame((*c).layout_id);
                 Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
             });
-            let f = Frame { x: from.0 + f.x, y: from.1 + f.y, ..f };
-            // A box without an area counts only with what runs out of it.
-            if !self.wraps_content && !(f.w > 0. && f.h > 0.) {
-                if ((*c).computed.overflow_x, (*c).computed.overflow_y) != (0, 0) {
-                    continue;
-                }
+            let at = Transform2D::multiply(place(f.x, f.y), node_local_transform(&*c, f.w, f.h));
+            let top = around.top + f.y;
+            let has_area = self.wraps_content || f.w > 0. && f.h > 0.;
+            let is_text = (*c).kind == Tag::Text;
+            let spread = if ends.spreads[kind] { self.layout.spread_right((*c).layout_id) } else { f.w };
+            let opens = if has_area {
+                spread > f.w && !is_text
+            } else {
+                ((*c).computed.overflow_x, (*c).computed.overflow_y) == (0, 0)
+            };
+            let mut inside = false;
+            if opens {
                 let holds_fixed = (*c).computed.establishes_fixed_cb();
                 let holds_absolute = holds_fixed || position != POSITION_STATIC;
-                let inner = [kind, if holds_absolute { kind } else { kinds[1] }, if holds_fixed { kind } else { kinds[2] }];
-                if !self.extend_page(&(*c).children, (f.x, f.y), inner, ends) {
-                    continue;
-                }
+                let kinds =
+                    [kind, if holds_absolute { kind } else { around.kinds[1] }, if holds_fixed { kind } else { around.kinds[2] }];
+                inside = self.extend_page(&(*c).children, Around { at, top, kinds, down: around.down && !has_area }, ends);
+                counts |= inside;
             }
-            let w = if ends.spreads[kind] { self.layout.spread_right((*c).layout_id).max(f.w) } else { f.w };
-            let (right, down) = (reach.0.min(transformed_right(&*c, f, w)), reach.1.min(f.y + f.h));
+            // A box without an area counts only with what runs out of it.
+            if !has_area && !inside {
+                continue;
+            }
+            let w = if is_text { spread.max(f.w) } else { f.w };
+            let (right, down) = (reach.0.min(at.tx + (at.a * w).max(0.) + (at.c * f.h).max(0.)), reach.1.min(top + f.h));
             let end = if !ends.alone[kind] {
                 &mut ends.held
-            } else if down > 0. && ends.right_edge.map_or(right > 0., |edge| f.x < edge) {
+            } else if down > 0. && ends.right_edge.map_or(right > 0., |edge| around.at.tx + f.x < edge) {
                 &mut ends.alone_end
             } else {
                 continue;
             };
-            *end = (end.0.max(right), end.1.max(down));
+            end.0 = end.0.max(right);
+            if around.down {
+                end.1 = end.1.max(down);
+            }
             counts = true;
         }
         counts

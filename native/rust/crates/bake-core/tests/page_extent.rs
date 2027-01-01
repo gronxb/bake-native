@@ -34,7 +34,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
     const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
     const LINE: &str = "height: 100px; flex-shrink: 0";
-    let cases: [(&str, &[&str], f32, f32); 71] = [
+    let cases: [(&str, &[&str], f32, f32); 74] = [
         ("", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
@@ -85,7 +85,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         // A body that cuts below and would scroll sideways.
         ("html { overflow: auto } body { overflow-y: hidden }", &[WIDE], 0., 340.),
         ("html { direction: rtl }", &[LINE, "position: absolute; top: 300px; right: -700px; width: 600px; height: 50px"], 0., 0.),
-        ("html { overflow: auto } body { overflow: auto } #root { width: 400px }", &[LINE], 0., 0.),
+        ("html { overflow: auto } body { overflow: auto } #root { width: 400px }", &["width: 50px; height: 100px"], 0., 0.),
         // A body that scrolls keeps what is fixed in it.
         ("html { overflow: auto } body { overflow: auto; transform: translateX(0) }", &[LINE, FIXED], 0., 0.),
         // A parent without a box of its own, in a page that starts beside the corner of the window.
@@ -117,6 +117,9 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         ("", &["width: 200px; height: 50px; overflow: hidden > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
         ("", &["width: 200px; height: 50px; overflow-x: clip > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
         ("", &["width: 200px; height: 50px; transform: scale(2) > width: 300px; height: 20px; flex-shrink: 0"], 220., 0.),
+        ("", &["width: 200px; height: 50px > width: 600px; height: 20px; flex-shrink: 0; transform: scale(0.5)"], 170., 0.),
+        ("", &["width: 200px; height: 50px; transform: translateX(50px) > width: 400px; height: 20px; flex-shrink: 0 > width: 500px; height: 10px; flex-shrink: 0"], 270., 0.),
+        ("", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0; transform: translateX(-300px)"], 0., 0.),
         (CUT, &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
         ("html { overflow: auto } body { overflow-y: hidden }", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
         ("html { overflow: auto } body { overflow: auto }", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),

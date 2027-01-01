@@ -217,9 +217,9 @@ impl TaffyLayout {
     }
 
     /// Whether what runs out of the children that are placed from `from` makes the page wider. In a `body` that scrolls
-    /// sideways by itself it does not: only the children themselves do, so that one can reach them.
+    /// by itself it does not: only the children themselves do, so that one can reach them.
     pub(crate) fn page_spreads(&self, from: PlacedFrom) -> bool {
-        self.page.as_ref().is_none_or(|page| !page.scrolls.0 || !self.page_chain(page, from, page.holder + 1).0)
+        self.page.as_ref().is_none_or(|page| page.scrolls == (false, false) || !self.page_chain(page, from, page.holder + 1).0)
     }
 
     /// How far a child of the page goes with what runs out of it, from its left edge to the left (0 or less) and to the
@@ -244,6 +244,16 @@ impl TaffyLayout {
         let l = self.tree.layout(id).ok()?;
         let counts = l.size.width > 0. && l.size.height > 0. && l.location.y + l.size.height > 0.;
         counts.then(|| l.location.x + self.spread(id).0)
+    }
+
+    /// The leftmost start of the boxes of the page itself that the window places, or 0, in device pixels.
+    pub(crate) fn page_boxes_start(&self) -> f32 {
+        let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return 0. };
+        (0..=page.holder).filter(|&i| i != 1 || page.body).fold(0., |first: f32, i| {
+            let from = self.placed_from(page, i);
+            let in_window = from == PlacedFrom::Absolute && self.page_box_of(page, from, i).is_none();
+            first.min(if in_window { self.start_in_window(page.ids[i]).unwrap_or(0.) } else { 0. })
+        })
     }
 
     /// Where `body` cuts off what runs out of it, to the right and below. `stays`: also what it would scroll to by itself.

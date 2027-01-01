@@ -474,7 +474,7 @@ pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
 
 /// Transform of `node` around its local `transform-origin` in `node`'s own border-box coordinates.
 #[inline]
-fn node_local_transform(n: &Node, w: f32, h: f32) -> Transform2D {
+pub(crate) fn node_local_transform(n: &Node, w: f32, h: f32) -> Transform2D {
     let tf = n.presented_transform();
     if tf.is_identity() {
         return Transform2D::IDENTITY;
@@ -484,12 +484,6 @@ fn node_local_transform(n: &Node, w: f32, h: f32) -> Transform2D {
     let py = h * opy / 100.0;
     let at = |tx: f32, ty: f32| Transform2D { tx, ty, ..Transform2D::IDENTITY };
     Transform2D::multiply(at(px, py), Transform2D::multiply(tf, at(-px, -py)))
-}
-
-/// Where `n` ends on the right with its transform. `f`: its box. `w`: how far its content goes from the left of the box.
-pub(crate) fn transformed_right(n: &Node, f: Frame, w: f32) -> f32 {
-    let m = node_local_transform(n, f.w, f.h);
-    f.x + m.tx + (m.a * w).max(0.) + (m.c * f.h).max(0.)
 }
 
 /// Composes `node`'s local border-box coordinates `[0, w] x [0, h]` into root logical coordinates,
