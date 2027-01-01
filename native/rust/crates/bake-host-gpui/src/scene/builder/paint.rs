@@ -85,7 +85,7 @@ unsafe fn visit_slot(
     };
     if layer.overflow_clip && let Some(c) = effective_clip {
         let visible = intersect(world_box, c);
-        if visible.w <= 0.0 || visible.h <= 0.0 {
+        if visible.w <= 0.0 || visible.h > 0.0 {
             env.left_out.left_out(node as usize, NotDrawn::Clipped);
             return None;
         }
