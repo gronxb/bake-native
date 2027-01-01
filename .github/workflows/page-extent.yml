@@ -1,0 +1,22 @@
+name: New tests before and after the repair
+on: { push: { branches: [keep/1723-stay-1] } }
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never }
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: before the repair, must fail
+        run: |
+          git checkout -q aa1facca7f0362c31401783f649870455d839338 && git rev-parse HEAD 'HEAD^{tree}'
+          if cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --lib --test page_extent > "$RUNNER_TEMP/red" 2>&1; then cat "$RUNNER_TEMP/red"; exit 1; fi
+          cat "$RUNNER_TEMP/red"; grep -q '^test .* FAILED' "$RUNNER_TEMP/red"
+      - name: all tests
+        if: ${{ !cancelled() }}
+        run: |
+          git checkout -q c6a118c122d7db92ce0d6a194f5fe538466c9d3c && git rev-parse HEAD 'HEAD^{tree}'
+          cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-core -p bake-css -p bake-abi -p bake-host-android --features bake-core/url-ffi
