@@ -1,0 +1,51 @@
+name: Acceptance probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-acc1747-1']
+permissions:
+  contents: read
+env:
+  LANDED: 0e0978fc42607457484710787093aaa4a3902461
+  PARENT: 49c86b5d97522c62b45dd2675e5e224b81f07d6c
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  NX_DAEMON: 'false'
+  NO_COLOR: 1
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: own, persist-credentials: false }
+      - run: mkdir "$RUNNER_TEMP/r" && mv own/probe "$RUNNER_TEMP/probe" && mv own "$RUNNER_TEMP/own"
+      - uses: actions/checkout@v4
+        with: { ref: 0e0978fc42607457484710787093aaa4a3902461, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 49c86b5d97522c62b45dd2675e5e224b81f07d6c, fetch-depth: 0, persist-credentials: false, path: parent-tree }
+      - name: The two commits
+        run: |
+          mv parent-tree "$RUNNER_TEMP/parent"; git status --short
+          for d in . "$RUNNER_TEMP/parent"; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git rev-parse HEAD)" = "$LANDED"; test "$(git -C "$RUNNER_TEMP/parent" rev-parse HEAD)" = "$PARENT"
+          test "$(git rev-parse HEAD^)" = "$PARENT"; git diff --stat "$PARENT" "$LANDED"
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - run: cd "$RUNNER_TEMP/parent" && pnpm install --frozen-lockfile
+      - name: A pnpm typecheck, both trees side by side
+        run: bash "$RUNNER_TEMP/probe/a.sh"
+      - name: E times, one after the other
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/probe/e.sh"
+      - name: B and F, choice and tests, side by side
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/probe/bf.sh"
+      - name: C one wrong type, both trees side by side
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/probe/c.sh"
+      - name: X the further sentences of the closing text
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/probe/x.sh"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: acceptance, path: '${{ runner.temp }}/r', retention-days: 7 }
