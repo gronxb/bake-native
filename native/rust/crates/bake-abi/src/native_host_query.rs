@@ -150,6 +150,7 @@ pub unsafe extern "C" fn bake_native_doc_page_look_version(doc: *const NativeDoc
     (*doc).page_background_changes_ptr()
 }
 
+/// Bit 0: the page does not scroll at all. Bit 1: it does not scroll sideways, however wide its content is.
 /// # Safety
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
@@ -158,7 +159,7 @@ pub unsafe extern "C" fn bake_native_doc_root_scroll_locked(doc: *const NativeDo
     if doc.is_null() {
         return 0;
     }
-    u8::from((*doc).root_scroll_locked())
+    u8::from((*doc).root_scroll_locked()) | u8::from((*doc).page_ends_sideways()) << 1
 }
 
 /// Return the bound view and its options in a single lookup. A zero interval leaves paging in control.
