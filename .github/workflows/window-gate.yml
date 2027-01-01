@@ -1,4 +1,4 @@
-name: Rust and dev tests of exact commits (Windows)
+name: Rust tests of exact commits (Windows)
 
 on:
   push:
@@ -19,38 +19,26 @@ jobs:
       max-parallel: 2
       matrix:
         include:
+          - part: dev-browser
+            sha: 92b7b56feecc217034a238492ca1aae5a527bbfd
+            tree: 5dec0b8095993efb23269ca5dee92dde5cdc60cc
           - part: signal-engine
-            sha: 92b7b56feecc217034a238492ca1aae5a527bbfd
-            tree: 5dec0b8095993efb23269ca5dee92dde5cdc60cc
+            sha: feca7cae5e1fafd86a7f8a979c2c83595637638d
+            tree: 25f2cb8a980acebf0fd121d635e21759e55a43fb
           - part: rust
-            sha: 92b7b56feecc217034a238492ca1aae5a527bbfd
-            tree: 5dec0b8095993efb23269ca5dee92dde5cdc60cc
-          - part: dev
-            sha: 92b7b56feecc217034a238492ca1aae5a527bbfd
-            tree: 5dec0b8095993efb23269ca5dee92dde5cdc60cc
+            sha: feca7cae5e1fafd86a7f8a979c2c83595637638d
+            tree: 25f2cb8a980acebf0fd121d635e21759e55a43fb
           - part: list
             sha: e9f9df8d95bfadaa62687ae90ac88cf975463ce8
             tree: c7268629e1bde000981c8209daf5e856f8d42a1b
           - part: signal-engine
-            sha: feca7cae5e1fafd86a7f8a979c2c83595637638d
-            tree: 25f2cb8a980acebf0fd121d635e21759e55a43fb
+            sha: 37e97458a7ae0911f105b11090fe980f54a89b3c
+            tree: 25333bf34a734c579ad6932844b593793564d16a
           - part: rust
-            sha: feca7cae5e1fafd86a7f8a979c2c83595637638d
-            tree: 25f2cb8a980acebf0fd121d635e21759e55a43fb
-          - part: signal-engine
-            sha: 7e4a498a94e7c4e768d7781a1664e6b4d460b846
-            tree: 7bc9f2adcdb9f101204fe269db58c581e4761231
-          - part: rust
-            sha: 7e4a498a94e7c4e768d7781a1664e6b4d460b846
-            tree: 7bc9f2adcdb9f101204fe269db58c581e4761231
-          - part: signal-engine
-            sha: b75359f542cb5a99afdec8dceee3e24279e0cd8c
-            tree: 19b215daa30a47e7fed1e6424efab7f8e97bc690
-          - part: rust
-            sha: b75359f542cb5a99afdec8dceee3e24279e0cd8c
-            tree: 19b215daa30a47e7fed1e6424efab7f8e97bc690
+            sha: 37e97458a7ae0911f105b11090fe980f54a89b3c
+            tree: 25333bf34a734c579ad6932844b593793564d16a
     runs-on: windows-2022
-    timeout-minutes: 120
+    timeout-minutes: 150
     defaults:
       run:
         shell: bash
@@ -196,7 +184,7 @@ jobs:
         run: cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --no-fail-fast -- --list
       - name: Packages and CSS checker for the dev tests
         id: js
-        if: matrix.part == 'dev'
+        if: startsWith(matrix.part, 'dev')
         timeout-minutes: 30
         shell: pwsh
         run: |
@@ -204,20 +192,30 @@ jobs:
           pnpm check --only js-build --no-cache
           cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
       - name: The dev tests in one set
-        if: ${{ !cancelled() && steps.js.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.part == 'dev' && steps.js.outcome == 'success' }}
         timeout-minutes: 40
         run: |
           git ls-files packages/cli | grep -iE 'dev.*\.test\.ts$' > "$RUNNER_TEMP/dev.txt"
           wc -l < "$RUNNER_TEMP/dev.txt"
           node node_modules/vitest/vitest.mjs run $(cat "$RUNNER_TEMP/dev.txt") --reporter=verbose
       - name: watch.test.ts alone
-        if: ${{ !cancelled() && steps.js.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.part == 'dev' && steps.js.outcome == 'success' }}
         timeout-minutes: 15
         run: node node_modules/vitest/vitest.mjs run packages/cli/src/dev/watch.test.ts --reporter=verbose
       - name: web-errors.test.ts alone
-        if: ${{ !cancelled() && steps.js.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.part == 'dev' && steps.js.outcome == 'success' }}
         timeout-minutes: 15
         run: node node_modules/vitest/vitest.mjs run packages/cli/src/dev/web-errors.test.ts --reporter=verbose
+      # This file starts the Chromium of Playwright, which the run of the whole set did not have.
+      - name: Chromium of Playwright
+        id: chromium
+        if: matrix.part == 'dev-browser'
+        shell: pwsh
+        run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
+      - name: template-development.test.ts with the Chromium of Playwright
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
+        timeout-minutes: 15
+        run: node node_modules/vitest/vitest.mjs run packages/cli/test/template-development.test.ts --reporter=verbose
       - name: After the tests
         if: ${{ !cancelled() }}
         run: |
