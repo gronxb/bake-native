@@ -6,6 +6,12 @@ use std::os::raw::c_char;
 
 pub const STYLE_SCHEMA_VERSION: u16 = 3;
 
+/// `text-align: right` and `left` in [`StyleKey::TextAlign`]. A core from before these two numbers cuts a number to an
+/// integer and reads 2 (`end`) and 0 (`start`, for all that it does not know). JavaScript from before them sends 2 and
+/// 0 for these words, so 2 and 0 keep their meaning for a host: the end and the start of the direction.
+pub const TEXT_ALIGN_RIGHT: f64 = 2.5;
+pub const TEXT_ALIGN_LEFT: u8 = 4;
+
 pub const UNIT_POINT: u8 = 0;
 pub const UNIT_PERCENT: u8 = 1;
 pub const UNIT_AUTO: u8 = 2;
@@ -240,7 +246,7 @@ pub enum StyleKey {
     FontStyle = 98, // 0=normal, 1=italic
     LineHeight = 99,
     LetterSpacing = 100,
-    TextAlign = 101, // 0=left/start, 1=center, 2=right/end, 3=justify
+    TextAlign = 101, // 0=start, 1=center, 2=end, 2.5=right, 3=justify, 4=left
     TextDecoration = 102, // bitmask: 1=underline, 2=line-through, 4=overline
     TextTransform = 103, // 0=none, 1=uppercase, 2=lowercase, 3=capitalize
     WhiteSpace = 104, // 0=normal, 1=nowrap, 2=pre, 3=pre-wrap, 4=pre-line
