@@ -1,0 +1,59 @@
+name: Acceptance probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1716-acc1']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+  LANDED: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  PARENT: 2b96f6cbaef17bba65f9b0297bd9caa050062d57
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: acc-probe, persist-credentials: false }
+      - name: Commits and what changed
+        run: |
+          mv acc-probe/probe "$RUNNER_TEMP/probe"; rm -rf acc-probe; mkdir -p "$RUNNER_TEMP/logs" "$RUNNER_TEMP/a" "$RUNNER_TEMP/b"
+          echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; echo "P=$RUNNER_TEMP/probe" >> "$GITHUB_ENV"; echo "D=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          test "$(git rev-parse HEAD)" = "$LANDED"; test "$(git rev-parse HEAD^)" = "$PARENT"; git rev-parse HEAD 'HEAD^{tree}' HEAD^
+          git diff --stat HEAD^ HEAD; git diff HEAD^ HEAD --numstat -- native/rust/crates/bake-core/tests/paint_order.rs
+          git show HEAD^:native/rust/crates/bake-core/tests/paint_order.rs > "$RUNNER_TEMP/old_paint_order.rs"
+          cp -r native/rust "$RUNNER_TEMP/rust"
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Page, data and generator
+        run: |
+          (pnpm --filter @bake-native/e2e-tests exec playwright install chromium > "$L/browser.log" 2>&1) & b=$!
+          node tools/native-support.ts --check
+          node tools/native-support.ts; git status --short; git diff --exit-code; echo "the generator writes the page as committed"
+          node tools/doc-page.ts docs/content/docs/reference/support.mdx
+          sed -i 's/Set `position: relative` on the box/Set `position: relative` on a box/' docs/content/docs/reference/support.mdx
+          if node tools/native-support.ts --check > "$L/control.log" 2>&1; then echo "control not seen"; exit 1; else echo "control: a page changed by hand is refused"; fi
+          git checkout -q -- docs; wait $b
+      - name: The tests of the change
+        run: |
+          cd "$D/rust"; cp "$P/acc_order.rs" crates/bake-core/tests/
+          cargo test --locked -p bake-core --test paint_order > "$L/tests.log" 2>&1 || { tail -60 "$L/tests.log"; exit 1; }
+          grep -E '^test ' "$L/tests.log"
+      - name: Random pages, the core and Chromium
+        run: |
+          W=$(ls -d "$GITHUB_WORKSPACE"/node_modules/.pnpm/playwright-core@*/node_modules/playwright-core | head -1)
+          node "$P/gen.mjs" "$D/a" 1600 700 17162027; node "$P/gen.mjs" "$D/b" 1600 700 90210611
+          for s in a b; do (cd "$D/rust" && ACC_IN="$D/$s/pages.tsv" ACC_OUT="$D/$s/core.tsv" cargo test --locked -p bake-core --test acc_order > "$L/core-$s.log" 2>&1) || { tail -40 "$L/core-$s.log"; exit 1; }; WORKERS=4 node "$P/chrome.mjs" "$D/$s" "$W"; cp "$D/$s/core.tsv" "$L/core-$s.tsv"; cp "$D/$s/chrome.json" "$L/chrome-$s.json"; done
+          for s in a b; do echo "==== $s"; node "$P/judge.mjs" "$D/$s" | tee "$L/judge-$s.txt" | cut -c1-900; done
+      - name: Wrong rules in the product
+        run: OLD="$D/old_paint_order.rs" node "$P/mutants.mjs" "$D/rust"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
