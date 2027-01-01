@@ -1,0 +1,28 @@
+name: New tests before and after the repair
+on: { push: { branches: [keep/1723-rows-1] } }
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never }
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: at the parent, for the report
+        run: |
+          cp .github/probe/anim.rs "$RUNNER_TEMP/anim.rs"; git checkout -q b9aa2451ae92b9675a46d7c1e2aa2149affbf75b && git rev-parse HEAD 'HEAD^{tree}'
+          cp "$RUNNER_TEMP/anim.rs" native/rust/crates/bake-core/tests/zz_anim.rs
+          cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_anim > "$RUNNER_TEMP/parent" 2>&1 || echo "PARENT fails"
+          cat "$RUNNER_TEMP/parent"; grep -q '^test result' "$RUNNER_TEMP/parent"; rm native/rust/crates/bake-core/tests/zz_anim.rs
+      - name: before the repair, must fail
+        run: |
+          git checkout -q 5a4f7b417d82fb54ad0b7b45388464f4a0f77651 && git rev-parse HEAD 'HEAD^{tree}'
+          if cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --lib --test page_extent > "$RUNNER_TEMP/red" 2>&1; then cat "$RUNNER_TEMP/red"; exit 1; fi
+          cat "$RUNNER_TEMP/red"; grep -q '^test .* FAILED' "$RUNNER_TEMP/red"
+      - name: all tests
+        if: ${{ !cancelled() }}
+        run: |
+          git checkout -q e3b77a7307992b451898b1db83780db42f9adc70 && git rev-parse HEAD 'HEAD^{tree}'
+          cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-core -p bake-css -p bake-abi -p bake-host-android --features bake-core/url-ffi
