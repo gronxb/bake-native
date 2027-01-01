@@ -74,7 +74,7 @@ impl<H: NativeHostConfig> Doc<H> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake_host::MockHostConfig;
+    use bake_host::{HostCall, MockHostConfig};
     use std::ptr::null_mut;
 
     /// After a text got other words and a box around it another transform, in any way, the page is as high as a new one.
@@ -130,6 +130,34 @@ mod tests {
                 let (mut new, ..) = page(words, "b");
                 assert_eq!(got, ends(&mut new), "{moves}, {words}");
                 assert_eq!(doc.layout_runs - runs, layouts, "{moves}, {words}");
+            }
+        }
+    }
+
+    /// The host measures no words again in the frames of an animation, and none in a page where nothing moves.
+    #[test]
+    fn no_frame_measures_the_same_words_again() {
+        unsafe {
+            for (class, words) in [("go", "1.00"), ("go", "one two three four five six seven"), ("", "1.00")] {
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                doc.load_stylesheet("@keyframes go { to { transform: translateY(900px) } } .go { animation: go 1000ms }");
+                let (root, outer, text) = (doc.root, doc.create_node(Tag::View), doc.create_node(Tag::Text));
+                doc.set_class_list(outer, class);
+                doc.insert_node(root, outer, null_mut());
+                doc.set_attr(text, "style", Some("font-size: 16px; line-height: 20px; width: 50px; height: 20px"));
+                doc.insert_node(outer, text, null_mut());
+                doc.set_text(text, "a");
+                doc.commit(390., 844.);
+                doc.set_text(text, words);
+                doc.commit(390., 844.);
+                doc.tick_motion_and_flush(0.);
+                doc.host.calls.clear();
+                for frame in 1..=10 {
+                    doc.tick_motion_and_flush(f64::from(frame) * 16.);
+                    doc.commit(390., 844.);
+                }
+                let measured = doc.host.calls.iter().filter(|call| matches!(call, HostCall::MeasureText { .. })).count();
+                assert_eq!(measured, 0, "{class}, {words}");
             }
         }
     }
