@@ -39,6 +39,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { test, onTestFailed, onTestFinished } from 'vitest';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { defaultHermesc } from '../dist/internal.js';
+import { createWebRunner } from '../src/dev/web-runner.ts';
 import { adbDevices, pickAndroid, pickSimulator } from '../src/devices.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -215,6 +216,34 @@ test('web dev rejects invalid shared tags and CSS on save, then recovers', async
     if (expected) assert.ok(JSON.stringify(result.targets.web.diagnostics).includes(expected), JSON.stringify(result));
   }
 });
+
+/** Runs `bake dev` as in a terminal; `match(re)` waits until the output so far matches. */
+function startTerminalDev(root, args) {
+  const child = spawn(process.execPath, [bake, 'dev', '--root', root, ...args], {
+    cwd: repo,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, NO_COLOR: '1' },
+  });
+  let out = '';
+  child.stdout.setEncoding('utf8').on('data', (c) => (out += c));
+  child.stderr.setEncoding('utf8').on('data', (c) => (out += c));
+  const exited = new Promise((r) => child.once('exit', r));
+  onTestFinished(async () => {
+    child.kill('SIGINT');
+    await Promise.race([exited, sleep(5000)]);
+    child.kill();
+    await sleep(300);
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  });
+  const match = async (re: RegExp) => {
+    for (const end = Date.now() + 20_000; Date.now() < end; await sleep(50)) {
+      const m = out.match(re);
+      if (m) return m;
+    }
+    throw new Error(`no ${re} in the terminal:\n${out}`);
+  };
+  return { match, text: () => out };
+}
 
 function browser() {
   return [
@@ -473,6 +502,111 @@ for (const renderer of ['octane', 'react'])
       assert.equal(r3.page, first.page, 'the page did not load again');
     },
   );
+
+/** The `error` event of a page error. */
+const pageError = (e, text) => e.event === 'error' && e.target === 'web' && e.title.includes(text);
+
+/** An app that throws on line 3: while it renders for the first time, or `after` ms later. */
+const throwing = {
+  octane: (after) => ({
+    file: 'src/App.tsrx',
+    text: `import { useEffect } from 'octane';
+const fail = () => {
+  throw new Error('page broke');
+};
+export function App() @{
+  ${after ? `useEffect(() => void setTimeout(fail, ${after}), []);` : 'fail();'}
+  <text>{'Hello'}</text>
+}
+`,
+  }),
+  react: (after) => ({
+    file: 'src/App.tsx',
+    text: `import { useEffect } from 'react';
+const fail = () => {
+  throw new Error('page broke');
+};
+export function App() {
+  ${after ? `useEffect(() => void setTimeout(fail, ${after}), []);` : 'fail();'}
+  return <text>Hello</text>;
+}
+`,
+  }),
+};
+
+for (const renderer of ['react', 'octane'] as const)
+  for (const [when, after] of [
+    ['before the first screen', 0],
+    ['after the first screen', 1500],
+  ] as const)
+    test(
+      `web (${renderer}): an error of the page ${when} is in the terminal and in --json once`,
+      { skip: !browser() && 'no Chrome / Edge (set BAKE_TEST_BROWSER)' },
+      async (t) => {
+        const { file, text } = throwing[renderer](after);
+        const json = startDev(t, tempApp(t, text, file), ['-t', 'web', '--port', '0']);
+        const { url } = await json.next((e) => e.event === 'serve', 'the server');
+        const first = json.next(shown('web', 1), 'the first screen');
+        const failed = json.next((e) => pageError(e, 'page broke'), 'the error event', 20_000);
+        openPage(url);
+        const error = await failed;
+        await first;
+        assert.equal(error.kind, 'runtime');
+        assert.equal(error.payload.codeFrame.file, file);
+        assert.equal(error.payload.codeFrame.line, 3);
+        assert.ok(error.formatted.includes(`at ${file}:3:`), error.formatted);
+
+        const words = startTerminalDev(tempApp(t, text, file), ['-t', 'web', '--port', '0', '--no-devtools']);
+        openPage((await words.match(/http:\/\/localhost:\d+\//))[0]);
+        await words.match(/start → screen/);
+        await words.match(new RegExp(`at ${file}:3:`));
+
+        // Time for a second report of the same error.
+        await sleep(1000);
+        assert.equal(json.events.filter((e) => e.event === 'error').length, 1);
+        assert.equal(words.text().split('✗ web  Error: page broke').length - 1, 1, words.text());
+      },
+    );
+
+test('web: an error of the page goes to the terminal, DevTools and onError once; a failed update only to the last two', async () => {
+  const root = tempApp(null, app('v1'));
+  const got: [string, any][] = [];
+  const devtools = {
+    registerTarget() {},
+    unregisterTarget() {},
+    emitException: (target, payload) => got.push(['devtools ' + target, payload]),
+  };
+  const runner = await createWebRunner(
+    { root, port: 0 } as any,
+    (e) => e.event === 'error' && got.push(['terminal', e.payload]),
+    devtools as any,
+    (payload) => got.push(['onError', payload]),
+  );
+  onTestFinished(async () => {
+    await runner.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const send = (kind) =>
+    fetch(`${runner.url}__bake/symbolicate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind, name: 'Error', message: `${kind} message`, stack: '' }),
+    }).then((r) => r.json());
+  for (const kind of ['runtime', 'unhandledRejection']) {
+    const payload = await send(kind);
+    assert.deepEqual(JSON.parse(JSON.stringify(got.splice(0))), [
+      ['terminal', payload],
+      ['devtools web', payload],
+      ['onError', payload],
+    ]);
+  }
+  // The build already printed it.
+  const payload = await send('hmr');
+  assert.deepEqual(JSON.parse(JSON.stringify(got.splice(0))), [
+    ['devtools web', payload],
+    ['onError', payload],
+  ]);
+});
 
 test(
   'web: a page that connects after a save gets that change',
