@@ -71,6 +71,16 @@ fn length(s: &str, env: &MediaEnvironment) -> Option<f64> {
 pub(crate) struct ContainerQuery {
     pub name: Option<String>,
     pub condition: String,
+    /// Whether the condition needs a container that contains its height (`container-type: size`).
+    pub asks_height: bool,
+}
+
+impl ContainerQuery {
+    fn new(name: Option<&str>, condition: &str) -> Self {
+        let lower = text::lower(condition);
+        let asks_height = ["height", "block-size", "orientation", "aspect-ratio"].iter().any(|f| lower.contains(f));
+        Self { name: name.map(str::to_owned), condition: condition.to_owned(), asks_height }
+    }
 }
 
 /// Splits `@container [name] <condition>` into its optional name and condition.
@@ -81,7 +91,7 @@ pub(crate) fn parse_container_prelude(prelude: &str) -> Option<ContainerQuery> {
     }
     let lower_s = text::lower(s);
     if s.starts_with('(') || lower_s.starts_with("not ") || lower_s.starts_with("not(") {
-        return Some(ContainerQuery { name: None, condition: s.to_owned() });
+        return Some(ContainerQuery::new(None, s));
     }
     // Optional `<container-name>` ident followed by whitespace or `(`.
     let split_at = s.find(|c: char| c.is_whitespace() || c == '(')?;
@@ -94,7 +104,7 @@ pub(crate) fn parse_container_prelude(prelude: &str) -> Option<ContainerQuery> {
     if matches!(ln.as_str(), "none" | "and" | "or" | "not" | "style" | "scroll-state") {
         return None;
     }
-    Some(ContainerQuery { name: Some(raw_name.to_owned()), condition: rest.to_owned() })
+    Some(ContainerQuery::new(Some(raw_name), rest))
 }
 
 /// Evaluates a `@container` condition against a container's content-box `(w, h)` and whether

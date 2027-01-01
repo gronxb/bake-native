@@ -5,6 +5,7 @@ mod device_grid;
 mod fixed_box;
 mod flex_text;
 mod grid;
+mod grid_widths;
 mod measure;
 mod page_root;
 mod style_map;
@@ -194,37 +195,9 @@ impl TaffyLayout {
     where
         F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     {
-        let (env, grid) = (&self.env, self.grid);
-        set_math_grid(grid);
         self.runs = self.runs.saturating_add(1);
         self.rooms.forget();
-        let _ = self.tree.compute_layout_with_measure(
-            root,
-            avail,
-            |inputs, _node_id, node_ctx, style| {
-                let text_ptr = node_ctx.as_ref().map_or(std::ptr::null_mut(), |p| **p);
-                let parent_w = inputs.parent_size.width;
-                let mut out = taffy::compute_leaf_layout(
-                    inputs,
-                    style,
-                    taffy::resolve_length_percentage_calc,
-                    |known_dims, avail_space| {
-                        measure_leaf_node(
-                            node_ctx,
-                            style,
-                            known_dims,
-                            avail_space,
-                            env,
-                            grid,
-                            &mut measure,
-                        )
-                    },
-                );
-                // Export host font baselines to flex and grid alignment.
-                apply_leaf_baselines(text_ptr, parent_w, style, env, grid, &mut out);
-                out
-            },
-        );
+        compute_tree(&mut self.tree, &self.env, self.grid, root, avail, Leaves::Page(&mut measure));
     }
 
     /// The width of the box's min-content or max-content contribution, of its border box or of its
@@ -317,6 +290,32 @@ impl TaffyLayout {
         let (w, h) = (self.grid.measured(w), self.grid.measured(h));
         (self.grid.css(w + (left + right)), self.grid.css(h + (top + bottom)))
     }
+}
+
+/// What the boxes without children hold.
+enum Leaves<'a> {
+    /// The nodes of the page, measured.
+    Page(&'a mut dyn FnMut(*mut Node, MeasureWidth) -> (f32, f32)),
+    /// The narrowest and the widest content of each, in device pixels. The context of a box is its place in the list.
+    Widths(&'a [(f32, f32)]),
+}
+
+/// The only call of Taffy's layout. It is not generic, so the program holds the layout once.
+fn compute_tree(tree: &mut TaffyTree<*mut Node>, env: &LayoutEnv, grid: DeviceGrid, root: LayoutNodeId, avail: Size<AvailableSpace>, mut leaves: Leaves<'_>) {
+    set_math_grid(grid);
+    let _ = tree.compute_layout_with_measure(root, avail, |inputs, _node_id, node_ctx, style| {
+        let text_ptr = node_ctx.as_ref().map_or(std::ptr::null_mut(), |p| **p);
+        let parent_w = inputs.parent_size.width;
+        let mut out = taffy::compute_leaf_layout(inputs, style, taffy::resolve_length_percentage_calc, |known_dims, avail_space| match &mut leaves {
+            Leaves::Page(measure) => measure_leaf_node(node_ctx, style, known_dims, avail_space, env, grid, measure),
+            Leaves::Widths(widths) => grid_widths::leaf_size(widths.get(text_ptr.addr()), known_dims, avail_space),
+        });
+        // Export host font baselines to flex and grid alignment.
+        if matches!(leaves, Leaves::Page(_)) {
+            apply_leaf_baselines(text_ptr, parent_w, style, env, grid, &mut out);
+        }
+        out
+    });
 }
 
 impl LayoutEngine for TaffyLayout {
