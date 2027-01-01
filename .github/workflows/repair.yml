@@ -1,0 +1,105 @@
+# Not for main. The repair of one exact commit: compile, red, green, all tests, address sanitizer, cost. Nothing secret.
+name: No text remembers a node that is gone
+on:
+  push:
+    branches: [keep/1728-containers-g6]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  address:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - { tree: head, ref: 6d5c21f2f5f60644aa4a4b3fd1f9ddedf4077ca2 }
+          - { tree: parent, ref: 0e0978fc42607457484710787093aaa4a3902461 }
+    env:
+      RUSTFLAGS: -Zsanitizer=address
+      CARGO_PROFILE_UNIT_PERF_DEBUG: line-tables-only
+      ASAN_OPTIONS: 'detect_leaks=0:abort_on_error=1:detect_stack_use_after_return=1'
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ matrix.ref }}', path: tree, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - name: Build
+        run: |
+          echo "${{ matrix.tree }} $(git -C tree rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; test "$(git -C tree rev-parse HEAD)" = "${{ matrix.ref }}"
+          rustup toolchain install nightly --profile minimal > /dev/null 2>&1; rustc +nightly --version; sudo apt-get update > /dev/null 2>&1; sudo apt-get install -y llvm > /dev/null 2>&1
+          mkdir -p "$RUNNER_TEMP/logs"; { echo "L=$RUNNER_TEMP/logs"; echo "T=$RUNNER_TEMP"; echo "ASAN_SYMBOLIZER_PATH=$(ls /usr/bin/llvm-symbolizer* | head -1)"; } >> "$GITHUB_ENV"
+          cp probes/probe/*.rs tree/native/rust/crates/bake-core/tests/; cd tree/native/rust
+          CARGO_TARGET_DIR="$RUNNER_TEMP/t" CARGO_BUILD_BUILD_DIR="$RUNNER_TEMP/t" cargo +nightly test --target x86_64-unknown-linux-gnu --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq 2>&1 | grep -E "^error|Executable" -A12
+          cp "$(find "$RUNNER_TEMP/t" -type f -perm -u+x -name 'rv_seq-*' ! -name '*.d' | head -1)" "$RUNNER_TEMP/seq"; sha256sum "$RUNNER_TEMP/seq"
+      - uses: actions/checkout@v4
+        if: matrix.tree == 'parent'
+        with: { ref: 6d5c21f2f5f60644aa4a4b3fd1f9ddedf4077ca2, path: head, persist-credentials: false }
+      - name: Whether the parent reads a node that is gone in the shapes of the new tests
+        if: matrix.tree == 'parent'
+        run: |
+          set +e; N=native/rust/crates/bake-core; cp -r tree two; cp head/$N/src/doc/inline_text/forget.rs two/$N/src/doc/inline_text/; sed '/^#\[global_allocator\]$/,/^static MEMORY/d' head/$N/tests/motion_end_of_a_gone_box.rs > two/$N/tests/motion_end_of_a_gone_box.rs
+          sed -i 's/^mod ellipsis_sign_tests;$/&\n#[cfg(test)]\nmod forget;/' two/$N/src/doc/inline_text.rs; sed -i '/unsafe fn remembers_only_its_own/a\        if doc.nodes.len() > 0 || when.is_empty() { return; }' two/$N/src/doc/inline_text/forget.rs; grep -A1 "fn remembers_only" two/$N/src/doc/inline_text/forget.rs
+          cd two/native/rust; for t in "--lib a_text_remembers_no_node_that_left_it" "--lib a_text_that_became" "--lib a_text_remembers_no_words" "--test motion_end_of_a_gone_box a_generated"; do CARGO_TARGET_DIR="$T/t" CARGO_BUILD_BUILD_DIR="$T/t" cargo +nightly test --target x86_64-unknown-linux-gnu --locked --profile unit-perf -p bake-core --features url-ffi ${t% *} -- ${t##* } > "$L/shape.log" 2>&1; echo "SHAPE parent ${t##* } exit $?"; grep -E "^test |^error|ERROR: AddressSanitizer|^ +#[0-4] " "$L/shape.log" | sed 's/0x[0-9a-f]* in//' | cut -c1-200 | head -14; done; true
+      - name: Pages
+        run: |
+          set +e; RV_MODE=names RV_OUT="$L/names.txt" "$T/seq" --exact rv_seq > /dev/null; n=$(wc -l < "$L/names.txt"); echo "by hand: $n"
+          one() { RUST_MIN_STACK=33554432 RV_MODE=file RV_FROM=$1 RV_SEEDS=$2 RV_OUT="$L/o-$1.txt" timeout 1200 "$T/seq" --exact rv_seq > "$L/asan-$1.log" 2>&1; echo "RUN $1 $2 exit $?"; }; export -f one
+          SECONDS=0
+          { for f in $(seq 925000 250 949750) $(seq 1000000 250 $((1000000+n-1))); do echo "$f 250"; done; } | xargs -P 4 -L 1 bash -c 'one "$@"' _ > "$L/runs.txt"; echo "pages: $SECONDS s, $(cat "$L"/o-*.txt | wc -l) lines"
+          awk '{print $4,$5}' "$L/runs.txt" | sort | uniq -c; grep -v "exit 0" "$L/runs.txt" | head -40
+          for f in $(grep -l "AddressSanitizer" "$L"/asan-*.log | head -4); do echo "== $f"; grep -A60 "AddressSanitizer" "$f" | sed 's/0x[0-9a-f]* in//' | cut -c1-200 | head -70; done
+          test -s "$L/runs.txt" && ! grep -qv "exit 0" "$L/runs.txt"
+      - name: How many pages have generated text and a container rule
+        if: ${{ !cancelled() && matrix.tree == 'head' && env.T }}
+        run: |
+          RV_MODE=kinds RV_FROM=925000 RV_SEEDS=25000 "$T/seq" --exact rv_seq --nocapture | grep KINDS
+      - name: The tests of the core
+        if: ${{ !cancelled() }}
+        run: |
+          cd tree/native/rust; rm crates/bake-core/tests/rv_*.rs; set +e; RUST_MIN_STACK=33554432 CARGO_TARGET_DIR="$T/t" CARGO_BUILD_BUILD_DIR="$T/t" cargo +nightly test --target x86_64-unknown-linux-gnu --locked --no-fail-fast --profile unit-perf -p bake-core --features url-ffi --lib --tests > "$L/tests.log" 2>&1; e=$?; grep "^test result" "$L/tests.log" | awk '{p+=$4;f+=$6} END {print NR" programs, "p" passed, "f" failed"}'; grep -E "^error|FAILED|AddressSanitizer|panicked" -A8 "$L/tests.log" | cut -c1-240 | head -120; exit $e
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: 'asan-${{ matrix.tree }}', path: '${{ runner.temp }}/logs', retention-days: 7 }
+  names:
+    env: { CARGO_PROFILE_UNIT_PERF_DEBUG: line-tables-only }
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 6d5c21f2f5f60644aa4a4b3fd1f9ddedf4077ca2, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: b9a8dd5e0a5b675c041d47790a784305564e04e3, path: before, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 0e0978fc42607457484710787093aaa4a3902461, path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Build
+        run: |
+          for d in head before parent; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse HEAD)" = 6d5c21f2f5f60644aa4a4b3fd1f9ddedf4077ca2
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version; sudo apt-get update > /dev/null 2>&1; sudo apt-get install -y valgrind > /dev/null 2>&1; valgrind --version
+          T=$RUNNER_TEMP; mkdir -p "$T/logs"; { echo "L=$T/logs"; echo "T=$T"; } >> "$GITHUB_ENV"
+          for d in head before parent; do cp probes/probe/*.rs $d/native/rust/crates/bake-core/tests/; (cd $d/native/rust; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_instr 2>&1 | grep -E "^error|Executable" -A12); cp "$(find "$T/t-$d" -type f -perm -u+x -name 'rv_instr-*' ! -name '*.d' | head -1)" "$T/x-$d"; done
+          sha256sum "$T"/x-*; test "$(sha256sum "$T"/x-* | cut -c1-64 | sort -u | wc -l)" = 3
+      - name: Count
+        run: |
+          ir() { RV_KIND=$2 RV_N=$3 valgrind --tool=callgrind --callgrind-out-file=/dev/null "$T/x-$1" --exact rv_instr --test-threads 1 2>&1 | grep -oE 'refs: *[0-9,]+' | tr -dc 0-9; }; export -f ir
+          for d in head before parent; do for k in firstplain300 firstplain1000 firstplain3000 firstgrid300 firstgrid1000 firstgrid3000; do echo "$d $k 1 3"; done; for k in frame deeptext deepclass deepsheet plain upper fixed holder line hiddenpart class boxclass display height sheet containertext containersheet containerheight part manyparts; do echo "$d $k 40 120"; done; done | xargs -P 4 -L 1 bash -c 'a=$(ir $0 $1 $2); b=$(ir $0 $1 $3); [ -n "$a" ] && [ -n "$b" ] && echo "$1 $0 $(( (b-a)/($3-$2) ))" || echo "$1 $0 NORESULT"' | sort | tee "$L/instr.txt" > /dev/null
+          awk '{v[$1,$2]=$3;k[$1]=1} END {for (x in k) printf "INSTR %-16s parent %s before %s head %s  head/parent %+.2f %%  head/before %+.2f %%\n",x,v[x,"parent"],v[x,"before"],v[x,"head"],100*(v[x,"head"]/v[x,"parent"]-1),100*(v[x,"head"]/v[x,"before"]-1)}' "$L/instr.txt" | sort; ! grep NORESULT "$L/instr.txt"
+      - name: Names
+        run: |
+          one() { RV_KIND=$2 RV_N=$3 valgrind --tool=callgrind --callgrind-out-file="$T/c-$1-$2" "$T/x-$1" --exact rv_instr --test-threads 1 > /dev/null 2>&1; for i in no yes; do callgrind_annotate --threshold=100 --inclusive=$i "$T/c-$1-$2" > "$L/$2-$1-$i.txt" 2>/dev/null; done; }; export -f one
+          for d in head parent; do for k in "firstgrid1000 3" "frame 400" "deeptext 400" "fixed 400" "manyparts 100"; do echo "$d $k"; done; done | xargs -P 4 -L 1 bash -c 'one "$@"' _
+          for k in "firstgrid1000 3" "frame 400" "deeptext 400" "fixed 400" "manyparts 100"; do set -- $k; for i in no yes; do node probes/probe/fnames.mjs "$L/$1-parent-$i.txt" "$L/$1-head-$i.txt" $2 "$1, $([ $i = no ] && echo itself || echo 'with what it calls')"; done; done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: names, path: '${{ runner.temp }}/logs', retention-days: 7 }
