@@ -177,10 +177,10 @@ impl TaffyLayout {
         }
     }
 
-    /// Goes from the children that are placed from `from` outwards, from containing block to containing block. Whether
-    /// that leads through `body`, and whether it ends at the window itself, which does not scroll.
-    fn page_chain(&self, page: &PageBoxes, mut from: PlacedFrom) -> (bool, bool) {
-        let (mut before, mut in_body) = (page.holder + 1, false);
+    /// Goes from what is placed from `from` in the boxes before `before` outwards, from containing block to containing
+    /// block. Whether that leads through `body`, and whether it ends at the window itself, which does not scroll.
+    fn page_chain(&self, page: &PageBoxes, mut from: PlacedFrom, mut before: usize) -> (bool, bool) {
+        let mut in_body = false;
         while let Some(i) = self.page_box_of(page, from, before) {
             in_body |= i == 1;
             (from, before) = (self.placed_from(page, i), i);
@@ -188,26 +188,44 @@ impl TaffyLayout {
         (in_body, from == PlacedFrom::Fixed)
     }
 
-    /// How far down the children of the page that are placed from `from` can make it scroll: to the end of a `body`
-    /// that cuts them off, not at all in a box that is fixed to the window, else as far as they go. A child whose
-    /// containing block lies outside `body` is not cut (CSS Overflow §3).
-    pub(crate) fn page_reach(&self, from: PlacedFrom) -> f32 {
-        let Some(page) = self.page.as_ref().filter(|page| page.limits) else { return f32::INFINITY };
-        match self.page_chain(page, from) {
-            (_, true) => 0.,
-            (true, _) if page.cuts.1 => self.tree.layout(page.ids[1]).map_or(f32::INFINITY, |body| {
-                let top = self.around_page_box(page, 1).1 + f64::from(body.location.y);
-                self.grid.exact(top + f64::from(body.size.height)) as f32
-            }),
-            _ => f32::INFINITY,
+    /// How far to the right and down the children of the page that are placed from `from` can make it scroll: to the end
+    /// of a `body` that cuts them off, not at all in a box that is fixed to the window, else as far as they go. A child
+    /// whose containing block lies outside `body` is not cut (CSS Overflow §3).
+    pub(crate) fn page_reach(&self, from: PlacedFrom) -> (f32, f32) {
+        const ALL: (f32, f32) = (f32::INFINITY, f32::INFINITY);
+        let Some(page) = &self.page else { return if from == PlacedFrom::Fixed { (0., 0.) } else { ALL } };
+        if !page.limits && from != PlacedFrom::Fixed {
+            return ALL;
+        }
+        match self.page_chain(page, from, page.holder + 1) {
+            (_, true) => (0., 0.),
+            (true, _) => self.body_cut(page),
+            _ => ALL,
         }
     }
 
-    /// Whether the children in the flow of the page cannot make it scroll sideways.
-    pub(crate) fn page_ends_sideways(&self) -> bool {
-        self.page.as_ref().filter(|page| page.limits).is_some_and(|page| {
-            let (in_body, on_window) = self.page_chain(page, PlacedFrom::Flow);
-            on_window || in_body && page.cuts.0
+    /// Where `body` cuts off what runs out of it, to the right and below.
+    fn body_cut(&self, page: &PageBoxes) -> (f32, f32) {
+        let (x, y) = self.page_box_end(page, 1);
+        (if page.cuts.0 { x } else { f32::INFINITY }, if page.cuts.1 { y } else { f32::INFINITY })
+    }
+
+    /// Where box `i` of the page ends in the window, to the right and below.
+    fn page_box_end(&self, page: &PageBoxes, i: usize) -> (f32, f32) {
+        let (x, y) = self.around_page_box(page, i);
+        self.tree.layout(page.ids[i]).map_or((0., 0.), |l| {
+            let end = |from: f64, at: f32, size: f32| self.grid.exact(from + f64::from(at) + f64::from(size)) as f32;
+            (end(x, l.location.x, l.size.width), end(y, l.location.y, l.size.height))
+        })
+    }
+
+    /// How far to the right the boxes of the page itself make it scroll.
+    pub(crate) fn page_boxes_right(&self) -> f32 {
+        let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return 0. };
+        (0..=page.holder).filter(|&i| i != 1 || page.body).fold(0., |right, i| {
+            let (in_body, on_window) = self.page_chain(page, self.placed_from(page, i), i);
+            let end = if on_window { 0. } else { self.page_box_end(page, i).0 };
+            right.max(if in_body { end.min(self.body_cut(page).0) } else { end })
         })
     }
 

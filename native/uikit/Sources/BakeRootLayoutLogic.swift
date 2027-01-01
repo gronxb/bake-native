@@ -240,17 +240,6 @@ enum BakeRootLayoutLogic {
     return (effectiveAlpha: bgAlpha * viewAlpha, baseAlpha: bgAlpha)
   }
 
-  /// The answer of `bake_native_doc_root_scroll_locked`.
-  static func pageScrollLimits(_ bits: UInt8) -> (locked: Bool, endsSideways: Bool) {
-    (locked: bits & 1 != 0, endsSideways: bits & 2 != 0)
-  }
-
-  /// How wide the page scrolls: as far as its widest view, or only the window when the core says that the page
-  /// ends there.
-  static func pageContentWidth(viewport: CGFloat, widestView: CGFloat, endsSideways: Bool) -> CGFloat {
-    endsSideways ? viewport : max(viewport, widestView)
-  }
-
   /// Whether a root view covers the full width and bottom of its host view controller.
   static func isScreenOf(
     frameInVC: CGRect,

@@ -555,9 +555,7 @@ public final class BakeNativeRootView: UIView {
           pageScrollView.isScrollEnabled = false
         }
       } else {
-        let locked = BakeRootLayoutLogic.pageScrollLimits(
-          doc.use { core in bake_native_doc_root_scroll_locked(core) }
-        ).locked
+        let locked = doc.use { core in bake_native_doc_root_scroll_locked(core) } != 0
         let h = CGFloat(doc.use { core in bake_native_node_content_height(core) })
         let safeFrame = effectiveSafeFrame()
         let vpH = safeFrame.height > 0 ? safeFrame.height : viewportSize.height

@@ -150,7 +150,6 @@ pub unsafe extern "C" fn bake_native_doc_page_look_version(doc: *const NativeDoc
     (*doc).page_background_changes_ptr()
 }
 
-/// Bit 0: the page does not scroll at all. Bit 1: it does not scroll sideways, however wide its content is.
 /// # Safety
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
@@ -159,7 +158,7 @@ pub unsafe extern "C" fn bake_native_doc_root_scroll_locked(doc: *const NativeDo
     if doc.is_null() {
         return 0;
     }
-    u8::from((*doc).root_scroll_locked()) | u8::from((*doc).page_ends_sideways()) << 1
+    u8::from((*doc).root_scroll_locked())
 }
 
 /// Return the bound view and its options in a single lookup. A zero interval leaves paging in control.
@@ -296,6 +295,25 @@ pub unsafe extern "C" fn bake_native_node_content_height(doc: *const NativeDoc) 
         return 0.0;
     }
     (*doc).content_height()
+}
+
+/// How far the page reaches to the right and down, what it scrolls over. No width: it does not scroll sideways.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct PageExtent {
+    pub width: f32,
+    pub height: f32,
+}
+
+/// # Safety
+/// Use a live native document or null, on the document thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_page_extent(doc: *const NativeDoc) -> PageExtent {
+    if doc.is_null() {
+        return PageExtent::default();
+    }
+    let (width, height) = (*doc).page_extent();
+    PageExtent { width, height }
 }
 
 /// # Safety

@@ -460,7 +460,6 @@ bake_page_look bake_native_doc_page_look(const BakeNativeDoc *doc, const bake_no
 const uint64_t *bake_native_doc_page_look_version(const BakeNativeDoc *doc);
 /* The host shows this page on a screen of its own, so it no longer answers for the page under it. */
 void     bake_native_node_set_on_own_screen(bake_node *page);
-/* Bit 0: the page does not scroll at all. Bit 1: it does not scroll sideways, however wide its content is. */
 uint8_t  bake_native_doc_root_scroll_locked(const BakeNativeDoc *doc);
 void    *bake_native_node_scroll_view(const bake_node *node, float *interval, bool *paging,
                                       bool *horizontal, bool *drag_events);
@@ -487,6 +486,9 @@ uint8_t  bake_native_doc_overlay_at(const BakeNativeDoc *doc, uint32_t index, ba
 bake_node *bake_native_doc_light_dismiss_target(const BakeNativeDoc *doc, const bake_node *hit);
 void    *bake_native_doc_open_sheet_view(const BakeNativeDoc *doc);
 float    bake_native_node_content_height(const BakeNativeDoc *doc);
+/* How far the page reaches to the right and down, what it scrolls over. No width: it does not scroll sideways. */
+typedef struct { float width; float height; } bake_page_extent;
+bake_page_extent bake_native_doc_page_extent(const BakeNativeDoc *doc);
 uint32_t bake_native_node_list_flags(const bake_node *node);
 void     bake_native_node_get_rect(const bake_node *node, bake_frame *out);
 char       *bake_native_doc_layout_dump_json(BakeNativeDoc *doc);

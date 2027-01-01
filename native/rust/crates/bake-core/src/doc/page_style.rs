@@ -3,7 +3,8 @@
 //! paint themselves are up to three generated boxes, the first children of the root node.
 use super::*;
 use crate::css_bridge::{PageLooks, page_box_style, page_looks};
-use crate::layout::{PageStyles, page_holder};
+use crate::events::transformed_right;
+use crate::layout::{PageStyles, PlacedFrom, page_holder};
 use crate::node::GeneratedKind;
 use crate::style::StyleSpecified;
 
@@ -74,10 +75,56 @@ impl DocCore {
         }
     }
 
-    /// Whether the page cannot scroll sideways, however wide its content is: the window or `body` cuts it off there, or
-    /// it lies in a box that is fixed to the window.
-    pub fn page_ends_sideways(&self) -> bool {
-        self.page_style.as_ref().is_some_and(|page| page.holds_sideways) || self.layout.page_ends_sideways()
+    pub unsafe fn content_height(&self) -> f32 {
+        self.page_extent().1
+    }
+
+    /// How far the page reaches from the corner of the window, to the right and down: what it scrolls over. A page that
+    /// does not scroll sideways, however wide its content is, has no width.
+    pub unsafe fn page_extent(&self) -> (f32, f32) {
+        // A root that wraps its content shows all of it, also what hangs on a window that is as high as it.
+        let wraps = self.wraps_content;
+        if self.root.is_null() || !wraps && self.layout.page_on_window() {
+            return (0., 0.);
+        }
+        let mut reach = [PlacedFrom::Flow, PlacedFrom::Absolute, PlacedFrom::Fixed].map(|from| self.layout.page_reach(from));
+        if wraps {
+            reach = [(f32::INFINITY, f32::INFINITY), (f32::INFINITY, f32::INFINITY), (0., 0.)];
+        }
+        let mut end = (self.layout.page_boxes_right(), 0f32);
+        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], &reach, &mut end);
+        if self.page_style.as_ref().is_some_and(|page| page.holds_sideways) {
+            end.0 = 0.;
+        }
+        (end.0, self.layout.page_end(end.1, self.viewport_h))
+    }
+
+    /// Takes `end` as far as each child of the page reaches. `reach`: how far one can take it, by what it is placed from.
+    unsafe fn extend_page(&self, children: &[*mut Node], reach: &[(f32, f32); 3], end: &mut (f32, f32)) {
+        for &c in children {
+            if c.is_null() || (*c).removed || (*c).computed.is_hidden() {
+                continue;
+            }
+            if (*c).computed.display == DISPLAY_CONTENTS {
+                self.extend_page(&(*c).children, reach, end);
+                continue;
+            }
+            let reach = match (*c).computed.position {
+                POSITION_ABSOLUTE => reach[1],
+                POSITION_FIXED => reach[2],
+                _ => reach[0],
+            };
+            if reach == (0., 0.) {
+                continue;
+            }
+            let f = (*c).applied.frame.unwrap_or_else(|| {
+                let (x, y) = self.page_offset_of(c, false);
+                let grid = self.layout.grid();
+                let f = self.layout.frame((*c).layout_id);
+                Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
+            });
+            *end = (end.0.max(reach.0.min(transformed_right(&*c, f))), end.1.max(reach.1.min(f.y + f.h)));
+        }
     }
 
     /// Sets the boxes of the page, and on `resolved`, the root node's own style, what comes from them.
