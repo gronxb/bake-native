@@ -329,6 +329,9 @@ impl DocCore {
                 }
                 self.glasses.note_style(node, &(*node).computed, &new_computed);
                 (*node).computed = new_computed;
+                if new_computed.has_transform && !old_computed.has_transform {
+                    note_in_ancestors(node);
+                }
                 if hidden_changed && !self.banners.is_empty() {
                     self.recompute_visible_banner();
                 }
@@ -349,6 +352,7 @@ impl DocCore {
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;
             }
+            self.note_move_of_texts(node, &old_computed);
             // The core tells which cursor shows, so a text with a new one is not sent again.
             let text_inherited_changed = inherited_changed
                 && InheritedStyle { cursor: old_inherited.cursor, ..new_computed.inherited } != old_inherited;
@@ -366,7 +370,9 @@ impl DocCore {
                     (*node).unbroken_from.set(f32::INFINITY);
                     self.layout.mark_dirty((*node).layout_id);
                     // Another font can run out of a fixed box by another amount.
-                    if !self.font_keeps_layout(node) {
+                    if self.font_keeps_layout(node) {
+                        self.note_kept_text(node);
+                    } else {
                         self.layout_state.invalidate();
                     }
                 }
