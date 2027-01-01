@@ -159,3 +159,178 @@ fn a_control_loses_the_name_of_a_label_that_is_cleared_away() {
         assert_eq!(name(&doc).as_deref(), Some(""));
     }
 }
+
+/// A piece of a screen: its tag, its attributes, and its own text or what is inside it.
+struct Piece(Tag, &'static [(&'static str, &'static str)], Inside);
+
+enum Inside {
+    Words(&'static str),
+    Pieces(Vec<Piece>),
+}
+use Inside::{Pieces, Words};
+
+fn t(words: &'static str) -> Piece {
+    Piece(Tag::Text, &[], Words(words))
+}
+
+fn with(attrs: &'static [(&'static str, &'static str)], words: &'static str) -> Piece {
+    Piece(Tag::Text, attrs, Words(words))
+}
+
+fn text(pieces: Vec<Piece>) -> Piece {
+    Piece(Tag::Text, &[], Pieces(pieces))
+}
+
+fn view(pieces: Vec<Piece>) -> Piece {
+    Piece(Tag::View, &[], Pieces(pieces))
+}
+
+unsafe fn build(doc: &mut MockDoc, parent: *mut Node, piece: &Piece) -> *mut Node {
+    let Piece(tag, attrs, inside) = piece;
+    let made = node(doc, parent, *tag, if let Words(words) = inside { words } else { "" });
+    for (name, value) in *attrs {
+        doc.set_attr(made, name, Some(value));
+    }
+    if let Pieces(pieces) = inside {
+        for piece in pieces {
+            build(doc, made, piece);
+        }
+    }
+    made
+}
+
+/// The name the host got for `node`, and its name in the snapshot.
+unsafe fn both_names(doc: &MockDoc, node: *mut Node) -> [String; 2] {
+    fn find(tree: &bake_core::a11y::AxNodeSnapshot, key: u64) -> Option<String> {
+        if tree.node_key == key {
+            return Some(tree.label.clone());
+        }
+        tree.children.iter().find_map(|child| find(child, key))
+    }
+    let host = doc.host.views[&MockViewId((*node).view as usize)].a11y.as_ref().map(|a| a.label.clone());
+    let key = node as usize as u64 & 0x0000_FFFF_FFFF_FFFF;
+    let snapshot = find(&doc.a11y_snapshot().unwrap(), key);
+    [host, snapshot].map(|name| name.unwrap_or_else(|| "<none>".into()))
+}
+
+/// The names of Chromium 159 (`Accessibility.getFullAXTree`) for a `<div role=button>` and a `<div role=heading>`
+/// around the same content, with `<div>` for a box and `<span>` for a text inside a text.
+fn chromium_names() -> Vec<(&'static str, Piece, &'static str)> {
+    const BOLD: &[(&str, &str)] = &[("style", "font-weight: bold")];
+    vec![
+        // The texts of one line keep the spaces of the source.
+        ("a part of a word", text(vec![t("un"), with(BOLD, "believ"), t("able")]), "unbelievable"),
+        ("a part of a part", text(vec![t("un"), text(vec![t("be"), with(BOLD, "li"), t("ev")]), t("able")]), "unbelievable"),
+        ("spaces outside the part", text(vec![t("Save "), with(BOLD, "now"), t(" please")]), "Save now please"),
+        ("spaces inside the part", text(vec![t("Save"), with(BOLD, " now "), t("please")]), "Save now please"),
+        ("spaces on both sides of an edge", text(vec![t("Save "), with(BOLD, " now")]), "Save now"),
+        ("a part that is a space", text(vec![t("a"), t(" "), t("b")]), "a b"),
+        ("spaces at the ends", text(vec![t("  a"), t("b  ")]), "ab"),
+        ("a line break", text(vec![t("a\n  "), t("b")]), "a b"),
+        ("many spaces", text(vec![t("a   b"), t("c")]), "a bc"),
+        ("an empty part", text(vec![t("a"), t(""), t("b")]), "ab"),
+        ("a part in capitals", text(vec![t("un"), with(&[("style", "text-transform: uppercase")], "believ"), t("able")]), "unBELIEVable"),
+        ("a moved part", text(vec![t("a"), with(&[("style", "position: relative")], "b"), t("c")]), "abc"),
+        ("a link", text(vec![t("a"), with(&[("role", "link")], "b"), t("c")]), "abc"),
+        ("an empty aria-label", text(vec![t("a"), with(&[("aria-label", "")], "b"), t("c")]), "abc"),
+        ("aria-hidden", text(vec![t("un"), with(&[("aria-hidden", "true")], "x"), t("able")]), "unable"),
+        ("display: none", text(vec![t("un"), with(&[("style", "display: none")], "x"), t("able")]), "unable"),
+        ("visibility: hidden", text(vec![t("un"), with(&[("style", "visibility: hidden")], "x"), t("able")]), "unable"),
+        // Each other box stands apart.
+        ("two boxes", view(vec![t("a"), t("b")]), "a b"),
+        ("boxes in a row", Piece(Tag::View, &[("style", "flex-direction: row")], Pieces(vec![t("a"), t("b")])), "a b"),
+        ("boxes in boxes", view(vec![view(vec![t("a")]), view(vec![text(vec![t("b"), t("c")])])]), "a bc"),
+        ("a divided word, then a box", view(vec![text(vec![t("un"), t("do")]), t("now")]), "undo now"),
+        ("an empty box between", view(vec![t("a"), view(vec![]), t("b")]), "a b"),
+        ("a hidden box between", view(vec![t("a"), with(&[("style", "display: none")], "x"), t("b")]), "a b"),
+        ("display: block", text(vec![t("a"), with(&[("style", "display: block")], "b"), t("c")]), "a b c"),
+        ("display: block, deeper", text(vec![t("a"), text(vec![with(&[("style", "display: block")], "b")]), t("c")]), "a b c"),
+        ("display: inline-block", text(vec![t("a"), with(&[("style", "display: inline-block")], "b"), t("c")]), "a b c"),
+        ("display: inline-flex", text(vec![t("a"), Piece(Tag::Text, &[("style", "display: inline-flex")], Pieces(vec![t("b"), t("c")])), t("d")]), "a b c d"),
+        ("display: contents", text(vec![t("a"), with(&[("style", "display: contents")], "b"), t("c")]), "a b c"),
+        ("a text that is a flex container", Piece(Tag::Text, &[("style", "display: flex")], Pieces(vec![t("a"), t("b"), t("c")])), "a b c"),
+        ("position: absolute", text(vec![t("a"), with(&[("style", "position: absolute")], "b"), t("c")]), "a b c"),
+        ("a box in a text", text(vec![t("a"), view(vec![t("b")]), t("c")]), "a b c"),
+        ("a picture", text(vec![t("a"), Piece(Tag::Image, &[("alt", "star")], Words("")), t("b")]), "a star b"),
+        ("an aria-label", text(vec![t("un"), with(&[("aria-label", " believ ")], "x"), t("able")]), "un believ able"),
+        ("an aria-label, deeper", text(vec![t("a"), text(vec![with(&[("aria-label", "b")], "x")]), t("c")]), "a b c"),
+    ]
+}
+
+#[test]
+fn a_name_has_the_spaces_that_chromium_gives_it() {
+    unsafe {
+        let mut wrong = Vec::new();
+        // A stylesheet sends the styles through the cascade, which computes another `display` for a text.
+        for css in ["", ".other { color: red }"] {
+            for role in ["button", "heading"] {
+                for (what, piece, expected) in chromium_names() {
+                    let mut doc = mock_doc();
+                    if !css.is_empty() {
+                        doc.load_stylesheet(css);
+                    }
+                    let root = doc.root;
+                    let named = node(&mut doc, root, Tag::View, "");
+                    doc.set_attr(named, "role", Some(role));
+                    build(&mut doc, named, &piece);
+                    doc.commit(400., 800.);
+                    let names = both_names(&doc, named);
+                    if names != [expected, expected] {
+                        wrong.push((css, role, what, expected, names));
+                    }
+                }
+            }
+        }
+        assert_eq!(wrong, []);
+    }
+}
+
+/// Chromium 159 names each of these from its content, whether that is its own text or boxes inside it.
+#[test]
+fn every_role_named_by_its_content_has_one_name_for_the_host_and_in_the_snapshot() {
+    unsafe {
+        let mut wrong = Vec::new();
+        for role in [
+            "button", "link", "heading", "tab", "option", "tooltip", "menuitem", "menuitemcheckbox", "menuitemradio",
+            "checkbox", "radio", "switch", "cell", "gridcell", "columnheader",
+        ] {
+            let word = || vec![t("un"), t("believ"), t("able")];
+            for (tag, pieces, expected) in [
+                (Tag::Text, word(), "unbelievable"),
+                (Tag::View, vec![text(word())], "unbelievable"),
+                (Tag::View, vec![view(vec![t("a")]), view(vec![t("b")])], "a b"),
+            ] {
+                let mut doc = mock_doc();
+                let root = doc.root;
+                let named = build(&mut doc, root, &Piece(tag, &[], Pieces(pieces)));
+                doc.set_attr(named, "role", Some(role));
+                doc.commit(400., 800.);
+                let names = both_names(&doc, named);
+                if names != [expected, expected] {
+                    wrong.push((role, expected, names));
+                }
+            }
+        }
+        assert_eq!(wrong, []);
+    }
+}
+
+#[test]
+fn a_tooltip_is_renamed_when_a_text_inside_it_changes() {
+    unsafe {
+        for role in ["option", "tooltip", "menuitemcheckbox", "menuitemradio"] {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let named = node(&mut doc, root, Tag::View, "");
+            doc.set_attr(named, "role", Some(role));
+            let line = node(&mut doc, named, Tag::Text, "");
+            node(&mut doc, line, Tag::Text, "un");
+            let part = node(&mut doc, line, Tag::Text, "do");
+            doc.commit(400., 800.);
+            assert_eq!(both_names(&doc, named), ["undo", "undo"], "{role}");
+            doc.set_text(part, "pack");
+            doc.commit(400., 800.);
+            assert_eq!(both_names(&doc, named), ["unpack", "unpack"], "{role}");
+        }
+    }
+}
