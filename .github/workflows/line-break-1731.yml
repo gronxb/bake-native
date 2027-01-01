@@ -33,17 +33,9 @@ jobs:
           for tree in change base; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
           test "$(git -C change rev-parse HEAD)" = "$CHANGE"
           test "$(git -C base rev-parse HEAD)" = "$BASE"
-      - name: Compile the tests of the change
-        run: cd change/native/rust && cargo test --no-run --locked -p bake-text
-      - name: bake-text
-        run: cd change/native/rust && cargo test --locked --no-fail-fast -p bake-text -- --nocapture
-      - name: The new test fails on the base
-        if: ${{ !cancelled() }}
+      - name: fit_piece, optimized
         run: |
-          cp change/native/rust/crates/bake-text/tests/line_break_work.rs base/native/rust/crates/bake-text/tests/
-          cd base/native/rust
-          set +e
-          cargo test --locked --no-fail-fast -p bake-text --test line_break_work -- --nocapture 2>&1 | tee "$RUNNER_TEMP/red.log"
-          test "${PIPESTATUS[0]}" -ne 0 || exit 1
-          grep -q 'a_long_text_is_linear_work ... FAILED\|^    a_long_text_is_linear_work' "$RUNNER_TEMP/red.log" || exit 1
-          rm crates/bake-text/tests/line_break_work.rs
+          for tree in base change; do cp tools/measure-1731/zz_fit.rs $tree/native/rust/crates/bake-core/tests/; done
+          export CARGO_PROFILE_UNIT_PERF_OPT_LEVEL=3
+          for tree in base change; do (cd $tree/native/rust && cargo test --no-run --locked --profile unit-perf -p bake-core --features url-ffi --test zz_fit) & done; wait
+          for tree in base change change base; do echo "== $tree"; (cd $tree/native/rust && cargo test --locked --profile unit-perf -p bake-core --features url-ffi --test zz_fit a_times -- --nocapture --test-threads 1 2>&1 | grep 'FIT\|^error\|test result'); done

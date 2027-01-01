@@ -4,13 +4,13 @@ use std::time::Instant;
 fn w(s: &str) -> f32 { s.chars().map(|c| if c == '\u{200D}' || ('\u{300}'..='\u{36F}').contains(&c) { 0.0 } else { 7.0 }).sum() }
 #[test]
 fn a_times() {
-    for (name, unit) in [("flags", "🇰🇷"), ("letters é", "é"), ("Korean", "가")] { for n in [500, 1000, 2000, 4000] {
+    for (name, unit) in [("flags", "🇰🇷"), ("letters é", "é"), ("Korean", "가"), ("Japanese and English", "日本語 and ")] { for n in [10, 30, 500, 2000] {
         let text = unit.repeat(n);
         let mut asked = 0;
         let found = fit_piece(&text, w(&text), 100.0, 0.5, true, false, |s| { asked += 1; w(s) });
-        let mut t: Vec<f64> = (0..7).map(|_| { let a = Instant::now(); std::hint::black_box(fit_piece(&text, 7.0 * n as f32, 100.0, 0.5, true, false, |s| 7.0 * s.len() as f32 / 8.0)); a.elapsed().as_secs_f64() * 1e6 }).collect();
+        let mut t: Vec<f64> = (0..41).map(|_| { let a = Instant::now(); for _ in 0..20 { std::hint::black_box(fit_piece(&text, 7.0 * n as f32, 100.0, 0.5, true, false, |s| 7.0 * s.len() as f32 / 8.0)); } a.elapsed().as_secs_f64() * 1e6 / 20.0 }).collect();
         t.sort_by(f64::total_cmp);
-        println!("FIT {name} {n}: {:.1} us, asked {asked}, {found:?}", t[3]);
+        println!("FIT {name} {n}: {:.3} us, asked {asked}, {found:?}", t[20]);
     } }
 }
 #[test]
