@@ -92,7 +92,9 @@ val testDebugAllocation = tasks.register<Test>("testDebugAllocation") {
     classpath = host.classpath
     workingDir = host.workingDir
     systemProperties(host.systemProperties)
-    jvmArgs(host.jvmArgs.orEmpty() + "-XX:TieredStopAtLevel=1")
+    // Without C2 Java reserves only 48 MB for compiled code. When that is full it stops compiling, and a test that counts
+    // bytes can then fail. The highest use, measured on 2027-01-01: 53.2 MB with all 111 tests (bf8796a37).
+    jvmArgs(host.jvmArgs.orEmpty() + listOf("-XX:TieredStopAtLevel=1", "-XX:ReservedCodeCacheSize=96m"))
     jvmArgumentProviders.addAll(host.jvmArgumentProviders)
     filter.includeTestsMatching(allocationTests)
 }
