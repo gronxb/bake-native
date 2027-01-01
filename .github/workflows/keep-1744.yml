@@ -1,0 +1,52 @@
+name: The tests of 1744 on Linux
+on:
+  push:
+    branches: [keep/1744-every-error]
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: tests ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: hermesc
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - name: JS packages and the CSS checker
+        run: |
+          pnpm check --only js-build --no-cache & js=$!
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+          wait $js
+          echo "BAKE_CSS_LINT=$(ls -d $PWD/native/rust/target/*/release/bake-css-lint | head -1)" >> "$GITHUB_ENV"
+      - name: The new test and its neighbours
+        if: matrix.part == 1
+        run: pnpm exec vitest run packages/cli/test/every-error.test.ts packages/cli/test/web-support.test.ts packages/cli/test/renderer-error-rules.test.ts packages/cli/test/intrinsic-tags.test.ts tests/fail-closed packages/compiler packages/react packages/octane
+      - name: Wrong changes make the new test fail
+        if: matrix.part == 1
+        run: |
+          red() {
+            sed -i "$2" packages/cli/src/$1; git diff --quiet && { echo "RED $3: no change"; exit 1; }
+            (cd packages/cli && pnpm exec tsdown > /dev/null 2>&1)
+            if pnpm exec vitest run packages/cli/test/every-error.test.ts > /tmp/red.log 2>&1; then echo "RED $3: STAYS GREEN"; exit 1; fi
+            echo "RED $3:"; grep -E "^ *(×|Tests )" /tmp/red.log; git checkout -q packages/cli/src; }
+          red build-checks.ts 's/if (!d.renderer \&\& places(d).some((p) => refused.has(p))) continue;//' "a tag is reported twice"
+          red build-bundle.ts 's/^    \.\.\.(refused ?? \[\]),$//' "native drops what was refused"
+          red build-web.ts 's/^        \.\.\.refused!,$//' "web drops what was refused"
+          red build-checks.ts "s/\${d.renderer ? d.column : ''}//" "two tags on a line are one"
+      - name: All tests of the CLI
+        if: matrix.part == 2
+        run: pnpm exec vitest run packages/cli --exclude '**/first-screen-bake*' --exclude '**/native-dev*'
