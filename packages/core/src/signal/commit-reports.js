@@ -1,3 +1,5 @@
+import { describeUncaught, logError, textOf } from '../uncaught-errors.js';
+
 // The events that a commit does not hold back, as the host waits for the answer: handled, or default prevented.
 // That answer cannot wait for the end of the commit, so such an event may come before a report of the same commit
 // that waits. A row that a list binds does wait, as Octane takes no new state in a commit. It runs in the same turn.
@@ -6,8 +8,8 @@ const AT_ONCE = new Set(['closerequest', 'press', 'pointerdown', 'wheel', 'keydo
 /**
  * Work that waits for the end of the running commit. A host can send an event in the middle of one: iOS
  * reports the blur of a field while the commit takes its row off the screen, and an image from the cache
- * can load there. A renderer takes no new state then. A microtask alone is too early, as JSI empties their
- * queue after each event, also after that one.
+ * can load there. A renderer takes no new state then. A microtask alone is too early: JSI empties their queue
+ * when a call of the host returns, so also after that event.
  */
 export function createLater() {
   const queue = [];
@@ -37,11 +39,13 @@ export function createLater() {
     }
     running = false;
     schedule();
-    if (errors.length > 1) throw new Error(errors.map(String).join('\n'), { cause: errors[0] });
+    if (errors.length > 1) throw new Error(errors.map(textOf).join('\n'), { cause: errors[0] });
     if (errors.length === 1) throw errors[0];
   }
 
   return {
+    /** Whether an error goes to the log, so that the host gets the answer of its event. */
+    logsErrors: false,
     enter() {
       depth++;
     },
@@ -88,7 +92,14 @@ export function deferReports(later, byKey, dispatch) {
     });
     // Outside a commit work still waits only when a job of someone else threw before it. Then it runs now, this
     // event last: a press that submits a form must see the text that was typed before it.
-    if (!later.busy) later.run();
+    if (!later.busy) {
+      try {
+        later.run();
+      } catch (error) {
+        if (!later.logsErrors) throw error;
+        logError(describeUncaught(error));
+      }
+    }
     return result;
   };
 }
