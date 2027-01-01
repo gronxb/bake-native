@@ -1,0 +1,62 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1741-2']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0, CARGO_TERM_COLOR: never, HEAD_SHA: '37e97458a7ae0911f105b11090fe980f54a89b3c', BASE_SHA: 'c1606bfc794845affc5e032fc91439f3117ba8d2' }
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '37e97458a7ae0911f105b11090fe980f54a89b3c', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'c1606bfc794845affc5e032fc91439f3117ba8d2', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc -V; nproc
+          sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends valgrind > /dev/null; valgrind --version
+          diff -rq head/packages parent/packages && echo "packages: no file differs"; diff -rq head/native parent/native || true
+      - name: Build of the probe
+        run: |
+          for d in head parent; do cp probes/probe/rv_pages.rs $d/native/rust/crates/bake-core/tests/; cp probes/probe/rv_cost.rs $d/native/rust/crates/bake-core/examples/; done
+          b() { CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test rv_pages --no-run > "$L/build-$1.log" 2>&1 || { grep -E "^error" -A14 "$L/build-$1.log" | head -90; return 1; }; }
+          b head & a=$!; b parent & o=$!; r=0; wait $a || r=1; wait $o || r=1; exit $r
+      - name: Pages against Chromium
+        run: |
+          set -o pipefail
+          node probes/probe/gen.mjs 1800 20270141 pages.json; sha256sum pages.json; export RV_IN=$PWD/pages.json; mkdir b-head b-parent
+          run() { CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test rv_pages -- --nocapture > "$L/$2.log" 2>&1 || { tail -20 "$L/$2.log"; return 1; }; }
+          (RV_BAKED=$PWD/b-head RV_OUT=$PWD/head.jsonl run head pages-head) & a=$!; (RV_BAKED=$PWD/b-parent RV_OUT=$PWD/parent.jsonl run parent pages-parent) & o=$!; wait $a; wait $o; grep -h "states after" "$L"/pages-*.log
+          (RV_OTHER=$PWD/b-parent RV_OUT=$PWD/head-t.jsonl run head files-head) & a=$!; (RV_OTHER=$PWD/b-head RV_OUT=$PWD/parent-t.jsonl run parent files-parent) & o=$!; wait $a; wait $o
+          sha256sum *.jsonl; gzip -kc head.jsonl > "$L/head.jsonl.gz"; gzip -kc parent.jsonl > "$L/parent.jsonl.gz"; ls -la *.jsonl
+          node --max-old-space-size=6000 probes/probe/compare.mjs pages.json probes/probe/expected.json.gz parent.jsonl head.jsonl parent-t.jsonl head-t.jsonl | tee "$L/compare.txt" | cut -c1-420
+          echo "== control: the two sides exchanged"; node --max-old-space-size=6000 probes/probe/compare.mjs pages.json probes/probe/expected.json.gz head.jsonl parent.jsonl | grep -E "^ +[0-9]+ [a-z].*right->wrong" | tee "$L/control.txt"
+      - name: Tests of the head, and the new tests on the product code of the parent
+        if: ${{ !cancelled() }}
+        run: |
+          rm -f {head,parent}/native/rust/crates/bake-core/tests/rv_*.rs
+          cp head/native/rust/crates/bake-core/tests/pseudo_elements.rs parent/native/rust/crates/bake-core/tests/
+          CARGO_TARGET_DIR="$RUNNER_TEMP/t-parent" cargo test --manifest-path parent/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test pseudo_elements --no-fail-fast > "$L/new-tests-parent.log" 2>&1 || true
+          CARGO_TARGET_DIR="$RUNNER_TEMP/t-head" cargo test --manifest-path head/native/rust/Cargo.toml -p bake-core -p bake-abi -p bake-host-android -p bake-wasm --features bake-core/url-ffi --no-fail-fast > "$L/tests-head.log" 2>&1 || true
+          grep -E "^test result|FAILED|failed|^error" "$L/tests-head.log" | awk '/^test result/{p+=$4;f+=$6;i+=$8;n++;next}{print}END{print "SUITES",n,"passed",p,"failed",f,"ignored",i}'
+          echo "== new tests, product code of the parent"; grep -E "^test |^error|panicked|assertion|left:|right:" "$L/new-tests-parent.log" | cut -c1-300
+      - name: Work
+        if: ${{ !cancelled() }}
+        run: |
+          export CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          r() { CARGO_TARGET_DIR="$RUNNER_TEMP/r-$1" cargo build --release --manifest-path $1/native/rust/Cargo.toml -p bake-core --example rv_cost > "$L/release-$1.log" 2>&1 || { grep -E "^error" -A9 "$L/release-$1.log" | head -40; return 1; }; }
+          r head & a=$!; r parent & o=$!; wait $a; wait $o
+          bash probes/probe/cost.sh "$RUNNER_TEMP/r-head/release/examples" "$RUNNER_TEMP/r-parent/release/examples" 2>&1 | tee "$L/cost.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
