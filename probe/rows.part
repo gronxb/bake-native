@@ -1,0 +1,21 @@
+
+#[test]
+fn rv_rows() {
+    let (conditions, rows) = rows();
+    let items = parts(conditions.len());
+    for row in &rows {
+        let css = row.css.split(" @").next().unwrap();
+        unsafe {
+            let mut live = open(&[&row.css], &items, WIDE);
+            for turn in 0..3 {
+                let now = answers(&live, conditions.len());
+                if now != row.answers {
+                    println!("ROW {turn} {css}: {now} not {}", row.answers);
+                    for i in 0..5 { let n = &*live.nodes[i]; println!("   {i} d{} {:?} frame {:?} min {:?} max {:?}", n.computed.display, n.container_size, n.applied.frame, n.computed.min_width, n.computed.max_width); }
+                    let r = &*live.doc.root; println!("   root d{} {:?}", r.computed.display, r.applied.frame);
+                }
+                live.doc.set_stylesheet("0", &row.css); live.doc.commit(WIDE, 480.);
+            }
+        }
+    }
+}
