@@ -132,14 +132,15 @@ impl DocCore {
         let paragraph = inline_text::is_paragraph(&*node);
         let changed = paragraph != (*node).paragraph.as_ref().is_some_and(|p| !p.plain);
         if paragraph {
-            let needs_layout = changed
-                || (*node).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN) != 0
-                || subtree_needs_paragraph_layout(node)
+            let marks = paragraph_marks(node);
+            let other_text = changed
+                || marks & OTHER_TEXT != 0
                 || (*node).paragraph.as_ref().is_some_and(|p| p.joined_word_is_stale(node));
-            if needs_layout {
+            if other_text || marks & DIRTY_LAYOUT != 0 {
                 let state = (*node).paragraph.get_or_insert_with(Box::default);
                 (state.refresh, state.plain) = (true, false);
-                (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
+                // A new layout alone gives the host other places, which `place_paragraph` compares.
+                (*node).dirty |= if other_text { DIRTY_TEXT | DIRTY_LAYOUT } else { DIRTY_LAYOUT };
                 self.layout.mark_dirty((*node).layout_id);
                 self.layout_state.invalidate();
             }
@@ -251,15 +252,19 @@ impl DocCore {
     }
 }
 
-unsafe fn subtree_needs_paragraph_layout(node: *const Node) -> bool {
+/// The host gets another text when a part of the paragraph has one of these.
+const OTHER_TEXT: u16 = DIRTY_TEXT | DIRTY_CHILDREN;
+
+/// The marks of a paragraph and of every part in it. Once one of `OTHER_TEXT` is there, the others decide nothing.
+unsafe fn paragraph_marks(node: *const Node) -> u16 {
+    let mut marks = (*node).dirty;
     for &c in &(*node).children {
-        if ((*c).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN)) != 0
-            || subtree_needs_paragraph_layout(c)
-        {
-            return true;
+        if marks & OTHER_TEXT != 0 {
+            break;
         }
+        marks |= paragraph_marks(c);
     }
-    false
+    marks
 }
 
 #[cfg(test)]
