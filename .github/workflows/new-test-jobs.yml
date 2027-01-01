@@ -1,0 +1,66 @@
+name: The new jobs of the test list
+on:
+  push:
+    branches: [keep/1734-web-stage]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  # Only main saves caches. A pull request or another branch restores them and does not spend the
+  # repository's cache quota (`tools/ci-caches.test.ts`).
+  SAVE_CACHES: ${{ github.ref == 'refs/heads/main' }}
+  # Each Vitest run of a job adds its files here (`tools/vitest-counts.ts`); `counts` prints them.
+  BAKE_TEST_COUNTS: /tmp/bake-test-counts.jsonl
+jobs:
+  web-and-docs:
+    name: Web Virtual & Docs (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Cache cargo (studio WASM)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target/tools
+          shared-key: ci-web-docs-wasm
+          cache-on-failure: true
+          save-if: ${{ env.SAVE_CACHES == 'true' }}
+      - name: Restore Playwright browsers
+        id: playwright
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Restore browser packages (Ubuntu)
+        id: browser-packages
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/browser-packages
+          key: browser-packages-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: browser-packages-${{ runner.os }}-
+      # Only the download has a time limit and is tried again.
+      - name: Install browser packages (Ubuntu)
+        run: node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+      # An exact hit is not saved again: packages Ubuntu updates later are downloaded on every run until the lockfile changes.
+      - name: Save browser packages (Ubuntu)
+        if: env.SAVE_CACHES == 'true' && steps.browser-packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/browser-packages
+          key: browser-packages-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+      - name: Save Playwright browsers
+        if: env.SAVE_CACHES == 'true' && steps.playwright.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm exec vitest run tools/ci-browser-packages.test.ts
+      - name: pnpm check (web-virtual, docs)
+        run: pnpm check --only web-virtual --no-cache
+      - name: The log of the stage
+        if: always()
+        run: find . -name 'web-virtual.log' -not -path '*/node_modules/*' | head -1 | xargs tail -60
