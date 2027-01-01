@@ -98,6 +98,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if self.blur_hidden_focus() {
             self.restyle_commit(w, h, &mut stats);
         }
+        self.references.mark_asked();
         let root = self.root;
 
         // 3. Run Taffy layout ONLY if layout_dirty or viewport changed
@@ -117,6 +118,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats.layout_ms = t0.elapsed().as_secs_f64() * 1000.0;
             }
             self.layout_state.finish(w, h);
+            // A container query can also have changed what names another element.
+            self.references.mark_asked();
 
             // 4. Walk tree to apply frames, visuals, transforms, text, custom views, controls,
             //    sticky constraints, a11y, background images, handlers, and bottom-up attachments.

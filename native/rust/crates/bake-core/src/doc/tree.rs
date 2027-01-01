@@ -62,6 +62,8 @@ impl DocCore {
         self.forget_refresh(node);
         self.child_changes.forget(node);
         self.glasses.forget(node);
+        self.references.forget(node);
+        self.references.forget_target(node);
     }
 
     /// Link a new child or finish a move after detaching its old view.
