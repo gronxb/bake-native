@@ -3,8 +3,8 @@
 //! paint themselves are up to three generated boxes, the first children of the root node.
 use super::*;
 use crate::css_bridge::{PageLooks, page_box_style, page_looks};
-use crate::events::node_local_transform;
-use crate::layout::{PageStyles, PlacedFrom, page_holder};
+use crate::events::{TOP_LAYER_STATES, node_local_transform};
+use crate::layout::{PageStyles, PlacedFrom, Sides, page_holder};
 use crate::node::GeneratedKind;
 use crate::style::StyleSpecified;
 
@@ -29,20 +29,16 @@ pub struct PageExtent {
     pub scrolls_sideways: bool,
 }
 
-/// How far the children of the page reach to the right and down, by what each is placed from: [`PlacedFrom`] in its order.
+/// How far the children of the page reach, by what each is placed from: [`PlacedFrom`] in its order.
 #[derive(Default)]
 struct PageEnds {
     /// How far one can take the page.
-    reach: [(f32, f32); 3],
+    reach: [Sides; 3],
     /// Whether the window places it, and no box of the page holds it.
     alone: [bool; 3],
-    /// Whether what runs out of it counts too, to the right. Down, [`TaffyLayout::page_end`] has it.
-    spreads: [bool; 3],
-    /// The end of what the page holds, and of what the window places.
-    held: (f32, f32),
-    alone_end: (f32, f32),
-    /// Where the page starts when it reads from right to left.
-    right_edge: Option<f32>,
+    /// What the page holds, and what the window places.
+    held: Option<Sides>,
+    alone_sides: Option<Sides>,
 }
 
 /// What a child lies in.
@@ -53,8 +49,6 @@ struct Around {
     top: f32,
     /// What the page places it from, or the box around it: the place in [`PageEnds`].
     kind: usize,
-    /// Whether a box in between holds the absolute and the fixed children. The page places the others from its own boxes.
-    holds: (bool, bool),
     /// Whether the children count down too. What runs out of a box with an area [`TaffyLayout::page_end`] has.
     down: bool,
 }
@@ -120,145 +114,155 @@ impl DocCore {
     }
 
     pub unsafe fn page_extent(&self) -> PageExtent {
-        // A root that wraps its content shows all of it, also what hangs on a window that is as high as it.
-        let wraps = self.wraps_content;
-        let on_window = !wraps && self.layout.page_on_window();
-        if self.root.is_null() || on_window && !self.layout.body_scrolls() {
+        if self.root.is_null() {
             return PageExtent::default();
         }
-        let kinds = [PlacedFrom::Flow, PlacedFrom::Absolute, PlacedFrom::Fixed];
-        let mut ends = PageEnds { reach: kinds.map(|from| self.layout.page_reach(from)), ..PageEnds::default() };
-        if self.reads_from_right() {
-            ends.right_edge = Some(self.viewport_w + self.layout.grid().exact(self.content_shift(self.root).0) as f32);
-        }
-        if wraps {
-            ends.reach = [(f32::INFINITY, f32::INFINITY), (f32::INFINITY, f32::INFINITY), (0., 0.)];
-        } else {
-            ends.alone = kinds.map(|from| self.layout.page_holds_none(from));
-            ends.spreads = kinds.map(|from| self.layout.page_spreads(from));
-        }
-        let around = Around { at: Transform2D::IDENTITY, top: 0., kind: 0, holds: (false, false), down: true };
-        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], around, &mut ends);
-        for (kind, from) in kinds.into_iter().enumerate().skip(1) {
-            for node in self.placed_by_page(from) {
-                let (x, y) = self.page_offset_of(node, false);
-                let (right, _) = self.shift_of(node);
-                let (grid, f) = (self.layout.grid(), self.layout.frame((*node).layout_id));
-                let f = Frame { x: f.x + grid.exact(x + right) as f32, y: f.y + grid.exact(y) as f32, ..f };
-                self.extend_page_by(node, f, Around { kind, ..around }, &mut ends);
-            }
-        }
-        let (boxes, PageEnds { held, alone_end, right_edge, .. }) = (self.layout.page_boxes_end(), ends);
-        // Nothing scrolls to what ends above the page or before its start. That goes for all that the page holds as one.
-        let is_below = wraps || held.1.max(boxes.1) > 0.;
-        let is_beside = wraps || right_edge.is_some() || held.0.max(boxes.0) > 0.;
-        let right = if is_below { held.0.max(boxes.0) } else { 0. };
-        let down = if is_beside { held.1 } else { 0. };
+        let Some(sides) = self.page_sides() else { return PageExtent::default() };
         PageExtent {
             // To the left it scrolls as far as the layout has moved its content to the right.
-            width: right_edge.unwrap_or_else(|| right.max(alone_end.0).max(self.layout.html_right())),
-            height: if on_window { down } else { self.layout.page_end(down.max(alone_end.1), self.viewport_h) },
+            width: if self.reads_from_right() {
+                self.viewport_w + self.layout.grid().exact(self.page_start()) as f32
+            } else {
+                sides.right
+            },
+            height: if self.is_on_window() { sides.down } else { self.layout.page_end(sides.down, self.viewport_h) },
             scrolls_sideways: !self.page_style.as_ref().is_some_and(|page| page.holds_sideways),
         }
     }
 
-    /// How far what the window places reaches past its left edge, in device pixels, and an `html` without an area. The
-    /// layout counts neither.
-    pub(super) unsafe fn placed_before_window(&self) -> f64 {
-        let (run, last) = self.placed_before.get();
+    /// How far what one can scroll to lies left of the window in a page that reads from right to left, in whole device
+    /// pixels. The last layout decides.
+    pub(super) unsafe fn page_start(&self) -> f64 {
+        let (run, last) = self.page_start.get();
         if run == self.layout.runs {
             return last;
         }
-        let mut before = self.layout.page_boxes_start();
-        if self.layout.page_holds_none(PlacedFrom::Absolute) {
-            let starts = self.placed_by_page(PlacedFrom::Absolute).filter_map(|c| self.layout.start_in_window((*c).layout_id));
-            before = starts.fold(before, f32::min);
+        let left = self.page_sides().map_or(0., |sides| sides.left.min(0.));
+        let start = f64::from(-self.layout.grid().device(left)).round();
+        self.page_start.set((self.layout.runs, start));
+        start
+    }
+
+    /// Whether the window holds the page, so that it does not scroll. A root that wraps its content shows all of it, also
+    /// what hangs on a window that is as high as it.
+    fn is_on_window(&self) -> bool {
+        !self.wraps_content && self.layout.page_on_window()
+    }
+
+    /// How far the page reaches by the last layout, before its content is moved to the right. None: it cannot scroll.
+    unsafe fn page_sides(&self) -> Option<Sides> {
+        if self.is_on_window() && !self.layout.body_scrolls() {
+            return None;
         }
-        let before = f64::from((-before).max(0.));
-        self.placed_before.set((self.layout.runs, before));
-        before
+        let wraps = self.wraps_content;
+        let kinds = [PlacedFrom::Flow, PlacedFrom::Absolute, PlacedFrom::Fixed];
+        let mut ends = PageEnds::default();
+        if wraps {
+            ends.reach = [Sides::ALL, Sides::ALL, Sides::default()];
+        } else {
+            ends.reach = kinds.map(|from| self.layout.page_reach(from));
+            ends.alone = kinds.map(|from| self.layout.page_holds_none(from));
+        }
+        let around = Around { at: Transform2D::IDENTITY, top: 0., kind: 0, down: true };
+        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], around, &mut ends);
+        for (kind, from) in kinds.into_iter().enumerate().skip(1) {
+            for node in self.placed_by_page(from) {
+                self.extend_page_by(node, Around { kind, ..around }, &mut ends);
+            }
+        }
+        // Nothing scrolls to what ends above the page or before its start. That goes for all that the page holds as one.
+        let boxes = self.layout.page_boxes_sides();
+        let held = ends.held.map_or(boxes, |held| held.join(boxes));
+        let is_below = wraps || held.down > 0.;
+        let is_beside = wraps || self.reads_from_right() || held.right > 0.;
+        let held = Sides {
+            left: if is_below { held.left } else { 0. },
+            right: if is_below { held.right } else { 0. },
+            down: if is_beside { ends.held.map_or(0., |held| held.down) } else { 0. },
+        };
+        Some(held.join(ends.alone_sides.unwrap_or_default()).join(self.layout.html_sides()))
     }
 
     /// The boxes that the page itself places from `from`, absolute or fixed, however deep they are. The boxes around one
     /// neither move nor cut it.
     unsafe fn placed_by_page(&self, from: PlacedFrom) -> impl Iterator<Item = *mut Node> + '_ {
         let position = if from == PlacedFrom::Fixed { POSITION_FIXED } else { POSITION_ABSOLUTE };
-        let ids = self.layout.placed_from_page((*self.root).layout_id, from);
-        ids.iter().filter_map(|&id| self.layout.node_context(id)).filter(move |&c| {
-            !(*c).removed && !(*c).computed.is_hidden() && (*c).computed.position == position && (*c).page_box().is_none()
-        })
+        let boxes = self.layout.placed_from_page((*self.root).layout_id, from);
+        let nodes = boxes.iter().filter_map(|&id| self.layout.node_context(id));
+        nodes.filter(move |&c| (*c).computed.position == position && (*c).page_box().is_none())
     }
 
     unsafe fn reads_from_right(&self) -> bool {
         (*self.root).computed.inherited.direction == 1
     }
 
-    /// Takes `ends` as far as each of `children` reaches. True: one of them counts.
+    /// Takes `ends` as far as each of `children` reaches that is in the flow. True: one of them counts.
     unsafe fn extend_page(&self, children: &[*mut Node], around: Around, ends: &mut PageEnds) -> bool {
         let mut counts = false;
         for &c in children {
-            if c.is_null() || (*c).removed || (*c).computed.is_hidden() {
-                continue;
+            if !c.is_null() && !matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED) {
+                counts |= self.extend_page_by(c, around, ends);
             }
-            let place = |x: f32, y: f32| Transform2D::multiply(around.at, Transform2D { tx: x, ty: y, ..Transform2D::IDENTITY });
-            if (*c).computed.display == DISPLAY_CONTENTS {
-                let f = (*c).applied.frame.unwrap_or_default();
-                let inner = Around { at: place(f.x, f.y), top: around.top + f.y, ..around };
-                counts |= self.extend_page(&(*c).children, inner, ends);
-                continue;
-            }
-            let position = (*c).computed.position;
-            if position == POSITION_ABSOLUTE && !around.holds.0 || position == POSITION_FIXED && !around.holds.1 {
-                continue;
-            }
-            let f = (*c).applied.frame.unwrap_or_else(|| {
-                let (x, y) = self.page_offset_of(c, false);
-                let grid = self.layout.grid();
-                let f = self.layout.frame((*c).layout_id);
-                Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
-            });
-            counts |= self.extend_page_by(c, f, around, ends);
         }
         counts
     }
 
-    /// Takes `ends` as far as `c` reaches, whose frame is `f`. True: it counts.
-    unsafe fn extend_page_by(&self, c: *mut Node, f: Frame, around: Around, ends: &mut PageEnds) -> bool {
-        let Around { kind, holds, .. } = around;
-        let placed = Transform2D::multiply(around.at, Transform2D { tx: f.x, ty: f.y, ..Transform2D::IDENTITY });
+    /// Takes `ends` as far as `c` reaches. True: it counts.
+    unsafe fn extend_page_by(&self, c: *mut Node, around: Around, ends: &mut PageEnds) -> bool {
+        if (*c).removed || (*c).computed.is_hidden() || (*c).element_state.intersects(TOP_LAYER_STATES) {
+            return false;
+        }
+        let (grid, f, (x, y)) = (self.layout.grid(), self.layout.frame((*c).layout_id), self.page_offset_of(c, false));
+        let (x, y) = (f.x + grid.exact(x) as f32, f.y + grid.exact(y) as f32);
+        let placed = Transform2D::multiply(around.at, Transform2D { tx: x, ty: y, ..Transform2D::IDENTITY });
+        let top = around.top + y;
+        if (*c).computed.display == DISPLAY_CONTENTS {
+            return self.extend_page(&(*c).children, Around { at: placed, top, ..around }, ends);
+        }
+        let kind = around.kind;
         let at = Transform2D::multiply(placed, node_local_transform(&*c, f.w, f.h));
-        let (reach, top) = (ends.reach[kind], around.top + f.y);
         let has_area = self.wraps_content || f.w > 0. && f.h > 0.;
         let is_text = (*c).kind == Tag::Text;
-        let spread = if ends.spreads[kind] { self.layout.spread_right((*c).layout_id) } else { f.w };
+        let spread = self.layout.spread((*c).layout_id);
         let opens = if has_area {
-            spread > f.w && !is_text
+            !is_text && (spread.0 < 0. || spread.1 > f.w)
         } else {
             ((*c).computed.overflow_x, (*c).computed.overflow_y) == (0, 0)
         };
         let mut inside = false;
         if opens {
-            let holds_fixed = (*c).computed.establishes_fixed_cb();
-            let holds = (holds.0 || holds_fixed || (*c).computed.position != POSITION_STATIC, holds.1 || holds_fixed);
-            inside = self.extend_page(&(*c).children, Around { at, top, kind, holds, down: around.down && !has_area }, ends);
+            let around = Around { at, top, kind, down: around.down && !has_area };
+            inside = self.extend_page(&(*c).children, around, ends);
+            for &id in self.layout.placed_from_box((*c).layout_id) {
+                if let Some(node) = self.layout.node_context(id) {
+                    inside |= self.extend_page_by(node, around, ends);
+                }
+            }
         }
         // A box without an area counts only with what runs out of it.
         if !has_area && !inside {
             return false;
         }
-        let w = if is_text { spread.max(f.w) } else { f.w };
-        let (right, down) = (reach.0.min(at.tx + (at.a * w).max(0.) + (at.c * f.h).max(0.)), reach.1.min(top + f.h));
+        let (from, to) = if is_text { spread } else { (0., f.w) };
+        let (ends_at, skewed) = ((at.a * from, at.a * to), at.c * f.h);
+        let sides = Sides {
+            left: at.tx + ends_at.0.min(ends_at.1) + skewed.min(0.),
+            right: at.tx + ends_at.0.max(ends_at.1) + skewed.max(0.),
+            down: top + f.h,
+        };
+        let mut sides = sides.cut(ends.reach[kind]);
+        let is_beside = if self.reads_from_right() { placed.tx < self.viewport_w } else { sides.right > 0. };
         let end = if !ends.alone[kind] {
             &mut ends.held
-        } else if down > 0. && ends.right_edge.map_or(right > 0., |edge| placed.tx < edge) {
-            &mut ends.alone_end
+        } else if sides.down > 0. && is_beside {
+            &mut ends.alone_sides
         } else {
             return inside;
         };
-        end.0 = end.0.max(right);
-        if around.down {
-            end.1 = end.1.max(down);
+        if !around.down {
+            sides.down = f32::NEG_INFINITY;
         }
+        *end = Some(end.map_or(sides, |end| end.join(sides)));
         true
     }
 

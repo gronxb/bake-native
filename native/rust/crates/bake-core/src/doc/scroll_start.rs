@@ -32,10 +32,10 @@ impl DocCore {
         if !right && !low {
             return (0., 0.);
         }
-        let (mut left, above) = self.layout.overflow_before((*container).layout_id);
         if (*container).is_root {
-            left = left.max(self.placed_before_window());
+            return (self.page_start(), 0.);
         }
+        let (left, above) = self.layout.overflow_before((*container).layout_id);
         (if right { left } else { 0. }, if low { above } else { 0. })
     }
 

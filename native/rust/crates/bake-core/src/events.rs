@@ -432,7 +432,7 @@ pub(crate) unsafe fn sticky_offset_for_node(node: *const Node) -> (f32, f32) {
     sc.offset_for_scroll(vp.x, vp.y, vp.w, vp.h)
 }
 
-const TOP_LAYER_STATES: ElementState = ElementState::MODAL;
+pub(crate) const TOP_LAYER_STATES: ElementState = ElementState::MODAL;
 
 /// Absolute origin of `node`'s parent in root coordinates.
 pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {

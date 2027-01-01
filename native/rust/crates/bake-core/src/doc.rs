@@ -238,8 +238,8 @@ pub struct DocCore {
     refresh_writes: Vec<refresh::RefreshWrite>,
     page_background: page_background::PageBackground,
     page_style: Option<page_style::PageStyle>,
-    /// See `placed_before_window`: the layout it is from, and the answer.
-    placed_before: std::cell::Cell<(u64, f64)>,
+    /// See `page_start`: the layout it is from, and the answer.
+    page_start: std::cell::Cell<(u64, f64)>,
     /// See `set_wraps_content`.
     wraps_content: bool,
     pub dpr: f32,
@@ -327,7 +327,7 @@ impl DocCore {
             refresh_writes: Vec::new(),
             page_background: Default::default(),
             page_style: None,
-            placed_before: Default::default(),
+            page_start: Default::default(),
             wraps_content: false,
             dpr: 1.0,
             dark_mode: false,
