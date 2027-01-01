@@ -1,0 +1,71 @@
+name: Checks for 1716
+on:
+  push:
+    branches: ['keep/1716-fe047201680c-ci2']
+permissions:
+  contents: read
+env:
+  BASE: bf8796a37c5c624ea682c1fbf776750dbe174ef8
+  CHANGE: fe047201680ca13e479334afbccbcf44eb70d4db
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+jobs:
+  instructions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: scripts
+          sparse-checkout: tools/ci-1716
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHANGE }}
+          path: change
+          persist-credentials: false
+      - run: |
+          rustup toolchain install stable --profile minimal && rustup default stable && rustc -V
+          sudo apt-get update -q && sudo apt-get install -yq valgrind > /dev/null && valgrind --version
+      - name: Release builds of the same programs
+        run: |
+          test "$(git -C base rev-parse HEAD)" = "$BASE"
+          test "$(git -C change rev-parse HEAD)" = "$CHANGE"
+          for side in base change; do
+            echo "$side $(git -C $side rev-parse HEAD)"
+            cp scripts/tools/ci-1716/zz_load.rs $side/native/rust/crates/bake-css/examples/
+            mkdir -p $side/native/rust/crates/bake-core/examples
+            cp scripts/tools/ci-1716/zz_hover.rs $side/native/rust/crates/bake-core/examples/
+            flags=''; if [ $side = change ]; then flags='--cfg keys'; fi
+            (cd $side/native/rust && cargo rustc --locked --release -p bake-css --example zz_load -- $flags && cargo build --locked --release -p bake-core --example zz_hover) > build.log 2>&1 || { tail -80 build.log; exit 1; }
+            cp $side/native/rust/target/release/examples/zz_load $side-load
+            cp $side/native/rust/target/release/examples/zz_hover $side-hover
+          done
+      - name: Instructions
+        run: node scripts/tools/ci-1716/count.mjs 'change/docs/src/pages/(home)/landing.css'
+  paint-order-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHANGE }}
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal; rustup default stable; rustc -V
+      - name: paint_order with its Windows-only test
+        run: |
+          if ((git rev-parse HEAD) -ne $env:CHANGE) { exit 1 }
+          "change $(git rev-parse HEAD)"
+          Set-Location native/rust
+          cargo test --locked -p bake-core --test paint_order --no-fail-fast
+          exit $LASTEXITCODE
