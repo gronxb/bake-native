@@ -254,13 +254,17 @@ impl TaffyLayout {
         (self.grid.css((l.border.left + left).min(0.)), self.grid.css((l.border.left + right).max(l.size.width)))
     }
 
-    /// Where `body` cuts off what runs out of it. One that scrolls by itself ends with all that it scrolls to, or with
-    /// `stays` as its box does.
+    /// Where `body` cuts off what runs out of it. One that scrolls by itself cuts nothing where it scrolls to, and down it
+    /// ends with its own range. With `stays` it ends as its box does.
     fn body_cut(&self, page: &PageBoxes, stays: bool) -> Sides {
-        let (own, from_right) = (self.body_range(page), self.starts_at_end(page.ids[1]).0);
+        let (own, from_right) = (self.body_range(page), self.body_from_right(page));
         let mut cut = self.page_box_sides(page, 1);
         if !stays {
-            if from_right { cut.left -= own.0 } else { cut.right += own.0 }
+            if page.scrolls.0 && from_right {
+                cut.left = f32::NEG_INFINITY;
+            } else if page.scrolls.0 {
+                cut.right = f32::INFINITY;
+            }
             cut.down += own.1;
         }
         if !page.cuts.0 && !page.scrolls.0 {
@@ -270,6 +274,11 @@ impl TaffyLayout {
             cut.down = f32::INFINITY;
         }
         cut
+    }
+
+    /// Whether `body` scrolls by itself from its right end.
+    fn body_from_right(&self, page: &PageBoxes) -> bool {
+        self.starts_at_end(page.ids[1]).0
     }
 
     /// How far `body` scrolls by itself, sideways and down.
@@ -329,13 +338,18 @@ impl TaffyLayout {
             let over = &l.scrollable_overflow_rect;
             let cuts = i == 1 && (page.cuts != (false, false) || page.scrolls != (false, false));
             let spill = if cuts { (0., 0.) } else { (over.right() - over.left(), over.bottom() - over.top()) };
-            if on_window || l.size.width.max(spill.0) <= 0. || l.size.height.max(spill.1) <= 0. {
+            let own = if i == 1 { self.body_range(page).0 } else { 0. };
+            if on_window && own <= 0. || l.size.width.max(spill.0) <= 0. || l.size.height.max(spill.1) <= 0. {
                 return sides;
             }
             let mut this = self.page_box_sides(page, i);
             if l.size.height <= 0. {
                 this.down += self.grid.css(over.bottom());
             }
+            if on_window {
+                this.down = 0.;
+            }
+            if self.body_from_right(page) { this.left -= own } else { this.right += own }
             sides.join(if in_body { this.cut(self.body_cut(page, true)) } else { this })
         })
     }
