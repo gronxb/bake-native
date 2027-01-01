@@ -1,0 +1,68 @@
+name: Microtasks at the end of the outermost call (Hermes on Linux)
+on:
+  push:
+    branches: [keep/microtasks-outermost-linux-d]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  SHA: '632a1ee5bc0f7b7f3ca540b653f555a57cbf46a0'
+  FIRST: a0287fb777cc6777323770976032cb940440ff2f
+  BASE: 8fd41c2face3bf05fd71d3f07b940d60b9fd98b9
+jobs:
+  hermes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probe, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '632a1ee5bc0f7b7f3ca540b653f555a57cbf46a0', path: tree, persist-credentials: false }
+      - name: Commit and tree
+        working-directory: tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'; test "$(git rev-parse HEAD)" = "$SHA"
+          git fetch -q --depth 1 origin "$FIRST"; git fetch -q --depth 1 origin "$BASE"
+          H="$RUNNER_TEMP/hermes"; mkdir -p "$H/lib"; { echo "RV_HERMES=$H"; echo "BAKE_HERMES_ARTIFACTS=$H"; echo "LD_LIBRARY_PATH=$H/lib"; } >> "$GITHUB_ENV"
+      - name: The pinned Hermes for Linux
+        run: |
+          which ninja clang++ cmake || sudo apt-get install -y --no-install-recommends ninja-build clang
+          sha=$(node -p "require('./tree/packages/core/compat.json').hermes.commit"); s="$RV_HERMES/src"
+          git init -q "$s"; git -C "$s" fetch -q --depth 1 https://github.com/facebook/hermes.git "$sha"; git -C "$s" checkout -q --detach FETCH_HEAD; git -C "$s" rev-parse HEAD
+          cmake -S "$s" -B "$RV_HERMES/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DHERMES_UNICODE_LITE=ON -DHERMES_ENABLE_INTL=OFF -DHERMES_ENABLE_NAPI=OFF -DHERMES_ENABLE_DEBUGGER=OFF -DHERMES_ENABLE_TEST_SUITE=OFF -DHERMES_ENABLE_LIBFUZZER=OFF -DHERMES_ENABLE_FUZZILLI=OFF -DHERMES_BUILD_SHARED_JSI=OFF > cmake.log 2>&1 || { tail -40 cmake.log; exit 1; }
+          cmake --build "$RV_HERMES/build" --target hermesvm > hermes.log 2>&1 || { tail -30 hermes.log; exit 1; }
+          cp "$(find "$RV_HERMES/build" -name 'libhermesvm.so' | head -1)" "$RV_HERMES/lib/"; ls -l "$RV_HERMES/lib"
+      - name: A Linux branch in build.rs, for this run only
+        working-directory: tree
+        run: |
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable
+          node -e 'const fs=require("fs"),f="native/rust/crates/bake-jsi/build.rs",at="    // Apple targets (macOS, iOS, iOS Simulator)\n",s=fs.readFileSync(f,"utf8");if(s.split(at).length!==2)throw Error("build.rs");fs.writeFileSync(f,s.replace(at,()=>fs.readFileSync("../probe/t1732/linux_build.txt","utf8")+at))'
+          cat > ../one.sh <<'S'
+          cargo test --manifest-path native/rust/Cargo.toml -p bake-jsi --test dispatch_throw_tests > ../$1.log 2>&1; x=$?
+          echo "== $1: exit $x"; grep -E "^error|^test result" ../$1.log | head -8; grep -E "^test .*FAILED" ../$1.log || true; grep -q "^test result" ../$1.log || { tail -40 ../$1.log; exit 2; }; exit $x
+          S
+      - name: The repair
+        working-directory: tree
+        run: bash ../one.sh repair || { sed -n '/^failures:/,$p' ../repair.log; exit 1; }
+      - name: All of bake-jsi, head and base
+        if: ${{ !cancelled() }}
+        working-directory: tree
+        run: |
+          all() { x=0; cargo test --manifest-path native/rust/Cargo.toml -p bake-jsi --no-fail-fast > ../all-$1.log 2>&1 || x=$?; echo "== all of $1: exit $x"; grep -E "^test result|^test .*FAILED|^error|Running" ../all-$1.log; grep -A4 "panicked at" ../all-$1.log | cut -c1-400 | head -40; }
+          P="native/jsi native/rust/crates/bake-jsi/tests"
+          all head
+          git checkout -q "$BASE" -- $P; git diff --stat "$BASE" -- native/rust/crates/bake-jsi native/jsi; all base; git checkout -q "$SHA" -- $P
+      - name: With hermesc
+        if: ${{ !cancelled() }}
+        working-directory: tree
+        run: |
+          cmake --build "$RV_HERMES/build" --target hermesc > ../hermesc.log 2>&1 || { tail -30 ../hermesc.log; exit 1; }
+          BAKE_HERMESC="$(find "$RV_HERMES/build" -name hermesc -type f | head -1)" cargo test --manifest-path native/rust/Cargo.toml -p bake-jsi --test hmr_tests 2>&1 | grep -E "^test |panicked"
+      - name: Wrong changes
+        if: ${{ !cancelled() }}
+        working-directory: tree
+        run: |
+          bad=0; for m in nested closed firsterror silent bundle bundleanswer none media; do node ../probe/t1732/mut.mjs $m; x=0; bash ../one.sh "mutant-$m" || x=$?; [ $x = 0 ] && { echo "NOT SEEN: $m"; bad=1; }; git checkout -q "$SHA" -- native/jsi; done; exit $bad
