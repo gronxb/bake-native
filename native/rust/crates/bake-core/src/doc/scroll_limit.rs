@@ -35,16 +35,18 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Call when the children of the scroll view have the boxes of the layout that ran. `new_view`: its host view is one
     /// of this commit.
     pub(super) unsafe fn limit_scroll(&mut self, node: *mut Node, new_view: bool) {
-        let mut new = self.scroll_end(node, self.node_scroll_metrics(node).1);
-        if (*node).is_root {
-            // The hosts scroll the page by this height.
-            let height = self.content_height();
+        let new = if (*node).is_root {
+            // The hosts scroll the page over this extent.
+            let PageExtent { width, height, .. } = self.page_extent();
             if height != self.page_height && !(*node).view.is_null() {
                 self.page_height = height;
                 self.host.set_page_height(H::view_from_raw((*node).view), height);
             }
-            new.1 = (height - self.viewport_h).max(0.);
-        }
+            let sideways = (width - self.viewport_w).max(0.);
+            (if self.starts_at_end(node).0 { -sideways } else { sideways }, (height - self.viewport_h).max(0.))
+        } else {
+            self.scroll_end(node, self.node_scroll_metrics(node).1)
+        };
         self.starts_at_an_end.note((*node).is_root, new);
         let from = ((*node).scroll_x, (*node).scroll_y);
         let read = self.scroll_from_start(node, from);

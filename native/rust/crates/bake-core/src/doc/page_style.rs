@@ -3,7 +3,8 @@
 //! paint themselves are up to three generated boxes, the first children of the root node.
 use super::*;
 use crate::css_bridge::{PageLooks, page_box_style, page_looks};
-use crate::layout::{PageStyles, page_holder};
+use crate::events::node_local_transform;
+use crate::layout::{PageStyles, PlacedFrom, page_holder};
 use crate::node::GeneratedKind;
 use crate::style::StyleSpecified;
 
@@ -13,11 +14,51 @@ pub(super) struct PageStyle {
     /// `wraps_content`.
     from: (Option<u32>, InheritedStyle, (f32, f32), f32, f32, bool),
     styles: PageStyles,
+    /// Whether the window took an `overflow-x` that does not scroll.
+    holds_sideways: bool,
     looks: PageLooks,
 }
 
+/// What a page scrolls over, from the corner of the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PageExtent {
+    /// How wide its content is, and how far a command of the app goes. One that reads from right to left starts at the end.
+    pub width: f32,
+    pub height: f32,
+    /// Whether a finger moves it sideways too: not with `overflow-x: hidden` (CSS Overflow 3 §3.1).
+    pub scrolls_sideways: bool,
+}
+
+/// How far the children of the page reach to the right and down, by what each is placed from: [`PlacedFrom`] in its order.
+#[derive(Default)]
+struct PageEnds {
+    /// How far one can take the page.
+    reach: [(f32, f32); 3],
+    /// Whether the window places it, and no box of the page holds it.
+    alone: [bool; 3],
+    /// Whether what runs out of it counts too, to the right. Down, [`TaffyLayout::page_end`] has it.
+    spreads: [bool; 3],
+    /// The end of what the page holds, and of what the window places.
+    held: (f32, f32),
+    alone_end: (f32, f32),
+    /// Where the page starts when it reads from right to left.
+    right_edge: Option<f32>,
+}
+
+/// What a child lies in.
+#[derive(Clone, Copy)]
+struct Around {
+    /// From here to the window, with the transforms. `top`: the same down, without them.
+    at: Transform2D,
+    top: f32,
+    /// What the page places a child from that is in the flow, absolute or fixed.
+    kinds: [usize; 3],
+    /// Whether the children count down too. What runs out of a box with an area [`TaffyLayout::page_end`] has.
+    down: bool,
+}
+
 /// The three boxes. Without a stylesheet each fills the one around it, or is as high as its content in a root that
-/// wraps it, and `#root` is a column.
+/// wraps it, and `#root` is a column. And whether the window took an `overflow-x` that does not scroll.
 fn page_styles(
     css: Option<[&CssComputed; 3]>,
     inherited: InheritedStyle,
@@ -25,14 +66,14 @@ fn page_styles(
     root_font_size: f32,
     dpr: f32,
     wraps_content: bool,
-) -> PageStyles {
+) -> (PageStyles, bool) {
     let Some(css) = css else {
         let column = StyleComputed {
             height: if wraps_content { Dim::Auto } else { Dim::Percent(100.) },
             ..StyleComputed::resolve_with_dpr(Tag::View, &StyleSpecified::default(), inherited, w, h, root_font_size, dpr, None)
         };
         let block = StyleComputed { display: DISPLAY_BLOCK, ..column };
-        return [block, block, column];
+        return ([block, block, column], false);
     };
     let mut styles = css.map(|css| {
         let mut style = page_box_style(css, inherited, w, h, root_font_size, dpr);
@@ -58,8 +99,9 @@ fn page_styles(
     }
     // The window takes the `overflow` of html, or of body when html has none (CSS Overflow §3.3).
     let to_window = if (html.overflow_x, html.overflow_y) == (0, 0) { body } else { html };
+    let holds_sideways = to_window.overflow_x == 1 && !matches!(to_window.display, DISPLAY_CONTENTS | DISPLAY_NONE);
     (to_window.overflow_x, to_window.overflow_y) = (0, 0);
-    styles
+    (styles, holds_sideways)
 }
 
 impl DocCore {
@@ -71,6 +113,149 @@ impl DocCore {
         }
     }
 
+    pub unsafe fn content_height(&self) -> f32 {
+        self.page_extent().height
+    }
+
+    pub unsafe fn page_extent(&self) -> PageExtent {
+        // A root that wraps its content shows all of it, also what hangs on a window that is as high as it.
+        let wraps = self.wraps_content;
+        let on_window = !wraps && self.layout.page_on_window();
+        if self.root.is_null() || on_window && !self.layout.body_scrolls() {
+            return PageExtent::default();
+        }
+        let kinds = [PlacedFrom::Flow, PlacedFrom::Absolute, PlacedFrom::Fixed];
+        let mut ends = PageEnds { reach: kinds.map(|from| self.layout.page_reach(from)), ..PageEnds::default() };
+        if self.reads_from_right() {
+            ends.right_edge = Some(self.viewport_w + self.layout.grid().exact(self.content_shift(self.root).0) as f32);
+        }
+        if wraps {
+            ends.reach = [(f32::INFINITY, f32::INFINITY), (f32::INFINITY, f32::INFINITY), (0., 0.)];
+        } else {
+            ends.alone = kinds.map(|from| self.layout.page_holds_none(from));
+            ends.spreads = kinds.map(|from| self.layout.page_spreads(from));
+        }
+        let around = Around { at: Transform2D::IDENTITY, top: 0., kinds: [0, 1, 2], down: true };
+        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], around, &mut ends);
+        let (boxes, PageEnds { held, alone_end, right_edge, .. }) = (self.layout.page_boxes_end(), ends);
+        // Nothing scrolls to what ends above the page or before its start. That goes for all that the page holds as one.
+        let is_below = wraps || held.1.max(boxes.1) > 0.;
+        let is_beside = wraps || right_edge.is_some() || held.0.max(boxes.0) > 0.;
+        let right = if is_below { held.0.max(boxes.0) } else { 0. };
+        let down = if is_beside { held.1 } else { 0. };
+        PageExtent {
+            // To the left it scrolls as far as the layout has moved its content to the right.
+            width: right_edge.unwrap_or_else(|| right.max(alone_end.0).max(self.layout.html_right())),
+            height: if on_window { down } else { self.layout.page_end(down.max(alone_end.1), self.viewport_h) },
+            scrolls_sideways: !self.page_style.as_ref().is_some_and(|page| page.holds_sideways),
+        }
+    }
+
+    /// How far what the window places reaches past its left edge, in device pixels, and an `html` without an area. The
+    /// layout counts neither.
+    pub(super) unsafe fn placed_before_window(&self) -> f64 {
+        let (run, last) = self.placed_before.get();
+        if run == self.layout.runs {
+            return last;
+        }
+        let mut before = self.layout.page_boxes_start();
+        if self.layout.page_holds_none(PlacedFrom::Absolute) {
+            before = before.min(self.first_start(&(*self.root).children));
+        }
+        let before = f64::from((-before).max(0.));
+        self.placed_before.set((self.layout.runs, before));
+        before
+    }
+
+    /// The leftmost start of the `absolute` boxes in `children`, or 0.
+    unsafe fn first_start(&self, children: &[*mut Node]) -> f32 {
+        let shown = children.iter().filter(|&&c| !c.is_null() && !(*c).removed && !(*c).computed.is_hidden());
+        shown.fold(0., |first: f32, &c| {
+            first.min(if (*c).computed.display == DISPLAY_CONTENTS {
+                self.first_start(&(*c).children)
+            } else if (*c).computed.position == POSITION_ABSOLUTE && (*c).page_box().is_none() {
+                self.layout.start_in_window((*c).layout_id).unwrap_or(0.)
+            } else {
+                0.
+            })
+        })
+    }
+
+    unsafe fn reads_from_right(&self) -> bool {
+        (*self.root).computed.inherited.direction == 1
+    }
+
+    /// Takes `ends` as far as each of `children` reaches. True: one of them counts.
+    unsafe fn extend_page(&self, children: &[*mut Node], around: Around, ends: &mut PageEnds) -> bool {
+        let mut counts = false;
+        for &c in children {
+            if c.is_null() || (*c).removed || (*c).computed.is_hidden() {
+                continue;
+            }
+            let place = |x: f32, y: f32| Transform2D::multiply(around.at, Transform2D { tx: x, ty: y, ..Transform2D::IDENTITY });
+            if (*c).computed.display == DISPLAY_CONTENTS {
+                let f = (*c).applied.frame.unwrap_or_default();
+                let inner = Around { at: place(f.x, f.y), top: around.top + f.y, ..around };
+                counts |= self.extend_page(&(*c).children, inner, ends);
+                continue;
+            }
+            let position = (*c).computed.position;
+            let kind = match position {
+                POSITION_ABSOLUTE => around.kinds[1],
+                POSITION_FIXED => around.kinds[2],
+                _ => around.kinds[0],
+            };
+            let reach = ends.reach[kind];
+            if reach == (0., 0.) {
+                continue;
+            }
+            let f = (*c).applied.frame.unwrap_or_else(|| {
+                let (x, y) = self.page_offset_of(c, false);
+                let grid = self.layout.grid();
+                let f = self.layout.frame((*c).layout_id);
+                Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
+            });
+            let at = Transform2D::multiply(place(f.x, f.y), node_local_transform(&*c, f.w, f.h));
+            let top = around.top + f.y;
+            let has_area = self.wraps_content || f.w > 0. && f.h > 0.;
+            let is_text = (*c).kind == Tag::Text;
+            let spread = if ends.spreads[kind] { self.layout.spread_right((*c).layout_id) } else { f.w };
+            let opens = if has_area {
+                spread > f.w && !is_text
+            } else {
+                ((*c).computed.overflow_x, (*c).computed.overflow_y) == (0, 0)
+            };
+            let mut inside = false;
+            if opens {
+                let holds_fixed = (*c).computed.establishes_fixed_cb();
+                let holds_absolute = holds_fixed || position != POSITION_STATIC;
+                let kinds =
+                    [kind, if holds_absolute { kind } else { around.kinds[1] }, if holds_fixed { kind } else { around.kinds[2] }];
+                inside = self.extend_page(&(*c).children, Around { at, top, kinds, down: around.down && !has_area }, ends);
+                counts |= inside;
+            }
+            // A box without an area counts only with what runs out of it.
+            if !has_area && !inside {
+                continue;
+            }
+            let w = if is_text { spread.max(f.w) } else { f.w };
+            let (right, down) = (reach.0.min(at.tx + (at.a * w).max(0.) + (at.c * f.h).max(0.)), reach.1.min(top + f.h));
+            let end = if !ends.alone[kind] {
+                &mut ends.held
+            } else if down > 0. && ends.right_edge.map_or(right > 0., |edge| around.at.tx + f.x < edge) {
+                &mut ends.alone_end
+            } else {
+                continue;
+            };
+            end.0 = end.0.max(right);
+            if around.down {
+                end.1 = end.1.max(down);
+            }
+            counts = true;
+        }
+        counts
+    }
+
     /// Sets the boxes of the page, and on `resolved`, the root node's own style, what comes from them.
     pub(super) unsafe fn style_page(&mut self, resolved: &mut StyleComputed, w: f32, h: f32, root_font_size: f32) {
         let page = if self.css.is_empty() { None } else { self.css.page_css() };
@@ -79,7 +264,7 @@ impl DocCore {
         // Every commit that styles a node styles the root as well. Its boxes are made again only from something else.
         if self.page_style.as_ref().is_none_or(|last| last.from != from) {
             let css = page.map(|(css, _)| css);
-            let styles = page_styles(css, resolved.inherited, (w, h), root_font_size, self.dpr, self.wraps_content);
+            let (styles, holds_sideways) = page_styles(css, resolved.inherited, (w, h), root_font_size, self.dpr, self.wraps_content);
             // The style of the root node can stay as it was.
             if self.layout.set_page(&styles, css.map_or([None; 3], |css| css.map(Some)), w, h) {
                 self.layout_state.invalidate();
@@ -87,7 +272,7 @@ impl DocCore {
             }
             let looks = css.map_or([None, None, None], page_looks);
             self.sync_page_boxes(&looks);
-            self.page_style = Some(PageStyle { from, styles, looks });
+            self.page_style = Some(PageStyle { from, styles, holds_sideways, looks });
         } else if page_boxes(&*self.root) == 0
             && let Some(looks) = self.page_style.as_ref().map(|page| &page.looks).filter(|looks| looks.iter().any(Option::is_some))
         {
