@@ -21,7 +21,6 @@ import type { DevTiming, EmitFn } from '../dev-native-session.ts';
 import {
   buildErrorPayload,
   type DevErrorPayload,
-  formatSymbolicatedError,
   symbolicateError,
   type WebFrameResolver,
 } from '../dev-symbolicate.ts';
@@ -36,6 +35,7 @@ import { DEV_FAVICON_URL, withFavicon } from '../web-favicon.ts';
 import { publicFolder } from '../web-public-folder.ts';
 import type { PendingChange, RoundResult, WebRunner } from './types.ts';
 import { filesToCompile, isProjectConfig } from './web-changes.ts';
+import { createWebErrors } from './web-errors.ts';
 import {
   buildWebFsAllowList,
   DEV_CLIENT,
@@ -84,6 +84,7 @@ export async function createWebRunner(
   let cameOrWent = false;
   /** One resolver per file change handed to the dev server, settled when it has sent the update. */
   const handled: (() => void)[] = [];
+  const errors = createWebErrors(emit, opts.json);
   const waiting = new Map<number, { timing: DevTiming; resolve: (ok: boolean) => void }>();
   const pendingWebEval = new Map<number, { resolve: (r: any) => void; timer: ReturnType<typeof setTimeout> }>();
   let nextWebEvalId = 1;
@@ -205,15 +206,7 @@ export async function createWebRunner(
         })
           .then((payload) => {
             // `hmr`: the page repeats an error of the dev server, which the round's `build` event already has.
-            if (payload.kind !== 'hmr')
-              emit({
-                event: 'error',
-                target: 'web',
-                kind: payload.kind,
-                title: payload.title,
-                formatted: formatSymbolicatedError(payload),
-                payload,
-              });
+            if (payload.kind !== 'hmr') errors.report(payload);
             devtools?.emitException('web', payload);
             onError?.(payload);
             if (!res.writableEnded) {
@@ -422,6 +415,7 @@ export async function createWebRunner(
     },
     hold,
     async build(n, change, pre) {
+      errors.flush();
       const t0 = performance.now();
       const rootReal = realPathOrSelf(opts.root);
       hold(change);
@@ -531,6 +525,7 @@ export async function createWebRunner(
       devSession?.reload();
     },
     async close() {
+      errors.flush();
       for (const [, p] of pendingWebEval) {
         clearTimeout(p.timer);
         p.resolve({ exceptionDetails: { text: 'Web dev server closed' } });

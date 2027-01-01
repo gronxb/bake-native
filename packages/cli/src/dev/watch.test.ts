@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
 import { join } from 'node:path';
+import { performance as clock } from 'node:perf_hooks';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { devCommand } from '../dev.ts';
+import { createDevRoundRunner } from './round.ts';
+import type { PendingChange } from './types.ts';
 import {
   classifyWatchedFile,
   createDebounce,
+  createSaveFilter,
   isDarwinRootDirNoise,
   isStaleWatchCtime,
   mergePendingChange,
@@ -11,6 +17,22 @@ import {
   watchedFiles,
   type WatchDirEntry,
 } from './watch.ts';
+
+vi.mock('node:fs', async (original) => {
+  const real = await original<typeof fs>();
+  return {
+    ...real,
+    watch: vi.fn(),
+    statSync: vi.fn(real.statSync),
+    mkdirSync: vi.fn(real.mkdirSync),
+    rmSync: vi.fn(real.rmSync),
+  };
+});
+vi.mock('./round.ts', async (original) => ({
+  ...(await original<typeof import('./round.ts')>()),
+  createDevRoundRunner: vi.fn(),
+}));
+vi.mock('../dev-report.ts', () => ({ devReporter: () => () => {} }));
 
 function dirEntry(name: string, directory: boolean): WatchDirEntry {
   return { name, isDirectory: () => directory };
@@ -255,5 +277,288 @@ describe('createDebounce', () => {
     immediate();
     assert.equal(run.mock.calls.length, 1);
     assert.equal(vi.getTimerCount(), 0);
+  });
+});
+
+describe('createSaveFilter', () => {
+  const stamp = { ctimeNs: 1_000_000_001n, ino: 7n, size: 20n };
+
+  test('only the same stamp of the same file is a repeat', () => {
+    const saves = createSaveFilter();
+    assert.equal(saves.isRepeat('src/App.tsx', stamp), false);
+    assert.equal(saves.isRepeat('src/App.tsx', { ...stamp }), true);
+    assert.equal(saves.isRepeat('src/Other.tsx', stamp), false);
+    for (const change of [{ ctimeNs: 1_000_000_002n }, { ino: 8n }, { size: 21n }]) {
+      assert.equal(saves.isRepeat('src/App.tsx', { ...stamp, ...change }), false);
+      assert.equal(saves.isRepeat('src/App.tsx', stamp), false, 'back to what it was is a save too');
+    }
+  });
+
+  test('a file that was gone is new', () => {
+    const saves = createSaveFilter();
+    saves.isRepeat('src/App.tsx', stamp);
+    saves.forget('src/App.tsx');
+    assert.equal(saves.isRepeat('src/App.tsx', stamp), false);
+  });
+
+  test('a folder that was gone makes every file below it new, and no other', () => {
+    const saves = createSaveFilter();
+    const files = [
+      'src/ui/Button.tsx',
+      'src/ui/icons/Close.tsx',
+      'src/ui2/Button.tsx',
+      'src/ui.tsx',
+      'lib/src/ui/Button.tsx',
+    ];
+    for (const file of files) saves.isRepeat(file, stamp);
+    saves.forget('src/ui');
+    assert.deepEqual(
+      files.filter((file) => !saves.isRepeat(file, stamp)),
+      ['src/ui/Button.tsx', 'src/ui/icons/Close.tsx'],
+    );
+  });
+
+  test('a clock that is too coarse to tell two saves apart never drops one', () => {
+    const saves = createSaveFilter();
+    for (const ctimeNs of [2_000_000_000n, 2_010_000_000n])
+      for (let i = 0; i < 2; i++) assert.equal(saves.isRepeat('src/App.tsx', { ...stamp, ctimeNs }), false);
+  });
+});
+
+/** The whole watch session of `bake dev`, on a clock and with file events that the test controls. */
+describe('bake dev builds', () => {
+  const root = '/virtual/app';
+  /** What the disk says of each file: its change time in nanoseconds and its size. */
+  const disk = new Map<string, { ctimeNs: bigint; size: bigint; folder?: boolean }>();
+  /** When each build started, and with which files. */
+  let builds: { at: number; files: string[]; structural: boolean }[] = [];
+  let buildTime = 0;
+  let report: (file: string, type?: string) => void;
+  const listeners = () => (['SIGINT', 'SIGTERM'] as const).map((signal) => process.listeners(signal).slice());
+  let before: ReturnType<typeof listeners>;
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000 });
+    vi.spyOn(process, 'chdir').mockImplementation(() => {});
+    before = listeners();
+    disk.clear();
+    builds = [];
+    buildTime = 0;
+    vi.mocked(fs.mkdirSync).mockImplementation((() => undefined) as never);
+    vi.mocked(fs.rmSync).mockImplementation(() => {});
+    vi.mocked(fs.statSync).mockImplementation(((path: string, options?: { bigint?: boolean }) => {
+      const file = disk.get(path);
+      if (!file) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      return {
+        isDirectory: () => file.folder === true,
+        ino: options?.bigint ? 1n : 1,
+        size: options?.bigint ? file.size : Number(file.size),
+        ctimeNs: file.ctimeNs,
+        ctimeMs: Number(file.ctimeNs) / 1e6,
+      };
+    }) as never);
+    vi.mocked(fs.watch).mockImplementation(((_: string, __: object, listener: (type: string, file: string) => void) => {
+      report = (file, type = 'change') => listener(type, file);
+      return { close() {} };
+    }) as never);
+    vi.mocked(createDevRoundRunner).mockReturnValue({
+      async runRound(change: PendingChange) {
+        if (change.reason !== 'start')
+          builds.push({ at: performance.now(), files: change.files, structural: change.structural });
+        if (buildTime) await new Promise((done) => setTimeout(done, buildTime));
+        return true;
+      },
+      resetPreflightCache() {},
+      currentBuild: () => 1,
+      settledOnce: () => [],
+    });
+    await start();
+  });
+
+  const start = () =>
+    devCommand({
+      root,
+      out: join(root, '.bake/dev'),
+      targets: [],
+      json: true,
+      once: false,
+      debounce: 20,
+      devtoolsEnabled: false,
+    } as never);
+
+  afterEach(() => {
+    for (const [i, signal] of (['SIGINT', 'SIGTERM'] as const).entries())
+      for (const listener of process.listeners(signal))
+        if (!before[i].includes(listener)) process.removeListener(signal, listener);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  let odd = 0n;
+  const save = (file = 'src/App.tsx', size = 20n) => {
+    disk.set(join(root, file), { ctimeNs: BigInt(Date.now()) * 1_000_000n + 1_000_001n + odd++, size });
+  };
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+  test.each([5, 50, 300, 5000])('one save, reported again %i ms later, is one build', async (later) => {
+    save();
+    report('src/App.tsx');
+    await pass(later);
+    report('src/App.tsx');
+    await pass(1000);
+    assert.equal(builds.length, 1);
+  });
+
+  test('one save, reported again while its build runs, is one build', async () => {
+    buildTime = 200;
+    save();
+    report('src/App.tsx');
+    await pass(50);
+    report('src/App.tsx');
+    await pass(1000);
+    assert.equal(builds.length, 1);
+  });
+
+  test('a build starts 20 ms after the save is reported', async () => {
+    const start = performance.now();
+    save();
+    report('src/App.tsx');
+    await pass(1000);
+    // The wait ends with a `setImmediate`, for which the clock of the test takes one more millisecond.
+    assert.deepEqual(
+      builds.map((build) => build.at - start),
+      [21],
+    );
+  });
+
+  test.each([0, 200])('two saves of the same size are two builds (a build takes %i ms)', async (ms) => {
+    buildTime = ms;
+    for (let i = 0; i < 2; i++) {
+      save();
+      report('src/App.tsx');
+      await pass(50);
+    }
+    await pass(1000);
+    assert.equal(builds.length, 2);
+  });
+
+  test('on macOS a write from before the start is not built, and the next save is', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    await start();
+    // The start is read from the clock of Node, which the test does not control.
+    const started = Math.floor(clock.timeOrigin + clock.now());
+    disk.set(join(root, 'src/App.tsx'), { ctimeNs: BigInt(started - 1000) * 1_000_000n + 1n, size: 20n });
+    report('src/App.tsx');
+    await pass(50);
+    assert.equal(builds.length, 0);
+    await pass(1000);
+    save();
+    report('src/App.tsx');
+    await pass(50);
+    assert.equal(builds.length, 1);
+  });
+
+  test('a second save on a coarse clock is built', async () => {
+    for (let i = 0; i < 2; i++) {
+      disk.set(join(root, 'src/App.tsx'), { ctimeNs: 1_800_000_002_000_000_000n, size: 20n });
+      report('src/App.tsx');
+      await pass(50);
+    }
+    assert.equal(builds.length, 2);
+  });
+
+  test('the late report of one file does not hide the save of another', async () => {
+    save();
+    report('src/App.tsx');
+    await pass(50);
+    save('src/Other.tsx');
+    report('src/App.tsx');
+    report('src/Other.tsx');
+    await pass(50);
+    assert.deepEqual(
+      builds.map((build) => build.files),
+      [['src/App.tsx'], ['src/Other.tsx']],
+    );
+  });
+
+  test('a deleted file, and the same file put back with its old time, are both built', async () => {
+    save();
+    report('src/App.tsx');
+    await pass(50);
+    const old = disk.get(join(root, 'src/App.tsx'))!;
+    disk.clear();
+    report('src/App.tsx', 'rename');
+    await pass(50);
+    disk.set(join(root, 'src/App.tsx'), old);
+    report('src/App.tsx', 'rename');
+    await pass(50);
+    assert.deepEqual(
+      builds.map((build) => build.structural),
+      [true, true, true],
+    );
+  });
+
+  describe('a folder whose files keep their time, as when it is moved', () => {
+    const button = 'src/ui/Button.tsx';
+    const ui = join(root, 'src/ui');
+    const folder = { ctimeNs: 1n, size: 0n, folder: true };
+
+    beforeEach(async () => {
+      disk.set(ui, folder);
+      save(button);
+      report(button);
+      await pass(50);
+      builds = [];
+    });
+
+    /** Takes the folder away and gives back what puts it there again, unchanged. */
+    const takeAway = () => {
+      const file = disk.get(join(root, button))!;
+      disk.delete(ui);
+      disk.delete(join(root, button));
+      return () => void disk.set(ui, folder).set(join(root, button), file);
+    };
+
+    test('is built when it goes and when it comes back', async () => {
+      const putBack = takeAway();
+      report('src/ui', 'rename');
+      await pass(50);
+      putBack();
+      report('src/ui', 'rename');
+      report(button, 'rename');
+      await pass(50);
+      assert.deepEqual(
+        builds.map((build) => build.files),
+        [['src/ui'], [button]],
+      );
+    });
+
+    test('is built when it is back before its first report is read', async () => {
+      takeAway()();
+      report('src/ui', 'rename');
+      report(button, 'rename');
+      await pass(50);
+      assert.deepEqual(
+        builds.map((build) => build.files),
+        [[button]],
+      );
+    });
+
+    test('a late report of a save stays one build when only its folder is reported as changed', async () => {
+      report('src/ui', 'change');
+      report(button);
+      await pass(50);
+      assert.equal(builds.length, 0);
+    });
+
+    test('a path that goes and is only the start of its name leaves the late report a repeat', async () => {
+      report('src/u', 'rename');
+      report(button);
+      await pass(50);
+      assert.deepEqual(
+        builds.map((build) => build.files),
+        [['src/u']],
+      );
+    });
   });
 });
