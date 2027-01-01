@@ -66,26 +66,30 @@ pub(crate) fn base_before(text: &[u16], mut i: usize) -> u32 {
 /// needs one: not inside a surrogate pair, a combining sequence, an emoji ZWJ sequence or a
 /// regional indicator pair, nor inside a shaped cluster (a unit with no advance of its own).
 pub fn cluster_boundary(text: &[u16], advances: &[f64], i: usize) -> bool {
-    boundary(text, advances, i, || {
-        let mut n = 0;
-        let mut j = i;
-        while j >= 2 && ri(char_before(text, j)) {
-            n += 1;
-            j -= 2;
-        }
-        n % 2 == 0
-    })
+    boundary(text, advances, i, || !inside_flag(text, i))
 }
 
-/// At adjacent indicators, allow a break only where the previous pair ends.
-pub(crate) fn cluster_boundaries(text: &[u16], advances: &[f64]) -> impl Iterator<Item = usize> {
-    let mut flag_end = 0;
-    (1..text.len()).filter(move |&i| {
+/// Whether a flag that starts in the run of regional indicators before `i` still misses its second one there.
+fn inside_flag(text: &[u16], i: usize) -> bool {
+    let mut j = i;
+    while j >= 2 && ri(char_before(text, j)) {
+        j -= 2;
+    }
+    (i - j) % 4 != 0
+}
+
+/// Each `i` with `start < i < end` where [`cluster_boundary`] holds. It looks back for the start of a run of flags once.
+pub(crate) fn cluster_boundaries<'a>(text: &'a [u16], advances: &'a [f64], start: usize, end: usize) -> impl Iterator<Item = usize> + 'a {
+    // `start` can be between the halves of a surrogate pair.
+    let first = if start > 0 && start < text.len() && char_before(text, start + 1) > 0xFFFF { start - 1 } else { start };
+    // At adjacent indicators, allow a break only where the previous pair ends. The second indicator of a flag always
+    // occupies two UTF-16 units.
+    let mut flag_end = if inside_flag(text, first) { first + 2 } else { 0 };
+    (start + 1..end.min(text.len())).filter(move |&i| {
         boundary(text, advances, i, || {
             if i == flag_end {
                 return true;
             }
-            // The second regional indicator always occupies two UTF-16 units.
             flag_end = i + 2;
             false
         })
@@ -123,8 +127,61 @@ fn forward_scan_matches_random_access_at_every_utf16_offset() {
     ] {
         let text: Vec<_> = sample.encode_utf16().collect();
         for advances in [vec![], vec![0.0; text.len()], vec![1.0; text.len()]] {
-            let expected: Vec<_> = (1..text.len()).filter(|&i| cluster_boundary(&text, &advances, i)).collect();
-            assert_eq!(cluster_boundaries(&text, &advances).collect::<Vec<_>>(), expected, "{sample:?}");
+            for start in 0..=text.len() {
+                for end in start..=text.len() {
+                    let expected: Vec<_> = (start + 1..end).filter(|&i| cluster_boundary(&text, &advances, i)).collect();
+                    let found: Vec<_> = cluster_boundaries(&text, &advances, start, end).collect();
+                    assert_eq!(found, expected, "{sample:?} {start}..{end}");
+                }
+            }
+        }
+    }
+}
+
+/// How often a layout of 500, 1,000 and 2,000 flags asks whether a character is a regional indicator.
+#[cfg(test)]
+fn indicator_checks(style: crate::BlockStyle, lay_out: impl Fn(&crate::TextLayout)) -> [usize; 3] {
+    [500, 1000, 2000].map(|flags| {
+        let runs = vec![crate::TextRun::new("🇰🇷".repeat(flags), Default::default())];
+        let layout = crate::TextLayout::new(std::sync::Arc::new(crate::FixedBackend), runs, style.clone());
+        RI_CHECKS.set(0);
+        lay_out(&layout);
+        RI_CHECKS.get()
+    })
+}
+
+#[test]
+fn cutting_a_long_run_of_flags_is_linear_work() {
+    use crate::{BlockStyle, OverflowWrap, WhiteSpace};
+    let wrap = BlockStyle { overflow_wrap: OverflowWrap::Anywhere, ..Default::default() };
+    let nowrap = BlockStyle { white_space: WhiteSpace::Nowrap, ..Default::default() };
+    let found = [
+        ("wrapped in a narrow box", indicator_checks(wrap.clone(), |t| drop(t.lines(Some(1.0))))),
+        ("wrapped in a wide box", indicator_checks(wrap, |t| drop(t.lines(Some(200.0))))),
+        ("ellipsis", indicator_checks(nowrap, |t| assert!(t.truncate(200.0, None, 10.0).is_some()))),
+    ];
+    println!("Regional indicator checks: {found:?}");
+    for (name, [a, b, c]) in found {
+        assert!(b <= 2 * a + 8 && c <= 2 * b + 8, "{name}: {a}, {b}, {c}");
+    }
+}
+
+#[test]
+fn a_word_is_cut_where_random_access_finds_the_boundary() {
+    for sample in ["🇰🇷🇯🇵🇦🇧", "🇦🇧🇨 x🇩🇪 🇫🇬", "a\u{301}bc👩‍🚀🇦🇧🇨d"] {
+        let runs = vec![crate::TextRun::new(sample, Default::default())];
+        let layout = crate::TextLayout::new(std::sync::Arc::new(crate::FixedBackend), runs, Default::default());
+        let text = layout.utf16();
+        // Every piece, also one that starts inside a flag. `every`: a line may not end at each offset (`nowrap`).
+        for (start, every, widest) in (0..text.len()).flat_map(|s| (1..4).flat_map(move |e| (0..=text.len()).map(move |w| (s, e, w)))) {
+            for end in start + 1..=text.len() {
+                let may = |i: usize| i % every == 0;
+                let cuts: Vec<_> =
+                    (start + 1..end).filter(|&i| !crate::hangs(text[i]) && may(i) && cluster_boundary(text, &[], i)).collect();
+                let expected = cuts.iter().rfind(|&&i| i <= widest).or(cuts.first()).copied().unwrap_or(end);
+                let found = layout.cut_word(start, end, may, |i| i <= widest);
+                assert_eq!(found, expected, "{sample:?} {start}..{end}, every {every}, up to {widest}");
+            }
         }
     }
 }

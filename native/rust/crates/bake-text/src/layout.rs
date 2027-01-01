@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::backend::{FontMetrics, LineBox, PaintTarget, Paragraph, ShapeRun, TextBackend};
 use crate::counters::{LAYOUTS_CREATED, SHAPE_CALLS};
-use crate::letters::{base_before, char_at, cluster_boundaries, cluster_boundary, extends};
+use crate::letters::{base_before, char_at, cluster_boundaries, extends};
 use crate::line_cache::{Broken, LineCache};
 use crate::line_fit::{ceil_px, past_the_box};
 use crate::style::{BlockStyle, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, WordBreak};
@@ -28,6 +28,8 @@ pub struct TextLayout {
     /// lines fit its box as they are (a label, a price) never asks
     /// ([`crate::line_cache`], "Fits"), and the platform's line breaker is not run for it.
     breaks: OnceLock<Breaks>,
+    /// Where `overflow-wrap` may cut a word, found at the first cut ([`TextLayout::cut_word`]).
+    cuts: OnceLock<Vec<usize>>,
     metrics: FontMetrics,
     line_height: f64,
     tabs: Vec<(usize, TabStop)>,
@@ -108,6 +110,7 @@ impl TextLayout {
             advances: shaped.advances,
             paragraph: shaped.paragraph,
             breaks: OnceLock::new(),
+            cuts: OnceLock::new(),
             metrics,
             line_height,
             tabs,
@@ -398,15 +401,23 @@ impl TextLayout {
     /// Where `overflow-wrap` cuts the piece `start..end`: at the last grapheme boundary where `fits`, else at the first.
     /// `end` when it cannot be cut. `may`: whether a line may end there at all.
     pub(crate) fn cut_word(&self, start: usize, end: usize, may: impl Fn(usize) -> bool, mut fits: impl FnMut(usize) -> bool) -> usize {
+        let length = self.text.len();
         // Spaces hang at the end of a line: never cut before one.
-        let bounds: Vec<usize> =
-            (start + 1..end).filter(|&i| !hangs(self.text[i]) && may(i) && cluster_boundary(&self.text, &self.advances, i)).collect();
+        let cuts = self.cuts.get_or_init(|| cluster_boundaries(&self.text, &self.advances, 0, length).filter(|&i| !hangs(self.text[i])).collect());
+        let bounds = &cuts[cuts.partition_point(|&i| i <= start)..cuts.partition_point(|&i| i < end)];
         let (mut lo, mut hi) = (0, bounds.len());
+        let mut last = None;
         while lo < hi {
             let mid = (lo + hi) / 2;
-            if fits(bounds[mid]) { lo = mid + 1 } else { hi = mid }
+            match bounds[lo..=mid].iter().rposition(|&i| may(i)).map(|k| lo + k) {
+                Some(k) if !fits(bounds[k]) => hi = k,
+                found => {
+                    last = found.or(last);
+                    lo = mid + 1;
+                }
+            }
         }
-        bounds.get(lo.saturating_sub(1)).copied().unwrap_or(end)
+        last.map(|k| bounds[k]).or_else(|| bounds.iter().copied().find(|&i| may(i))).unwrap_or(end)
     }
 
     /// Chromium's text truncation, left to right. `clamp` None (`text-overflow:
@@ -462,7 +473,7 @@ impl TextLayout {
         if self.piece_width(start, end) <= available {
             return end;
         }
-        let bounds: Vec<usize> = (start + 1..end).filter(|&i| cluster_boundary(&self.text, &self.advances, i)).collect();
+        let bounds: Vec<usize> = cluster_boundaries(&self.text, &self.advances, start, end).collect();
         let k = bounds.partition_point(|&e| self.piece_width(start, e) <= available);
         if k > 0 { bounds[k - 1] } else { bounds.first().copied().unwrap_or(end) }
     }
@@ -673,7 +684,7 @@ fn word_break(text: &[u16], advances: &[f64], mode: WordBreak, breaks: &mut Vec<
     match mode {
         WordBreak::Normal => {}
         WordBreak::BreakAll => {
-            for i in cluster_boundaries(text, advances) {
+            for i in cluster_boundaries(text, advances, 0, text.len()) {
                 let (prev, cur) = (base_before(text, i), char_at(text, i));
                 // A hyphen may also start the next line after a letter (Chromium's break-all).
                 let hyphen = cur == 0x2D && letter(prev);
