@@ -1,0 +1,18 @@
+// The author's two tables in Chromium: the same rules and boxes, a View as a flex column as on the web, a List as packages/react/src/list.js builds it (rows absolute).
+import { createRequire } from 'node:module'; const req = createRequire('/v1708/tests/e2e/'); const { chromium } = req('/v1708/node_modules/.pnpm/playwright-core@1.65.1/node_modules/playwright-core'); const { PNG } = req('pngjs');
+const b = await chromium.launch({ executablePath: '/usr/local/bin/chrome-nosandbox' }); const pg = await b.newPage({ viewport: { width: 240, height: 200 } }); console.log(b.version());
+const ua = 'div,button{display:flex;flex-direction:column;box-sizing:border-box}button{appearance:none;border:0;padding:0;margin:0;text-align:start}::-webkit-scrollbar{display:none}html{background:#fff}';
+const at = async (x, y) => [await pg.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id || '-', [x, y]), (() => 0)()][0];
+const px = async (x, y) => { const p = PNG.sync.read(await pg.screenshot()); const o = (y * p.width + x) * 4; return [...p.data.slice(o, o + 3)]; };
+const isOther = c => c[0] === 255 && c[1] === 0 && c[2] === 0;
+const styles = ['opacity:.5', 'transform:translateX(3px)', 'filter:blur(0)', 'isolation:isolate', 'backdrop-filter:blur(2px)', 'z-index:1'];
+const rows = [['div', '', '', '', false], ['div', '', '', 'rel', true], ['div', 'clip', '', 'rel', false], ['div', 'scroll', '', 'rel', false], ['div', '', '', 'rel', false], ['div', 'clip rel', '', '', true], ['div', 'scroll rel', '', '', true], ['div', 'rel', '', '', true], ['button', 'rel', 'button', '', true], ['div', 'rel', 'link', '', true], ['button', '', 'button', 'rel', 'z'], ['div', '', 'link', 'rel', 'z']];
+let n = 0, front = 0, agree = 0, limit = 0;
+for (const css of styles) for (const first of [false, true]) for (const [tag, wc, role, bc, inFront] of rows) {
+  await pg.setContent(`<!doctype html><style>${ua} body{margin:0} .box{${css};width:100px;height:60px}.first{position:absolute;left:0;top:0;width:100px;height:60px}.later{width:100px;height:60px;margin-top:-60px}.rel{position:relative}.clip{overflow:hidden}.scroll{overflow:auto}#other{background:#f00}#layer{background:#00f}</style><body>${first ? '<div id=other class=first></div>' : ''}<${tag} id=wrap class="${wc}" ${role ? `role=${role}` : ''}><div id=layer class="box ${bc}"></div></${tag}>${first ? '' : '<div id=other class=later></div>'}`);
+  const h = await at(50, 30), c = await px(50, 30); n++; const top = h === 'layer' && !isOther(c); front += top; const want = inFront === 'z' ? css === 'z-index:1' : inFront; if (want) agree += top; else limit += top; if (!top) console.log('NOT IN FRONT', css, first, tag, wc, role, bc, h, c.join()); }
+console.log('table 1:', n, 'cases, layer in front (hit and pixel)', front, '| native in front too', agree, '| native limit', limit);
+for (const rowcss of ['position:absolute;left:0;right:0', 'width:100%']) for (const css of ['opacity:.5', 'opacity:.5; position:relative', 'z-index:1', 'z-index:1; position:relative']) {
+  await pg.setContent(`<!doctype html><style>${ua} body{margin:0}.list{position:relative;overflow-y:auto;width:100px;height:200px}.row{${rowcss};height:64px;flex-shrink:0}.box{${css};height:100px;flex-shrink:0}.next{height:64px}#next{background:#f00}#layer{background:#00f}</style><body><div class=list><div class=row style="top:0"><div><div class=box id=layer></div></div></div><div class=row style="top:64px"><div class=next id=next></div></div></div>`);
+  const c = await px(50, 80); console.log('table 2 rows', rowcss, '|', css, '| own row', await at(50, 32), '| over the next row', await at(50, 80), isOther(c) ? 'shows next' : 'shows layer'); }
+await b.close();

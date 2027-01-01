@@ -1,0 +1,14 @@
+// chrome.mjs <cases.json> <out.json>: for each case "hit1 hit2 shown1 shown2" at (50,30) and (120,30), as node numbers.
+import fs from 'node:fs'; import { createRequire } from 'node:module';
+const req = createRequire('/v1708/tests/e2e/'); const { chromium } = req('/v1708/node_modules/.pnpm/playwright-core@1.65.1/node_modules/playwright-core'); const { PNG } = req('pngjs');
+const { css, cases } = JSON.parse(fs.readFileSync(process.argv[2])); const C = [[230, 20, 20], [20, 200, 20], [20, 20, 230], [220, 200, 20], [200, 20, 200], [20, 200, 200], [20, 20, 20]];
+const b = await chromium.launch({ executablePath: '/usr/local/bin/chrome-nosandbox' }); console.log(b.version());
+const pg = await b.newPage({ viewport: { width: 1500, height: 1320 } });
+await pg.setContent(`<!doctype html><style>${css} html,body{background:#fff} button{appearance:none;border:0;padding:0;margin:0;font:inherit;text-align:start;border-radius:0} ::-webkit-scrollbar{display:none} .cell{position:absolute;width:150px;height:66px;isolation:isolate;overflow:hidden}</style><body>`);
+await pg.evaluate(C => { window.put = list => { document.body.replaceChildren(); window.E = list.map((c, i) => { const cell = document.createElement('div'); cell.className = 'cell'; cell.style.left = i % 10 * 150 + 'px'; cell.style.top = (i / 10 | 0) * 66 + 'px'; const e = [];
+    c.n.forEach(([p, tag, cls, role], j) => { const x = document.createElement(role === 'button' ? 'button' : tag === 'Text' ? 'span' : tag === 'Image' ? 'img' : 'div'); x.className = cls; if (role === 'link') x.setAttribute('role', 'link'); if (!cls.includes('pw')) x.style.backgroundColor = `rgb(${C[j]})`; (p < 0 ? cell : e[p]).append(x); e.push(x); }); document.body.append(cell); return e; });
+  return E.map((e, i) => [50, 120].map(x => e.indexOf(document.elementFromPoint(i % 10 * 150 + x, (i / 10 | 0) * 66 + 30))).concat([e.map((q) => { const r = q.getBoundingClientRect(); return [r.x - i % 10 * 150, r.y - (i / 10 | 0) * 66, r.width, r.height]; })])); }; }, C);
+const out = {}; let odd = 0;
+for (let i = 0; i < cases.length; i += 200) { const part = cases.slice(i, i + 200); const r = await pg.evaluate(l => put(l), part); const { data, width } = PNG.sync.read(await pg.screenshot());
+  part.forEach((c, j) => { const s = [50, 120].map(x => { const o = (((j / 10 | 0) * 66 + 30) * width + j % 10 * 150 + x) * 4, d = C.map(q => Math.hypot(q[0] - data[o], q[1] - data[o + 1], q[2] - data[o + 2])); const m = Math.min(...d, Math.hypot(255 - data[o], 255 - data[o + 1], 255 - data[o + 2])); if (m > 12) odd++; return d.indexOf(m); }); out[c.k] = { v: [r[j][0], r[j][1], ...s].join(' '), r: r[j][2] }; }); }
+await b.close(); fs.writeFileSync(process.argv[3], JSON.stringify(out)); console.log(Object.keys(out).length, 'cases, pixels with no clear colour', odd, ', hit and shown differ', Object.values(out).filter(({ v }) => { const q = v.split(' '); return q[0] !== q[2] || q[1] !== q[3]; }).length);
