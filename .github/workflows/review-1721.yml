@@ -1,0 +1,52 @@
+name: Review checks of one exact commit
+
+# A push to this branch checks the commits listed below. It changes nothing.
+on:
+  push:
+    branches: ['keep/review-1721-acc1']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: own, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'e9f9df8d95bfadaa62687ae90ac88cf975463ce8', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '404e885fcfe5e772c6798cc88348399682e5367b', path: par, persist-credentials: false }
+      - name: The commits under test
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; echo "W=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          mv own/probes probes
+          for x in head par; do git -C $x rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = 'e9f9df8d95bfadaa62687ae90ac88cf975463ce8'
+          test "$(git -C par rev-parse HEAD)" = '404e885fcfe5e772c6798cc88348399682e5367b'
+          uname -m; nproc; free -m; df -h /
+      - run: |
+          rustup toolchain install stable --profile minimal && rustup default stable && rustc -V
+          sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends pkg-config cmake libfontconfig1-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev
+      - name: Checks
+        run: bash probes/run.sh 2>&1 | tee "$L/run.log"
+      - name: End state
+        if: ${{ !cancelled() }}
+        run: |
+          for x in head par; do git -C $x rev-parse HEAD; done
+          df -h /
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-1721
+          path: ${{ runner.temp }}/logs
+          retention-days: 7
