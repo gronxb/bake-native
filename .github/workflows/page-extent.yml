@@ -1,5 +1,5 @@
 name: Where a page from right to left starts
-on: { push: { branches: [keep/1723-starts-1] } }
+on: { push: { branches: [keep/1723-dirs-1] } }
 permissions: { contents: read }
 env: { CARGO_TERM_COLOR: never }
 jobs:
