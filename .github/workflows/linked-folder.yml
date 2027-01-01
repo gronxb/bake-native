@@ -1,0 +1,54 @@
+name: probe linked folders on Windows
+on:
+  push:
+    branches: [keep/linked-folder-windows-5]
+permissions:
+  contents: read
+jobs:
+  windows:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { name: new, ref: '' }
+          - { name: before, ref: 277728eb4a85d17512cd5e938bafddf61da9ebd2 }
+          - { name: parent, ref: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f }
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+          sparse-checkout: tools/short-name-probe.mjs
+          sparse-checkout-cone-mode: false
+      - run: Move-Item probe/tools/short-name-probe.mjs $env:RUNNER_TEMP/; Remove-Item -Recurse -Force probe
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - run: rustup toolchain install stable --profile minimal; rustup default stable
+      - name: CSS checker
+        run: cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint
+      - name: JS packages
+        run: pnpm check --only js-build --no-cache
+      - name: hermesc
+        shell: bash
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund @bake-native/toolchain-win32-x64@latest
+          f=$(find "$dir/node_modules/@bake-native" -name 'hermesc.exe' | head -1); test -n "$f"
+          cp "$f" "$RUNNER_TEMP/hermesc.exe"; echo "BAKE_HERMESC=$(cygpath -w "$RUNNER_TEMP/hermesc.exe")" >> "$GITHUB_ENV"
+      - name: What the CLI prints
+        env:
+          BAKE_CSS_LINT: ${{ github.workspace }}\native\rust\target\release\bake-css-lint.exe
+        run: node $env:RUNNER_TEMP/short-name-probe.mjs $env:GITHUB_WORKSPACE
+      - name: Places of errors
+        if: ${{ !cancelled() && matrix.name != 'parent' }}
+        env:
+          BAKE_CSS_LINT: ${{ github.workspace }}\native\rust\target\release\bake-css-lint.exe
+        run: echo "temp $env:TEMP"; pnpm exec vitest run packages/cli/test/every-error.test.ts packages/cli/test/native-font-manifest.test.ts packages/cli/src/file-lookup.test.ts packages/cli/src/platform-files.test.ts packages/cli/test/intrinsic-tags.test.ts --reporter verbose
