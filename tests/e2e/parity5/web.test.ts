@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { type Browser, chromium } from 'playwright';
 import { PNG } from 'pngjs';
-import { test } from 'vitest';
+import { afterAll, beforeAll, describe, test } from 'vitest';
 import { comparePixelsAttributed, TEXT_AA, textAA } from './compare.ts';
 import { layerCuts } from './layer-paint.ts';
 import { windowAround } from './page-view.ts';
-import { chromiumSnap } from './web.ts';
+import { chromiumArgs, chromiumSnap } from './web.ts';
 
 test('Chromium records what each layer over a text paints', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'parity5-layer-web-'));
@@ -239,6 +240,261 @@ test('light letters that a host leaves bright above the dimming still fail', asy
     rmSync(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+// A small blur keeps the ink of a text, its centre and its colours, which is all that the allowance reads (#595). So text
+// that a box visibly blurs gets none, and every other text is judged as before (#1720). Each test reports all its
+// verdicts at once: none hides behind another.
+describe('text behind a box that blurs its backdrop', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-backdrop-web-'));
+  let browser: Browser;
+  beforeAll(async () => {
+    browser = await chromium.launch({ args: chromiumArgs(1) });
+  });
+  afterAll(async () => {
+    await browser.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const WORDS = 'Text behind a panel that blurs';
+  const ON = 'Text on it';
+  // Letters as a host may place them: a little beside Chromium's, and inside the allowance.
+  const MOVED = 'margin-left: 0.25px';
+  const fill = 'position: absolute; inset: 0';
+  const white = 'background: rgba(255, 255, 255, 0.4)';
+  const black = 'background: rgba(0, 0, 0, 0.1)';
+  const p = (words: string, css: string) =>
+    `<p class="t" style="margin: 0; position: absolute; left: 10px; top: 10px; color: #1d1d1f; white-space: nowrap; font: 18px/26px Arial; ${css}">${words}</p>`;
+  const box = (css: string, inner = '') => `<div class="box" style="${fill}; ${css}">${inner}</div>`;
+  const generated = (of: string, css: string, size = fill) => `<style>${of} { content: ""; ${size}; ${css} }</style>`;
+  const CORNER = 'inset: auto 0 0 auto; margin: 0; padding: 0; border: 0; width: 20px; height: 10px; background: white';
+  const ALL = 'inset: 0; margin: 0; padding: 0; border: 0; max-width: none; width: 600px; background: white';
+  /** An open modal dialog or popover. */
+  const top = (kind: 'dialog' | 'popover', backdrop: string, style = CORNER, inner = '') => {
+    const [tag, attribute, open] =
+      kind === 'dialog' ? ['dialog', '', 'showModal'] : ['div', ' popover="manual"', 'showPopover'];
+    return (
+      `<style>.${kind}::backdrop { ${backdrop} }</style><${tag} class="${kind}"${attribute} style="${style}">${inner}</${tag}>` +
+      `<script>document.currentScript.previousElementSibling.${open}()</script>`
+    );
+  };
+
+  let count = 0;
+  const snap = async (html: string, o: Record<string, unknown> = {}) => {
+    const file = join(dir, String(count++));
+    mkdirSync(file);
+    writeFileSync(
+      join(file, 'index.html'),
+      `<!doctype html><body style="margin: 0; background: white"><div id="root"><div style="position: relative; height: 100px">${html}</div></div></body>`,
+    );
+    const [png, pngNoText, json] = ['.png', '-notext.png', '.json'].map((end) => file + end);
+    const size = { width: 600, height: 100, scale: 1, scheme: 'light' };
+    const dump = await chromiumSnap({ webDir: file, ...size, json, png, pngNoText, browser, ...o });
+    return {
+      png,
+      pngNoText,
+      dump,
+      text: dump.nodes.find((n: any) => (n.text || n.ownText)?.startsWith('Text behind')),
+    };
+  };
+  type Snap = Awaited<ReturnType<typeof snap>>;
+  const passes = (native: Snap, web: Snap, allowance = true) => {
+    const nodes = web.dump.nodes.map((n: any) => ({ ...n, role: n.text || n.ownText ? 'text' : 'view' }));
+    const host = { source: 'windows', viewport: web.dump.viewport, nodes };
+    const { scale } = web.dump;
+    const limits = [TEXT_AA.windows, { platform: 'windows' }] as const;
+    const text = textAA(native.png, web.png, web.pngNoText, scale, host, web.dump, ...limits);
+    const diff = join(dir, 'diff.png');
+    const allowed = allowance ? text : undefined;
+    return comparePixelsAttributed(native.png, web.png, diff, scale, host, web.dump, [], undefined, allowed).ok;
+  };
+
+  /** A page with the blur in place, or with the same boxes and none. `text`: the text that the blur is about. */
+  type Page = (blur: string, text: string) => string;
+  const blur2 = 'backdrop-filter: blur(2px)';
+  const before = (css: string, size?: string) => generated('.box::before', css, size);
+  // `dims`: the colours that dim the text without the blur.
+  const blurred: { name: string; page: Page; font?: string; blur?: string; dims?: string[] }[] = [
+    { name: '2px over 18px', page: (b, t) => t + box(`${white}; ${b}`), dims: ['#ffffff66'] },
+    {
+      name: '4px over 32px',
+      page: (b, t) => t + box(`${white}; ${b}`),
+      font: 'bold 32px/40px Arial',
+      blur: 'backdrop-filter: blur(4px)',
+      dims: ['#ffffff66'],
+    },
+    { name: 'a box that lets taps through', page: (b, t) => t + box(`pointer-events: none; ${b}`) },
+    { name: '::before of a tint', page: (b, t) => before(b) + t + box(black), dims: ['#0000001a'] },
+    { name: '::after of a tint', page: (b, t) => generated('.box::after', b) + t + box(black), dims: ['#0000001a'] },
+    { name: 'a dialog', page: (b, t) => t + top('dialog', `${black}; ${b}`), dims: ['#0000001a'] },
+    { name: 'a popover', page: (b, t) => t + top('popover', `${black}; ${b}`), dims: ['#0000001a'] },
+    { name: 'a clear ::backdrop', page: (b, t) => t + top('dialog', `background: none; ${b}`) },
+    {
+      name: 'a box below a plain ::backdrop',
+      page: (b, t) => t + box(`${white}; ${b}`) + top('dialog', black),
+      dims: ['#0000001a'],
+    },
+    { name: 'a box below a clear box', page: (b, t) => t + box(`${white}; ${b}`) + box('') },
+    { name: 'a box below a tint', page: (b, t) => t + box(b) + box(black), dims: ['#0000001a'] },
+    { name: '::after of the text', page: (b, t) => generated('.t:first-of-type::after', b) + t },
+    { name: '::after of a parent', page: (b, t) => generated('.parent::after', b) + `<div class="parent">${t}</div>` },
+    {
+      name: '::before larger than its element',
+      page: (b, t) =>
+        before(b, 'position: absolute; left: 0; top: 0; width: 600px; height: 60px') +
+        t +
+        '<div class="box" style="position: absolute; width: 12px; height: 12px"></div>',
+    },
+    {
+      name: 'a blur beside another filter',
+      page: (b, t) => t + box(b),
+      blur: 'backdrop-filter: saturate(1.8) blur(2px)',
+    },
+    {
+      name: 'a layer that opened after the one with the text',
+      page: (b, t) => top('popover', '', `${ALL}; height: 100px`, t) + top('dialog', `${black}; ${b}`),
+      dims: ['#0000001a'],
+    },
+    {
+      name: 'text with a styled word in it',
+      page: (b, t) => t.replace('panel', '<b>panel</b>') + box(`${white}; ${b}`),
+      dims: ['#ffffff66'],
+    },
+    {
+      name: 'text close to four texts that come first, on the box',
+      page: (b, t) => box(`z-index: 1; ${white}; ${b}`, p('.', 'top: 34px').repeat(4)) + t,
+      dims: ['#ffffff66'],
+    },
+  ];
+  test.each(blurred)(
+    '$name: a missing blur fails',
+    async ({ page, font, blur = blur2, dims }) => {
+      const face = font ? `font: ${font}` : '';
+      const on = (css = '') => p(ON, `top: 64px; z-index: 2; ${css}`);
+      const [web, webOn, plain, plainMoved] = [
+        await snap(page(blur, p(WORDS, face)) + on()),
+        await snap(page(blur, p(WORDS, face)) + on(MOVED)),
+        await snap(page('', p(WORDS, face)) + on()),
+        await snap(page('', p(WORDS, `${face}; ${MOVED}`)) + on()),
+      ];
+      const found = {
+        equal: passes(web, web),
+        missingBlur: passes(plain, web),
+        movedOn: passes(webOn, web),
+        plain: passes(plain, plain),
+        plainMoved: passes(plainMoved, plain),
+        // SETUP: the moved letters need the allowance.
+        plainMovedWithoutAllowance: passes(plainMoved, plain, false),
+        plainDims: plain.text.overlays,
+      };
+      assert.deepEqual(found, {
+        equal: true,
+        missingBlur: false,
+        movedOn: true,
+        plain: true,
+        plainMoved: true,
+        plainMovedWithoutAllowance: false,
+        plainDims: dims,
+      });
+    },
+    60_000,
+  );
+
+  const unseen: [string, Page][] = [
+    ['blur(0px)', (_, t) => t + box(`${white}; backdrop-filter: blur(0px)`)],
+    ['brightness(1)', (_, t) => t + box(`${white}; backdrop-filter: brightness(1)`)],
+    ['a filter that darkens and does not blur', (_, t) => t + box(`${white}; backdrop-filter: brightness(0.9)`)],
+    ['opacity 0', (b, t) => t + box(`pointer-events: none; opacity: 0; ${b}`)],
+    ['opacity 0 on an ancestor of the box', (b, t) => t + box('pointer-events: none; opacity: 0', box(b))],
+    ['a box too faint to see', (b, t) => t + box(`pointer-events: none; opacity: 0.03; ${b}`)],
+    ['visibility hidden', (b, t) => t + box(`visibility: hidden; ${b}`)],
+    [
+      'a small ::before beside the text',
+      (b, t) => before(b, 'position: absolute; right: 0; bottom: 0; width: 20px; height: 20px') + t + box(white),
+    ],
+    ['::before with display none', (b, t) => before(`${b}; display: none`) + t + box(white)],
+    ['::before without content', (b, t) => before(`${b}; content: none`) + t + box(white)],
+    ['::after with display none', (b, t) => generated('.box::after', `${b}; display: none`) + t + box(white)],
+    ['::after without content', (b, t) => generated('.box::after', `${b}; content: none`) + t + box(white)],
+    ['::backdrop with display none', (b, t) => t + top('dialog', `${black}; display: none; ${b}`)],
+    ['::backdrop with opacity 0', (b, t) => t + top('dialog', `${black}; opacity: 0; ${b}`)],
+    [
+      'a popover that opened after the dialog but comes before it',
+      (b, t) =>
+        `<div popover="manual" class="late" style="${ALL}; height: 60px">${t}</div>` +
+        top('dialog', `${black}; ${b}`) +
+        `<script>document.querySelector('.late').showPopover()</script>`,
+    ],
+    ['text in the dialog', (b, t) => top('dialog', `${black}; ${b}`, `${ALL}; height: 100px`, t)],
+    [
+      'text that is fixed to the box',
+      (b, t) => box(`${white}; top: 20px; ${b}`, `<div style="position: fixed; left: 0; top: 0">${t}</div>`),
+    ],
+    ['text in the box', (b, t) => box(`${white}; ${b}`, t)],
+    ['text above the box', (b, t) => `<div style="position: relative; z-index: 1">${t}</div>` + box(`${white}; ${b}`)],
+    [
+      'text on the box right over text that it blurs',
+      (b, t) => p('Other words, behind', 'left: 40px; top: 16px') + box(`${white}; ${b}`, t),
+    ],
+    [
+      'text on a box that also saturates, over text that it blurs',
+      (b, t) =>
+        p('Other words, behind', 'left: 40px; top: 16px') +
+        box(`${white}; ${b && 'backdrop-filter: saturate(3) blur(2px)'}`, t),
+    ],
+    [
+      'text on the box close to text that it blurs',
+      (b, t) =>
+        '<style>.t { line-height: 14px !important }</style>' +
+        p('gypsy jumping, gypsy jumping', '') +
+        box(`${white}; ${b}`, `<div style="position: absolute; top: 14px">${t}</div>`),
+    ],
+  ];
+  test.each(unseen)(
+    '%s: the text keeps its allowance',
+    async (_, page) => {
+      const web = await snap(page(blur2, p(WORDS, '')));
+      const moved = await snap(page(blur2, p(WORDS, MOVED)));
+      const found = {
+        equal: passes(web, web),
+        moved: passes(moved, web),
+        // SETUP: the moved letters need the allowance.
+        movedWithoutAllowance: passes(moved, web, false),
+      };
+      assert.deepEqual(found, { equal: true, moved: true, movedWithoutAllowance: false });
+    },
+    60_000,
+  );
+
+  // The pixels of a capture, the boxes of the dump and the window start at different corners.
+  const places: [string, Record<string, unknown>][] = [
+    ['scrolled', { innerScroll: { root: [0, 280] } }],
+    ['scrolled at 2x', { innerScroll: { root: [0, 280] }, scale: 2 }],
+    ['scrolled, with a dialog', { innerScroll: { root: [0, 280] }, dialog: true }],
+    ['inside a window', { rootInWindow: { window: [640, 180], root: [30, 50, 600, 100] } }],
+  ];
+  test.each(places)(
+    '%s: a missing blur fails, and text beside the box keeps its allowance',
+    async (_, { dialog, ...o }) => {
+      const own = o.scale ? await chromium.launch({ args: chromiumArgs(o.scale as number) }) : browser;
+      try {
+        const offset = o.innerScroll ? 300 : 0;
+        const at = (blur: string, css = '') =>
+          snap(
+            `<div style="height: ${offset}px"></div><div style="position: relative; height: 100px">${p(WORDS, '')}` +
+              `<div style="position: absolute; left: 0; top: 0; width: 600px; height: 44px; ${white}; ${dialog ? '' : blur}"></div>${p(ON, `top: 50px; ${css}`)}</div>` +
+              `<div style="height: ${offset}px"></div>${dialog ? top('dialog', `${black}; ${blur}`) : ''}`,
+            { ...o, browser: own },
+          );
+        const [web, moved, plain] = [await at(blur2), await at(blur2, MOVED), await at('')];
+        const found = { equal: passes(web, web), missingBlur: passes(plain, web), movedBeside: passes(moved, web) };
+        assert.deepEqual(found, { equal: true, missingBlur: false, movedBeside: true });
+      } finally {
+        if (own !== browser) await own.close();
+      }
+    },
+    60_000,
+  );
+});
 
 test('a fixed layer fills the window around an embedded root, in the coordinates of the page', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'parity5-window-'));
