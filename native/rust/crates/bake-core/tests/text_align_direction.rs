@@ -498,17 +498,20 @@ fn a_textarea_gets_the_number_of_a_field() {
 /// of the parent, whose word it takes.
 #[test]
 fn a_new_class_below_an_older_0_moves_a_paragraph() {
-    for of_parent in [false, true] {
+    // Which of the two has the 0, and which gets the class.
+    for (zero_of_parent, class_of_parent) in [(false, false), (false, true), (true, true)] {
         unsafe {
             let mut page = page("rtl left", "");
-            let node = if of_parent { page.parent } else { page.kids[1] };
-            let class = |word: &str| if of_parent { format!("p rtl {word}") } else { format!("i {word}") };
-            page.doc.set_style(node, StyleKey::TextAlign, 0., UNIT_POINT);
+            let node = |of_parent: bool| if of_parent { page.parent } else { page.kids[1] };
+            let (zero, classed) = (node(zero_of_parent), node(class_of_parent));
+            let class = |word: &str| if class_of_parent { format!("p rtl {word}") } else { format!("i {word}") };
+            page.doc.set_style(zero, StyleKey::TextAlign, 0., UNIT_POINT);
             for (word, want) in [("left", Left), ("start", Right), ("left", Left)] {
-                page.doc.set_class_list(node, &class(word));
+                page.doc.set_class_list(classed, &class(word));
                 page.doc.commit(400., 400.);
-                // Below the parent the paragraph takes the 0. A style object is no `left` to a child, so it stands at the start.
-                assert_eq!(placed_side(&page), if of_parent { Right } else { want }, "{word}, of the parent: {of_parent}");
+                // A paragraph that takes the 0 from its parent stands at the start: a style object is no `left` to a child.
+                let want = if zero_of_parent { Right } else { want };
+                assert_eq!(placed_side(&page), want, "{word}, the 0 of the parent: {zero_of_parent}, its class: {class_of_parent}");
             }
         }
     }
@@ -576,10 +579,13 @@ fn a_word_of_a_text_in_a_line_sends_nothing() {
         older.doc.set_style(older.parent, StyleKey::TextAlign, 0., UNIT_POINT);
         assert_eq!(calls(&mut older).0, 0, "an older 0 over a class");
 
+        // The same change, for a box that is wider than its text: it moves the text in the box.
         let mut in_box = page("ltr", "");
+        in_box.doc.set_class_list(in_box.inline_box, "b rtl");
         in_box.doc.set_style(in_box.inline_box, StyleKey::Width, 100., UNIT_POINT);
+        in_box.doc.set_style(in_box.parent, StyleKey::TextAlign, 0.5, UNIT_POINT);
         in_box.doc.commit(400., 400.);
-        in_box.doc.set_style(in_box.inline_box, StyleKey::TextAlign, 2.5, UNIT_POINT);
-        assert!(calls(&mut in_box).1 > 0, "a box in the line moves its text");
+        in_box.doc.set_style(in_box.parent, StyleKey::TextAlign, 0.25, UNIT_POINT);
+        assert_eq!(calls(&mut in_box).0, 1, "a box in the line");
     }
 }

@@ -316,11 +316,10 @@ impl DocCore {
                 let css = || css.or_else(|| inline_text::inherited_css(&*node)).map_or(TextAlign::Start, |c| c.text_align.into());
                 (i.host_text_align(field), i.paragraph_side(css))
             };
-            let (number, paragraph) = side(&new_computed.inherited, (*node).css_computed.as_deref());
-            let (old_number, old_paragraph) = side(&old_inherited, prev_css.as_deref());
-            let text_moves = (number, paragraph) != (old_number, old_paragraph)
-                && !inline_text::flows_in_a_line(&*node, new_computed.display);
-            let text_align_changed = white_space_changed || text_moves;
+            let text_align_changed = white_space_changed
+                || side(&new_computed.inherited, (*node).css_computed.as_deref())
+                    != side(&old_inherited, prev_css.as_deref())
+                    && !inline_text::flows_in_a_line(&*node, new_computed.display);
             // A child that takes `text-align` is restyled itself.
             let children_move = white_space_changed || new_computed.inherited.direction != old_inherited.direction;
             if new_computed != (*node).computed || css_diff.grid || text_align_changed {
@@ -358,8 +357,8 @@ impl DocCore {
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;
             }
-            let text_inherited_changed = text_moves && number != old_number
-                || inherited_changed && new_computed.inherited.differs_beside_text_align(&old_inherited);
+            let text_inherited_changed =
+                inherited_changed && new_computed.inherited.differs_beside_text_align(&old_inherited);
             if (*node).kind.is_text_host()
                 && (text_inherited_changed
                     || css_diff.font_family

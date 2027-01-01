@@ -210,8 +210,7 @@ fn build_paint_content(
                 font_weight: meta.map_or(n.computed.inherited.font_weight, |m| m.weight),
                 italic: meta.map_or(n.computed.inherited.font_style != 0, |m| m.italic != 0),
                 line_height: clean_f32(line_height),
-                // The side. What a host gets follows the direction, which the preview does not have.
-                text_align: n.computed.inherited.text_align,
+                text_align: meta.map_or(n.computed.inherited.text_align, |m| m.text_align),
                 max_lines,
                 ellipsis: meta.map_or(
                     n.computed.text_overflow == 1 || n.computed.number_of_lines > 0,

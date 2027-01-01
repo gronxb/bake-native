@@ -96,8 +96,8 @@ impl InheritedStyle {
         host_number(self.text_align, self.text_align_word, self.direction == 1, field)
     }
 
-    /// Whether a text has to be sent again with this after `old`, whatever `text-align` says. The core tells which cursor
-    /// shows.
+    /// Whether a text has to be sent again with this after `old`, whatever `text-align` says: a new number for the host is
+    /// sent anyway (`AppliedTextMeta`). The core tells which cursor shows.
     pub(crate) fn differs_beside_text_align(&self, old: &Self) -> bool {
         let Self { cursor, text_align, text_align_word, .. } = *old;
         Self { cursor, text_align, text_align_word, ..*self } != *old
