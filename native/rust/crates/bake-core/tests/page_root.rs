@@ -618,34 +618,61 @@ fn a_page_ends_at_a_box_that_is_fixed_or_holds_the_placed_ones() {
     assert!(wrong.is_empty(), "{} of {} pages differ:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }
 
-/// Whether a wheel moves a page sideways in Chromium 159.0.8154.6 whose content is 600px wide in a window of 280px.
-/// Only iOS scrolls a page sideways.
+/// How far Chromium 159.0.8154.6 scrolls each page to the right and down, in a window of 280 x 160. Only iOS scrolls a
+/// page sideways. What the page reaches depends on the box that a child is placed from, the same way in both axes.
 #[test]
-fn a_page_ends_sideways_where_the_window_or_body_cuts_it() {
-    let cases = [
-        ("", true),
-        ("html { overflow: auto }", true),
-        ("html { overflow: auto } body { overflow-y: clip }", true),
-        ("html { overflow: auto } body { display: contents; overflow: hidden }", true),
-        ("body { display: contents; overflow: hidden }", true),
-        ("html { overflow: auto } body { overflow: hidden }", false),
-        ("html { overflow: auto } body { overflow: clip }", false),
-        ("body { overflow-x: hidden }", false),
-        ("html { overflow-x: hidden }", false),
-        ("html { overflow-x: clip }", false),
-        ("html { overflow-x: hidden; overflow-y: auto } body { overflow-y: clip }", false),
-        ("html { overflow: auto } body { overflow-y: clip; position: fixed; width: 100% }", false),
-        ("html { overflow: auto } body { overflow: hidden } #root { position: fixed; width: 100% }", false),
+fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
+    const CUT: &str = "html { overflow: auto } body { overflow: hidden }";
+    const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
+    const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
+    const LINE: &str = "height: 100px; flex-shrink: 0";
+    let cases: [(&str, &[&str], f32, f32); 27] = [
+        ("", &[WIDE], 320., 340.),
+        ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
+        ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
+        ("body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
+        (CUT, &[WIDE], 0., 340.),
+        ("html { overflow: auto } body { overflow: clip }", &[WIDE], 0., 340.),
+        ("body { overflow-x: hidden }", &[WIDE], 0., 340.),
+        ("html { overflow-x: hidden }", &[WIDE], 0., 340.),
+        ("html { overflow-x: clip }", &[WIDE], 0., 340.),
+        ("html { overflow: auto } body { overflow-y: clip; position: fixed; width: 100% }", &[WIDE], 0., 0.),
+        ("html { overflow: auto } body { overflow: hidden } #root { position: fixed; width: 100% }", &[WIDE], 0., 0.),
+        // A body that cuts and is wider than the window.
+        ("html { overflow: auto } body { overflow: hidden; width: 400px }", &[WIDE], 120., 340.),
+        // A static body does not hold an absolute child, so it does not cut it. One with a position does.
+        ("html { overflow-y: auto } body { overflow-x: hidden }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
+        (CUT, &[LINE, PLACED], 320., 340.),
+        ("html { overflow: auto } body { overflow: hidden; position: relative }", &[LINE, PLACED], 0., 0.),
+        ("html { overflow: auto } body { overflow: hidden } #root { position: relative }", &[LINE, PLACED], 0., 0.),
+        (CUT, &[LINE, "position: absolute; top: -450px; left: -500px; width: 600px; height: 500px"], 0., 0.),
+        (CUT, &[LINE, "position: absolute; top: -50px; left: -100px; width: 600px; height: 500px"], 220., 290.),
+        // What the window holds does not scroll, with other content or alone.
+        ("", &["position: fixed; left: 0; width: 600px; height: 50px"], 0., 0.),
+        ("", &[FIXED], 0., 0.),
+        ("", &[LINE, FIXED], 0., 0.),
+        (CUT, &[LINE, FIXED], 0., 0.),
+        ("html { transform: translateX(0) }", &[LINE, FIXED], 320., 340.),
+        ("html { overflow: auto } body { overflow: hidden; transform: translateX(0) }", &[LINE, FIXED], 0., 0.),
+        // A transform and a margin count, and so does a box of the page itself.
+        ("", &["width: 100px; height: 50px; transform: translateX(300px)"], 120., 0.),
+        ("", &["width: 200px; height: 50px; margin-left: 200px"], 120., 0.),
+        ("body { width: 400px }", &[LINE], 120., 0.),
     ];
-    let wrong: Vec<_> = cases
-        .into_iter()
-        .filter(|(css, moves)| unsafe {
-            let mut doc = page(&format!("body {{ margin: 0 }} {css}"), &[WIDE]);
+    let mut wrong = vec![];
+    for (css, kids, right, down) in cases {
+        let (got_right, got_down) = unsafe {
+            let mut doc = page(&format!("body {{ margin: 0 }} {css}"), kids);
             doc.commit(WINDOW.0, WINDOW.1);
-            doc.page_ends_sideways() == *moves
-        })
-        .collect();
-    assert!(wrong.is_empty(), "{} of {} pages differ: {wrong:#?}", wrong.len(), cases.len());
+            let (w, h) = doc.page_extent();
+            assert_eq!(h, doc.content_height());
+            ((w - WINDOW.0).max(0.), (h - WINDOW.1).max(0.))
+        };
+        if (got_right - right).abs() > 0.5 || (got_down - down).abs() > 0.5 {
+            wrong.push(format!("{css} | {kids:?}: Chromium {right} {down}, core {got_right} {got_down}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {} pages differ:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }
 
 /// The host makes such a root as high as the page says. It shows all of its content, whatever the page cuts or fixes.
