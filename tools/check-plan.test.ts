@@ -1,8 +1,8 @@
 // Stage selection of `pnpm check` (tools/check-plan.ts) on made-up diffs.
 //   node --test tools/check-plan.test.ts
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'vitest';
@@ -17,8 +17,70 @@ test('docs only: build the CLI for the docs demo', () => {
     'js-build',
     'rules',
     'names',
+    'typecheck',
     'docs',
   ]);
+});
+
+test('the type check runs for each file that it reads, wherever it is, and for the lockfile', () => {
+  for (const path of [
+    'packages/core/src/index.d.ts',
+    'packages/core/src/style.js',
+    'docs/src/app.tsx',
+    'benchmarks/run.ts',
+    'tests/e2e/android/fixtures.ts',
+    'native/rust/crates/bake-text/corpus/generate.ts',
+    'packages/cli/tsconfig.json',
+    'packages/core/tsconfig.native.json',
+    'packages/core/package.json',
+    'pnpm-lock.yaml',
+  ]) {
+    assert.ok(ran([path], { quick: true, cargo: false }).includes('typecheck'), path);
+  }
+  for (const path of [
+    'docs/content/docs/index.mdx',
+    'native/uikit/Sources/A.swift',
+    'native/rust/crates/bake-css/src/lib.rs',
+    'packages/core/src/controls.css',
+  ]) {
+    assert.ok(!ran([path]).includes('typecheck'), path);
+  }
+  const { why } = plan(['README.md']).skip.find((s) => s.id === 'typecheck')!;
+  assert.match(why, /^no changed file is one that it reads/);
+});
+
+test('one wrong type fails the type check, in the root project and in a package', () => {
+  const repo = join(import.meta.dirname, '..');
+  const dir = mkdtempSync(join(tmpdir(), 'bake-types-'));
+  try {
+    const out = join(dir, 'steps.json');
+    execFileSync(process.execPath, ['tools/check.ts', '--full', '--print-steps', out], { cwd: repo, stdio: 'pipe' });
+    const steps = (JSON.parse(readFileSync(out, 'utf8')) as StageSteps).typecheck!;
+    assert.equal(steps.length, 2);
+    // The same commands in a small workspace: every `tsconfig.json` has one file.
+    const write = (path: string, text: string) => writeFileSync(join(dir, path), text);
+    mkdirSync(join(dir, 'app'));
+    write('package.json', '{ "private": true }');
+    write('pnpm-workspace.yaml', 'packages: [app]');
+    const tsc = join(repo, 'node_modules/typescript/bin/tsc');
+    write('app/package.json', JSON.stringify({ name: 'app', scripts: { typecheck: `node "${tsc}" --noEmit` } }));
+    for (const place of ['', 'app/']) write(`${place}tsconfig.json`, '{ "files": ["a.ts"] }');
+    const run = (root: string, app: string) => {
+      write('a.ts', root);
+      write('app/a.ts', app);
+      return steps.map(({ cmd, args }) => {
+        const shell = process.platform === 'win32' && cmd === 'pnpm';
+        return spawnSync(cmd, args, { cwd: dir, encoding: 'utf8', shell }).status === 0;
+      });
+    };
+    const right = 'export const a: string = "";';
+    const wrong = 'export const a: string = 1;';
+    assert.deepEqual(run(right, right), [true, true]);
+    assert.deepEqual(run(wrong, right), [false, true]);
+    assert.deepEqual(run(right, wrong), [true, false]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('whatever area a change touches, the repository rules, changesets, tracker ids and legacy names are checked', () => {
@@ -152,6 +214,7 @@ test('Android / Windows e2e tests: the e2e helpers and kotlin-api, no Apple stag
     'host-coupling',
     'brownfield',
     'names',
+    'typecheck',
     'kotlin-api',
     'e2e-helpers',
   ]);
@@ -227,6 +290,7 @@ test('Rust core: native-tools, signal-engine, signal-js, rust, apple-host, apple
             'docs',
             'e2e-helpers',
             'react',
+            'typecheck',
           ].includes(s),
       ),
     );
