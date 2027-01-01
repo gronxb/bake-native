@@ -1,6 +1,8 @@
 use super::*;
 use crate::layout::PlacedFrom;
 
+mod offsets;
+
 impl DocCore {
     /// What the layout's place of `node` leaves out, in device pixels: a box that no other box of the document
     /// contains is placed from a box of the page. Zero for every other box.

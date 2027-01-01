@@ -76,6 +76,8 @@ void bake_jsi_core_clear(JsiDocHandle, bake_node *);
 void bake_jsi_core_geometry(void *, bake_node *, uint8_t, float *);
 // scrollWidth, scrollHeight, scrollLeft, scrollTop, and scrollLeft and scrollTop at the far end.
 void bake_jsi_core_scroll_state(void *, bake_node *, float out[6]);
+// The first 16 numbers of readElementGeometry in packages/core/src/signal/geometry.js. Gives back offsetParent, or null.
+bake_node *bake_jsi_core_element_geometry(void *, bake_node *, float root_x, float root_y, float out[16]);
 uint32_t bake_jsi_core_layout_changes(void *);
 void bake_jsi_core_measure_in_window(void *, bake_node *, float, float, float *);
 size_t bake_jsi_core_computed_style(void *, bake_node *, const uint8_t *, size_t, uint8_t *, size_t);
