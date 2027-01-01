@@ -1062,11 +1062,11 @@ fn page_x_is_right_when_the_pointer_leaves() {
         rt.dispatch_event(null_mut(), "pointerover", 1., Some(&at));
     }
     eval(&rt, r#"if (heard.join(" ") !== "0:60 0:40") throw Error(heard.join(" "));"#);
-    // The start lies between two pixels, and the host stands on the one beside it. The page is not scrolled then.
+    // The content is 100.375 wider than the window. Chromium scrolls by 100, and the host stands there at the start.
     eval(&rt, r#"heard = []; b.attr(wide, "style", "width:420.375px;height:50px;flex-shrink:0"); b.commit();"#);
     let root = now(page).root;
     unsafe {
-        assert_eq!(now(page).scroll_from_start(root, (0., 0.)).0, -100.375);
+        assert_eq!(now(page).scroll_from_start(root, (0., 0.)).0, -100.);
         (&mut *page).set_scroll_offset(root, 100., 0.);
     }
     let at = JsiValue::Object(vec![("clientX".into(), JsiValue::Number(60.)), ("pageX".into(), JsiValue::Number(160.))]);

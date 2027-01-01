@@ -143,7 +143,7 @@ impl DocCore {
     /// browser. A transform on `<body>` alone moves no child of it in the flow.
     fn page_holder(&self, is_fixed: bool) -> Option<(usize, &StyleComputed)> {
         self.page_boxes().find(|&(i, style)| {
-            let holds_fixed = style.establishes_fixed_cb();
+            let holds_fixed = self.layout.page_box_holds_fixed(i);
             if is_fixed { holds_fixed } else { style.position != POSITION_STATIC || i == ROOT && holds_fixed }
         })
     }
@@ -153,9 +153,9 @@ impl DocCore {
     fn page_corner(&self, node: &Node) -> (f64, f64) {
         let i = if is_out_of_flow(node) {
             let is_fixed = node.computed.position == POSITION_FIXED;
-            let holds = |s: &StyleComputed| s.establishes_fixed_cb() || !is_fixed && s.position != POSITION_STATIC;
+            let holds = |i, s: &StyleComputed| self.layout.page_box_holds_fixed(i) || !is_fixed && s.position != POSITION_STATIC;
             let Some(styles) = self.page_style.as_ref().map(|page| &page.styles) else { return (0., 0.) };
-            let Some(i) = styles.iter().rposition(|s| s.display != DISPLAY_CONTENTS && holds(s)) else { return (0., 0.) };
+            let Some(i) = (0..styles.len()).rev().find(|&i| styles[i].display != DISPLAY_CONTENTS && holds(i, &styles[i])) else { return (0., 0.) };
             i
         } else {
             self.page_holder(false).map_or(0, |(i, _)| i)
