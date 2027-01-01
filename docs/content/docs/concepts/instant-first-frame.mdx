@@ -92,6 +92,23 @@ export function App({ name = 'there' }) @{
 App-level `bake: false` in [`bake.config.ts`](/docs/reference/config#bake) works only for non-Strong Octane apps.
 Native React and Strong Octane builds require a deterministic default, fallback, or per-screen `bake: false` in [`createRouter`](/docs/guides/screens).
 
+### Show something at once [#empty-first-screen]
+
+On iOS and Android, the baked screen is all your app shows until JavaScript has run. If it is one color from edge to edge, in light or in dark mode, the build fails with `first-screen-empty`.
+
+The error points to the root component. In an app with routes, it also names the route. The build checks the baked screen for macOS and Windows too.
+
+| Counts as visible | Does not count |
+|---|---|
+| Text, text fields, switches and other controls | Text that is empty, transparent, covered, cut off or outside the screen |
+| A box in another color than what is behind it | A box that fills the whole screen, or is outside it |
+| A filled or stroked shape in an inline `<svg>`, in another color than what is behind it | An image: it is decoded later |
+| A native view with a size, a `<Header>` with a title, a `<TabBar>` with tabs | A native view with `width: 0` or `display: none`, or a canvas view: JavaScript draws it |
+
+The build cannot see what is inside a native view, so one that draws nothing still passes.
+
+To repair it, give the `<Suspense>` fallback (React) or the `@pending` branch (Octane) some text, or set `bake: false` on its route in [`createRouter`](/docs/guides/screens).
+
 ### Dark mode [#dark-mode]
 
 The build draws the first screen in light mode. CSS recolors it at launch, so both modes start instantly:

@@ -11,15 +11,21 @@
 
 mod compat;
 mod dto;
+#[cfg(feature = "first-screen")]
+mod first_screen;
 mod format;
 mod host;
 mod inspector;
 mod paint;
+#[cfg(feature = "first-screen")]
+mod picture;
 mod session;
 
 use bake_core::baked::BakedError;
 
 pub use dto::DetectedParam;
+#[cfg(feature = "first-screen")]
+pub use first_screen::Screen;
 pub use session::StudioSession;
 
 // ---------------------------------------------------------------------------

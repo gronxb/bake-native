@@ -245,6 +245,10 @@ pub(crate) struct PaintRecordDto {
     pub border_widths: [f32; 4],
     pub border_colors: [u32; 4],
     pub border_style: u8,
+    /// Width, color and offset. Studio does not draw it.
+    #[serde(skip)]
+    #[cfg_attr(not(feature = "first-screen"), expect(dead_code))]
+    pub outline: (f32, u32, f32),
     pub background_clip: u8,
     pub opacity: f32,
     pub shadow: Option<ShadowDto>,

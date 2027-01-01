@@ -481,6 +481,7 @@ name = "bake-css-lint"
 version = "0.1.0"
 dependencies = [
  "bake-css",
+ "bake-wasm",
  "serde_json",
 ]
 
@@ -601,6 +602,7 @@ version = "0.1.0"
 dependencies = [
  "bake-core",
  "bake-css",
+ "bake-svg",
  "serde",
  "serde_json",
 ]

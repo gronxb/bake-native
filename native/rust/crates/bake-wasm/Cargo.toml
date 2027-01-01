@@ -9,8 +9,13 @@ description = "WebAssembly preview engine for BakeNative Studio: loads binary .b
 [lib]
 crate-type = ["rlib"]
 
+[features]
+# `is_first_screen_empty`: what `bake build` asks of each baked first screen. Studio does not use it.
+first-screen = ["dep:bake-svg"]
+
 [dependencies]
 bake-core = { path = "../bake-core" }
 bake-css = { path = "../bake-css" }
+bake-svg = { path = "../bake-svg", features = ["raster"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

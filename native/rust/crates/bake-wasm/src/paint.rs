@@ -151,6 +151,7 @@ fn build_chrome_record(
         border_widths: [0.0; 4],
         border_colors: [0; 4],
         border_style: 0,
+        outline: (0.0, 0, 0.0),
         background_clip: 0,
         opacity,
         shadow: None,
@@ -232,10 +233,11 @@ fn build_paint_content(
             }
         }
         VIEW_KIND_SVG => PaintContentDto::Svg {
+            // With the styles of the page's CSS, as every host gets it.
             xml: n
                 .custom
                 .as_ref()
-                .and_then(|c| c.payload.as_deref())
+                .and_then(|c| c.styled_svg.as_deref().or(c.payload.as_deref()))
                 .unwrap_or("")
                 .to_owned(),
             color_argb: n.computed.inherited.color,
@@ -643,6 +645,11 @@ pub(crate) unsafe fn visit_paint(
             n.computed.border_color_left,
         ],
         border_style: n.computed.border_style,
+        outline: (
+            n.computed.outline_width * rt.font_scale,
+            n.computed.outline_color,
+            n.computed.outline_offset * rt.font_scale,
+        ),
         background_clip: n.computed.background_clip,
         opacity: clean_f32(opacity),
         shadow,

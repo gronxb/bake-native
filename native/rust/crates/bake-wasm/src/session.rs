@@ -17,8 +17,18 @@ use crate::host::StudioHost;
 use crate::inspector::{assign_ids, build_tree_dto};
 use crate::paint::{sort_by_z, visit_paint, PaintInherit, PaintWalkState};
 
+pub(crate) struct Scene {
+    pub paint: Vec<PaintRecordDto>,
+    scroll_containers: Vec<ScrollContainerDto>,
+    ptr_to_id: HashMap<usize, u32>,
+    id_to_ptr: HashMap<u32, *mut Node>,
+    world_frames: HashMap<usize, Frame>,
+    root_scroll: (f32, f32),
+    max_content_y: f32,
+}
+
 pub struct StudioSession {
-    doc: Box<Doc<StudioHost>>,
+    pub(crate) doc: Box<Doc<StudioHost>>,
     raw_bytes: Vec<u8>,
     header: Option<BakedHeader>,
     embedded_css: String,
@@ -106,6 +116,11 @@ impl StudioSession {
         rtl: bool,
         safe_insets: [f32; 4],
     ) -> Result<(), String> {
+        self.commit(width, height, dpr, dark_mode, rtl, safe_insets);
+        self.rebuild_snapshot()
+    }
+
+    pub(crate) fn commit(&mut self, width: f32, height: f32, dpr: f32, dark_mode: bool, rtl: bool, safe_insets: [f32; 4]) {
         unsafe {
             self.doc.set_environment(dark_mode, dpr.max(1.0), rtl, "en");
             self.doc.set_root_insets(
@@ -116,7 +131,6 @@ impl StudioSession {
             );
             self.last_stats = self.doc.commit(width.max(1.0), height.max(1.0));
         }
-        self.rebuild_snapshot()
     }
 
     pub fn set_scroll(&mut self, node_id: u32, sx: f32, sy: f32) -> Result<(), String> {
@@ -135,86 +149,97 @@ impl StudioSession {
         self.rebuild_snapshot()
     }
 
+    /// What the screen draws, in paint order.
+    ///
+    /// # Safety
+    /// The document was committed, and no node was freed since.
+    pub(crate) unsafe fn scene(&self) -> Scene {
+        let mut next_id: u32 = 1;
+        let mut ptr_to_id: HashMap<usize, u32> = HashMap::new();
+        let mut id_to_ptr: HashMap<u32, *mut Node> = HashMap::new();
+        let mut world_frames: HashMap<usize, Frame> = HashMap::new();
+
+        if !self.doc.root.is_null() {
+            assign_ids(self.doc.root, &mut next_id, &mut ptr_to_id, &mut id_to_ptr);
+        }
+
+        let mut paint: Vec<PaintRecordDto> = Vec::new();
+        let mut chrome: Vec<PaintRecordDto> = Vec::new();
+        let mut scroll_containers: Vec<ScrollContainerDto> = Vec::new();
+        let mut max_content_x = self.doc.viewport_w;
+        let mut max_content_y = self.doc.viewport_h;
+
+        let vp = Frame {
+            x: 0.0,
+            y: 0.0,
+            w: self.doc.viewport_w,
+            h: self.doc.viewport_h,
+        };
+
+        let (root_sx, root_sy) = if self.doc.root.is_null() {
+            (0.0, 0.0)
+        } else {
+            ((*self.doc.root).scroll_x, (*self.doc.root).scroll_y)
+        };
+
+        let root_inherit = PaintInherit {
+            transform: Transform2D {
+                a: 1.0,
+                b: 0.0,
+                c: 0.0,
+                d: 1.0,
+                tx: -root_sx,
+                ty: -root_sy,
+            },
+            acc_scroll: (root_sx, root_sy),
+            nearest_scroll: (root_sx, root_sy),
+            nearest_scroll_vp: (self.doc.viewport_w, self.doc.viewport_h),
+            clip: Some(vp),
+            opacity: 1.0,
+            inside_clipped_ancestor: false,
+        };
+
+        if !self.doc.root.is_null() {
+            let ordered = sort_by_z(&(*self.doc.root).children);
+            let mut walk_state = PaintWalkState {
+                ptr_to_id: &ptr_to_id,
+                world_frames: &mut world_frames,
+                max_content_x: &mut max_content_x,
+                max_content_y: &mut max_content_y,
+                scroll_containers: &mut scroll_containers,
+                out: &mut paint,
+                chrome_out: &mut chrome,
+            };
+            for child in ordered {
+                visit_paint(&self.doc, child, root_inherit, &mut walk_state);
+            }
+        }
+        paint.extend(chrome);
+
+        // Push root scroll container last (deepest nested containers sit earlier so hit-test prefers them)
+        scroll_containers.reverse();
+        let root_max_x = (max_content_x - self.doc.viewport_w).max(0.0);
+        let root_max_y = (max_content_y - self.doc.viewport_h).max(0.0);
+        if root_max_x > 1.0 || root_max_y > 1.0 {
+            scroll_containers.push(ScrollContainerDto {
+                node_id: 0,
+                bounds: vp.into(),
+                scroll_x: clean_f32(root_sx),
+                scroll_y: clean_f32(root_sy),
+                content_w: clean_f32(max_content_x),
+                content_h: clean_f32(max_content_y),
+                max_scroll_x: clean_f32(root_max_x),
+                max_scroll_y: clean_f32(root_max_y),
+            });
+        }
+
+        Scene { paint, scroll_containers, ptr_to_id, id_to_ptr, world_frames, root_scroll: (root_sx, root_sy), max_content_y }
+    }
+
     pub fn rebuild_snapshot(&mut self) -> Result<(), String> {
         unsafe {
-            let mut next_id: u32 = 1;
-            let mut ptr_to_id: HashMap<usize, u32> = HashMap::new();
-            let mut id_to_ptr: HashMap<u32, *mut Node> = HashMap::new();
-            let mut world_frames: HashMap<usize, Frame> = HashMap::new();
-
-            if !self.doc.root.is_null() {
-                assign_ids(self.doc.root, &mut next_id, &mut ptr_to_id, &mut id_to_ptr);
-            }
-
-            let mut paint: Vec<PaintRecordDto> = Vec::new();
-            let mut chrome: Vec<PaintRecordDto> = Vec::new();
-            let mut scroll_containers: Vec<ScrollContainerDto> = Vec::new();
-            let mut max_content_x = self.doc.viewport_w;
-            let mut max_content_y = self.doc.viewport_h;
-
-            let vp = Frame {
-                x: 0.0,
-                y: 0.0,
-                w: self.doc.viewport_w,
-                h: self.doc.viewport_h,
-            };
-
-            let (root_sx, root_sy) = if self.doc.root.is_null() {
-                (0.0, 0.0)
-            } else {
-                ((*self.doc.root).scroll_x, (*self.doc.root).scroll_y)
-            };
-
-            let root_inherit = PaintInherit {
-                transform: Transform2D {
-                    a: 1.0,
-                    b: 0.0,
-                    c: 0.0,
-                    d: 1.0,
-                    tx: -root_sx,
-                    ty: -root_sy,
-                },
-                acc_scroll: (root_sx, root_sy),
-                nearest_scroll: (root_sx, root_sy),
-                nearest_scroll_vp: (self.doc.viewport_w, self.doc.viewport_h),
-                clip: Some(vp),
-                opacity: 1.0,
-                inside_clipped_ancestor: false,
-            };
-
-            if !self.doc.root.is_null() {
-                let ordered = sort_by_z(&(*self.doc.root).children);
-                let mut walk_state = PaintWalkState {
-                    ptr_to_id: &ptr_to_id,
-                    world_frames: &mut world_frames,
-                    max_content_x: &mut max_content_x,
-                    max_content_y: &mut max_content_y,
-                    scroll_containers: &mut scroll_containers,
-                    out: &mut paint,
-                    chrome_out: &mut chrome,
-                };
-                for child in ordered {
-                    visit_paint(&self.doc, child, root_inherit, &mut walk_state);
-                }
-            }
-            paint.extend(chrome);
-
-            // Push root scroll container last (deepest nested containers sit earlier so hit-test prefers them)
-            scroll_containers.reverse();
-            let root_max_x = (max_content_x - self.doc.viewport_w).max(0.0);
-            let root_max_y = (max_content_y - self.doc.viewport_h).max(0.0);
-            if root_max_x > 1.0 || root_max_y > 1.0 {
-                scroll_containers.push(ScrollContainerDto {
-                    node_id: 0,
-                    bounds: vp.into(),
-                    scroll_x: clean_f32(root_sx),
-                    scroll_y: clean_f32(root_sy),
-                    content_w: clean_f32(max_content_x),
-                    content_h: clean_f32(max_content_y),
-                    max_scroll_x: clean_f32(root_max_x),
-                    max_scroll_y: clean_f32(root_max_y),
-                });
-            }
+            let Scene { paint, scroll_containers, ptr_to_id, id_to_ptr, world_frames, root_scroll: (root_sx, root_sy), max_content_y } =
+                self.scene();
 
             let tree = if self.doc.root.is_null() {
                 Vec::new()
