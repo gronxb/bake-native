@@ -1,0 +1,96 @@
+name: Linux gate of one exact commit
+
+# A push to this branch checks the commits listed below. It changes nothing.
+on:
+  push:
+    branches: ['keep/linux-gate-*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+
+jobs:
+  gate:
+    name: ${{ matrix.issue }} ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { issue: 1714, part: events, gradle: false, head: 883f12d4746eb8bd3d02bc9e919cc67646c55875, base: bf8796a37c5c624ea682c1fbf776750dbe174ef8 }
+          - { issue: 1714, part: others, gradle: false, head: 883f12d4746eb8bd3d02bc9e919cc67646c55875, base: bf8796a37c5c624ea682c1fbf776750dbe174ef8 }
+    env:
+      HEAD_SHA: ${{ matrix.head }}
+      BASE_SHA: ${{ matrix.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The commit under test
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD; git log --format="%H %P" "$BASE_SHA..HEAD"
+          git update-ref refs/remotes/origin/main "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs/empty"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          uname -m; nproc; free -m; df -h /
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+      - uses: ./.github/actions/node-and-pnpm
+      - name: hermesc of the published toolchain
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          test -x "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - name: Browsers and ffmpeg
+        if: true
+        run: |
+          node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+          pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: The same CSS checker for both commits
+        run: |
+          git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- native/rust
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target-dir "$RUNNER_TEMP/lint"
+          echo "BAKE_CSS_LINT=$RUNNER_TEMP/lint/release/bake-css-lint" >> "$GITHUB_ENV"
+      - name: Parent first
+        if: ${{ !cancelled() }}
+        run: |
+          side=parent; sha="$BASE_SHA"
+          git checkout -q --detach "$sha"; git rev-parse HEAD 'HEAD^{tree}'
+          pnpm install --frozen-lockfile; pnpm build
+          if [ "${{ matrix.part }}" = events ]; then set -- tests/event-current-target/event-current-target.test.ts tests/e2e/element-api/react-web-commit.test.ts tests/e2e/element-api/web.test.ts tests/fail-closed/renderer-first-screen.test.ts; else set -- packages/cli/test/lazy-chunks.test.ts packages/cli/test/native-link-builds.test.ts packages/cli/test/native-link-modules.test.ts packages/cli/test/native.test.ts tests/aot-check/aot-check.test.ts tests/bake-config/bake-config.test.ts tests/fail-closed/platform-files.test.ts tests/fail-closed/renderer-output.test.ts tests/fail-closed/renderer-rules.test.ts tests/native-programs/first-frame-vm.test.ts tests/native-programs/hermes-globals.test.ts tests/native-programs/streaming-chat.test.ts -t 'strict AOT by default. bake build fails before any target. .|viewportFit reaches the web page and the manifest of each ph|platform files. each target builds and bakes its own platfor|React bake gives a source.level rewrite for runtime input an|a stylesheet with cascade layers and CSS Color 4 reaches nat|React resolves native namespace exports and takes third.part|Strong publishes only native frames that the device VM adopt|the Hermes globals match native.support.json|desktop .bake.host.gpui.. IME. cursor.selection. fetch. SSE |OTA guarantees. reproducible cross.dir builds. zero.cascade |bake build records exactly the first.party modules each app |bake check accepts a host function without a spec and enforc|direct spec import. tsc infers types without native. in incl'; fi
+          pnpm exec vitest run "$@" --maxWorkers=1 --reporter=default --reporter=json --outputFile="$L/$side.json" 2>&1 | tee "$L/$side.log" || true
+      - name: Then the head
+        if: ${{ !cancelled() }}
+        run: |
+          side=head; sha="$HEAD_SHA"
+          git checkout -q --detach "$sha"; git rev-parse HEAD 'HEAD^{tree}'
+          pnpm install --frozen-lockfile; pnpm build
+          if [ "${{ matrix.part }}" = events ]; then set -- tests/event-current-target/event-current-target.test.ts tests/e2e/element-api/react-web-commit.test.ts tests/e2e/element-api/web.test.ts tests/fail-closed/renderer-first-screen.test.ts; else set -- packages/cli/test/lazy-chunks.test.ts packages/cli/test/native-link-builds.test.ts packages/cli/test/native-link-modules.test.ts packages/cli/test/native.test.ts tests/aot-check/aot-check.test.ts tests/bake-config/bake-config.test.ts tests/fail-closed/platform-files.test.ts tests/fail-closed/renderer-output.test.ts tests/fail-closed/renderer-rules.test.ts tests/native-programs/first-frame-vm.test.ts tests/native-programs/hermes-globals.test.ts tests/native-programs/streaming-chat.test.ts -t 'strict AOT by default. bake build fails before any target. .|viewportFit reaches the web page and the manifest of each ph|platform files. each target builds and bakes its own platfor|React bake gives a source.level rewrite for runtime input an|a stylesheet with cascade layers and CSS Color 4 reaches nat|React resolves native namespace exports and takes third.part|Strong publishes only native frames that the device VM adopt|the Hermes globals match native.support.json|desktop .bake.host.gpui.. IME. cursor.selection. fetch. SSE |OTA guarantees. reproducible cross.dir builds. zero.cascade |bake build records exactly the first.party modules each app |bake check accepts a host function without a spec and enforc|direct spec import. tsc infers types without native. in incl'; fi
+          pnpm exec vitest run "$@" --maxWorkers=1 --reporter=default --reporter=json --outputFile="$L/$side.json" 2>&1 | tee "$L/$side.log" || true
+      - name: End state
+        if: ${{ !cancelled() }}
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          git status --short
+          df -h /
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-${{ matrix.issue }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 7
