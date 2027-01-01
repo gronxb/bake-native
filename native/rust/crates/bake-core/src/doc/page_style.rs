@@ -361,9 +361,6 @@ impl DocCore {
         if port.from_right != from_right {
             range.0 = 0.;
         }
-        if !port.is_on_window {
-            sides = sides.join(inside.cut(port.edges));
-        }
         if !self.is_on_window() {
             sides.down = sides.down.max(self.layout.html_end());
         }

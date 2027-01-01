@@ -39,15 +39,15 @@ pub(crate) struct BodyPort {
     pub scrolls: Axes,
     /// Whether it scrolls from its right end.
     pub from_right: bool,
-    /// Whether the window holds it.
-    pub is_on_window: bool,
 }
 
 impl BodyPort {
     /// How far it scrolls to content that goes to `content`, sideways and down. Not at all if both together have no area.
     pub(crate) fn range(&self, content: Sides) -> (f32, f32) {
         let all = self.edges.join(content);
-        if all.right <= all.left || all.down <= self.top {
+        // What lies before its start cannot be seen.
+        let (left, right) = if self.from_right { (all.left, self.edges.right) } else { (self.edges.left, all.right) };
+        if right <= left || all.down <= self.top {
             return (0., 0.);
         }
         let sideways = if self.from_right { self.edges.left - content.left } else { content.right - self.edges.right };
@@ -103,7 +103,6 @@ impl TaffyLayout {
             top: sides.down - css(l.size.height),
             scrolls: page.scrolls,
             from_right: self.starts_at_end(page.ids[1]).0,
-            is_on_window: self.page_chain(page, self.placed_from(page, 1), 1).1,
         })
     }
 
@@ -114,53 +113,82 @@ impl TaffyLayout {
         let Some(page) = self.page.as_ref().filter(|page| page.scrolls_body()) else { return none };
         let (Ok(body), Ok(style)) = (self.tree.layout(page.ids[1]), self.tree.style(page.ids[1])) else { return none };
         let (x, y) = self.page_box_offset(page, PlacedFrom::Flow, 2);
-        let children = self.tree.children(page.ids[1]).unwrap_or_default();
-        children.into_iter().fold(none, |sides, id| {
-            let (Ok(l), Ok(own)) = (self.tree.layout(id), self.tree.style(id)) else { return sides };
-            if own.display == Display::None || matches!(own.position, Position::Absolute | Position::Fixed) {
-                return sides;
-            }
+        let mut before = Margins::default();
+        self.in_flow(page.ids[1]).fold(none, |sides, (l, own, id)| {
             let moved = relative_way(own, body.content_box_size(), style.direction == Direction::Rtl);
             let css = |from: f64, way: f32| self.grid.exact(from + f64::from(way)) as f32;
             let (left, top) = (l.location.x - moved.0, l.location.y - moved.1);
             sides.join(Sides {
                 left: css(x, left - l.margin.left - body.padding.left),
                 right: css(x, left + l.size.width + l.margin.right + body.padding.right),
-                down: css(y, top + l.size.height + self.margin_below(id, style.display == Display::Block) + body.padding.bottom),
+                down: css(y, top + l.size.height + self.margin_below(id, style.display == Display::Block, &mut before) + body.padding.bottom),
             })
         })
     }
 
-    /// The margin below box `id`. In a block (`collapses`) those of the last boxes in it count with it as one, and in an empty
-    /// box the one above it too, which its place has already.
-    fn margin_below(&self, mut id: LayoutNodeId, collapses: bool) -> f32 {
-        let (mut most, mut least, mut above) = (0f32, 0f32, 0.);
-        while let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) {
-            (most, least) = (most.max(l.margin.bottom), least.min(l.margin.bottom));
-            if !collapses || style.display != Display::Block {
-                break;
-            }
-            let in_flow = |id: &LayoutNodeId| {
-                self.tree.style(*id).is_ok_and(|s| s.display != Display::None && !matches!(s.position, Position::Absolute | Position::Fixed))
-            };
-            let last = self.tree.children(id).unwrap_or_default().into_iter().rev().find(in_flow);
-            match last {
-                Some(last) if lets_margins_out(style, l) => id = last,
-                None if l.size.height == 0. => {
-                    (most, least, above) = (most.max(l.margin.top), least.min(l.margin.top), l.margin.top);
-                    break;
-                }
-                _ => break,
-            }
+    /// The boxes in the flow of box `id`.
+    fn in_flow(&self, id: LayoutNodeId) -> impl DoubleEndedIterator<Item = (&taffy::Layout, &Style, LayoutNodeId)> {
+        let children = self.tree.children(id).unwrap_or_default().into_iter();
+        children.filter_map(|id| Some((self.tree.layout(id).ok()?, self.tree.style(id).ok()?, id))).filter(|(_, style, _)| {
+            style.display != Display::None && !matches!(style.position, Position::Absolute | Position::Fixed)
+        })
+    }
+
+    /// What the margin below box `id` adds to where the box ends. In a block (`collapses`) it is one with those of the last
+    /// boxes in it, and in an empty box also with what lies above it, which the place of the box has already. `before`: the
+    /// margin below the box before this one, and then below this one.
+    fn margin_below(&self, id: LayoutNodeId, collapses: bool, before: &mut Margins) -> f32 {
+        let Ok(l) = self.tree.layout(id) else { return 0. };
+        if !collapses {
+            return l.margin.bottom;
         }
-        most + least - above
+        let mut margins = Margins::default();
+        if !self.margins_out(id, &mut margins) {
+            *before = margins.and(l.margin.bottom);
+            return before.sum();
+        }
+        let above = margins.and(l.margin.top).and(before.most).and(before.least);
+        *before = above.and(l.margin.bottom);
+        before.sum() - above.sum()
+    }
+
+    /// Adds the margins in box `id` that go through its lower edge (CSS 2.2 §8.3.1). True: the box is empty, so they go through
+    /// the upper one too.
+    fn margins_out(&self, id: LayoutNodeId, margins: &mut Margins) -> bool {
+        let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return false };
+        let is_open = l.padding.bottom + l.border.bottom == 0. && style.overflow == Default::default();
+        let least = style.min_size.height.maybe_resolve(None::<f32>, taffy::resolve_length_percentage_calc);
+        let is_content_high = style.size.height == Dimension::auto() && least.is_none_or(|least: f32| least == 0. || least < l.size.height);
+        if style.display != Display::Block || !is_open || !is_content_high {
+            return false;
+        }
+        for (inner, _, id) in self.in_flow(id).rev() {
+            let is_empty = self.margins_out(id, margins);
+            *margins = margins.and(inner.margin.bottom);
+            if !is_empty {
+                return false;
+            }
+            *margins = margins.and(inner.margin.top);
+        }
+        l.size.height == 0.
     }
 }
 
-/// Whether a margin of what is in the block can go through its lower edge (CSS 2.2 §8.3.1).
-fn lets_margins_out(style: &Style, l: &taffy::Layout) -> bool {
-    let is_open = l.padding.bottom + l.border.bottom == 0. && style.overflow == Default::default();
-    style.display == Display::Block && is_open && style.size.height == Dimension::auto()
+/// Margins that are one: as long as the longest of them, less the most negative one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Margins {
+    most: f32,
+    least: f32,
+}
+
+impl Margins {
+    fn and(self, margin: f32) -> Self {
+        Self { most: self.most.max(margin), least: self.least.min(margin) }
+    }
+
+    fn sum(self) -> f32 {
+        self.most + self.least
+    }
 }
 
 /// How far `left`, `right`, `top` and `bottom` move a box with `position: relative` in a block of this size (CSS 2.2 §9.4.3).
@@ -193,7 +221,7 @@ mod tests {
     #[test]
     fn a_body_scrolls_from_its_own_edge() {
         let edges = Sides { left: 20., right: 120., down: 100. };
-        let port = BodyPort { edges, top: 0., scrolls: (true, true), from_right: false, is_on_window: false };
+        let port = BodyPort { edges, top: 0., scrolls: (true, true), from_right: false };
         let content = Sides { left: -10., right: 150., down: 90. };
         assert_eq!(port.range(content), (30., 0.));
         assert_eq!(BodyPort { from_right: true, ..port }.range(content), (30., 0.));
@@ -201,6 +229,8 @@ mod tests {
         // Nothing has an area there, and then nothing scrolls.
         let flat = BodyPort { edges: Sides { down: 0., ..edges }, ..port };
         assert_eq!([0., 10.].map(|down| flat.range(Sides { down, ..content })), [(0., 0.), (30., 10.)]);
+        let thin = BodyPort { edges: Sides { right: 20., ..edges }, ..port };
+        assert_eq!([20., 21.].map(|right| thin.range(Sides { right, down: 140., ..content })), [(0., 0.), (1., 40.)]);
     }
 
     #[test]
