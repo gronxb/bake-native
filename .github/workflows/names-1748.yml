@@ -1,0 +1,59 @@
+# Checks that a name follows the element it comes from, against the parent. It is on this branch only.
+name: Names from another element
+on:
+  push:
+    branches: ['keep/1748-names*']
+permissions:
+  contents: read
+env:
+  BASE: e03a3ff1ffbf1e7058a5e1359828a5671018aefc
+  OTHER: 26d01d8e90ab15f0eba347095ca38a3694d0df2d
+  RED: 14862410874509795c76bd9b21459203308c6b03
+  CHANGE: 068c28d0616c422a2f0deeab3b06455265cffc08
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps: &start
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../red "$RED"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head red par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The new tests without the change and with it, and a probe
+        if: ${{ github.job == 'tests' }}
+        run: |
+          set +e; T="cargo test --locked -p bake-core --features url-ffi"
+          cp tools/names-probe/rv_pseudo.rs head/native/rust/crates/bake-core/tests/
+          (cd red/native/rust && $T --test label_references > "$RUNNER_TEMP/red.log" 2>&1) & 
+          (cd head/native/rust && $T --test label_references --test rv_pseudo -- --nocapture > "$RUNNER_TEMP/head.log" 2>&1; echo $? > "$RUNNER_TEMP/head.exit") & wait
+          echo "== without the change"; grep '^test \|^error\|panicked' -A3 "$RUNNER_TEMP/red.log"; echo "== with it"; grep -v '^warning\|^ *Compiling' "$RUNNER_TEMP/head.log" | tail -120
+          [ "$(grep -c '^test .* [.][.][.] FAILED' "$RUNNER_TEMP/red.log")" = 5 ] && [ "$(cat "$RUNNER_TEMP/head.exit")" = 0 ]
+      - name: On Android, and together with the other change of names
+        if: ${{ github.job == 'tests' }}
+        run: |
+          set +e; cat tools/names-probe/rv_android.rs >> head/native/rust/crates/bake-host-android/src/batch/scroll_wait_tests.rs
+          M=$(git -C tools merge-tree --write-tree "$CHANGE" "$OTHER") || exit 1
+          export GIT_AUTHOR_NAME=ci GIT_AUTHOR_EMAIL=ci@localhost GIT_COMMITTER_NAME=ci GIT_COMMITTER_EMAIL=ci@localhost
+          git -C tools worktree add -q --detach ../both "$(git -C tools commit-tree "$M" -p "$CHANGE" -p "$OTHER" -m both)"; echo "merged tree $M"
+          (cd head/native/rust && cargo test --locked -p bake-host-android --lib rv_a_name -- --nocapture > "$RUNNER_TEMP/android.log" 2>&1; echo $? > "$RUNNER_TEMP/android.exit") &
+          (cd both/native/rust && cargo test --locked --no-fail-fast -p bake-core --features url-ffi > "$RUNNER_TEMP/both.log" 2>&1; echo $? > "$RUNNER_TEMP/both.exit") & wait
+          grep '^error\|ANDROID\|^test ' -A3 "$RUNNER_TEMP/android.log"; echo "== both changes"; grep '^error\|FAILED\|panicked\|^test result\|Running' -A1 "$RUNNER_TEMP/both.log"
+          [ "$(cat "$RUNNER_TEMP/android.exit")" = 0 ] && [ "$(cat "$RUNNER_TEMP/both.exit")" = 0 ]
+      - name: bake-core, bake-abi, bake-host-android
+        if: ${{ github.job == 'crates' }}
+        run: |
+          cd head/native/rust
+          cargo test --locked --no-fail-fast -p bake-core --features url-ffi; a=$?
+          cargo test --locked --no-fail-fast -p bake-abi -p bake-host-android && test $a = 0
+  crates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps: *start
