@@ -49,7 +49,7 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
     factoryPasses.remove(view)
     viewNodePtrs.remove(view)?.let { ptr ->
         handlerBindings.remove(ptr)
-        nodeViews.remove(ptr and BakeViewHost.NODE_KEY_MASK)
+        nodeViews.remove(ptr)
     }
 }
 

@@ -235,7 +235,7 @@ internal fun BakeViewHost.invokeViewCommandTyped(
     cmdName: String,
     args: List<Any?>,
 ): Array<Any?> {
-    val view = nodeViews[nodeKey and BakeViewHost.NODE_KEY_MASK]?.get() ?: return arrayOf(1, null)
+    val view = nodeViews[nodeKey]?.get() ?: return arrayOf(1, null)
     return invokeOnView(view, viewName, cmdName, args)
 }
 
