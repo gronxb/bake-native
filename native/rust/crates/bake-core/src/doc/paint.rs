@@ -112,6 +112,7 @@ pub(super) fn build_applied_visual(node: &Node) -> AppliedVisual {
 }
 
 pub(super) fn build_applied_text_meta(node: &Node, insets: [f32; 4]) -> AppliedTextMeta {
+    let field = matches!(node.effective_view_kind(), VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA);
     let effective_max_lines = if node.computed.inherited.white_space == 1 {
         1
     } else {
@@ -128,7 +129,7 @@ pub(super) fn build_applied_text_meta(node: &Node, insets: [f32; 4]) -> AppliedT
         weight: node.computed.inherited.font_weight,
         italic: u8::from(node.computed.inherited.font_style != 0),
         max_lines: effective_max_lines,
-        text_align: node.computed.inherited.text_align,
+        text_align: node.computed.inherited.host_text_align(field),
         text_decoration: node.computed.text_decoration,
         // A line clamp ends its last line in an ellipsis whatever `text-overflow` says. Under
         // `white-space: nowrap` a text has no line after the first, so a clamp cuts nothing and

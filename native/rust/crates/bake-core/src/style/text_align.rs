@@ -1,0 +1,173 @@
+//! `text-align`: which side of its box a line stands on, and the number that a host gets for it.
+
+use super::InheritedStyle;
+use crate::style_keys::{TEXT_ALIGN_END, TEXT_ALIGN_LEFT, TEXT_ALIGN_RIGHT};
+use crate::tags::Tag;
+use bake_text::TextAlign;
+
+/// What a text field gets in rtl for [`TextAlignWord::RightOrEnd`] and [`TextAlignWord::LeftOrStart`]. Android has put
+/// them at the end and the start of its own language. iOS reads an unknown number as the start, which is the right,
+/// where it has put both.
+const HOST_FIELD_RIGHT_OR_END: u8 = 4;
+const HOST_FIELD_LEFT_OR_START: u8 = 5;
+
+/// How `text-align` named its side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextAlignWord {
+    #[default]
+    Start,
+    End,
+    /// `left`, `right`, `center` and `justify`: the same in both directions.
+    Side,
+    /// The 0 of older JavaScript, which says `left` or `start`, and its 2, which says `right` or `end`. In rtl these are
+    /// two sides, so each place keeps the one it always gave them.
+    LeftOrStart,
+    RightOrEnd,
+}
+
+impl TextAlignWord {
+    /// The side and the word of a [`StyleKey::TextAlign`](crate::style_keys::StyleKey::TextAlign) number.
+    pub(super) fn of_number(number: f64) -> (u8, Self) {
+        if number == TEXT_ALIGN_RIGHT {
+            return (2, Self::Side);
+        }
+        if number == TEXT_ALIGN_END {
+            return (2, Self::End);
+        }
+        if number == TEXT_ALIGN_LEFT {
+            return (0, Self::Side);
+        }
+        if number == 0. {
+            return (0, Self::LeftOrStart);
+        }
+        match number as u8 {
+            2 => (2, Self::RightOrEnd),
+            side @ (1 | 3) => (side, Self::Side),
+            _ => (0, Self::Start),
+        }
+    }
+
+    /// What an element without a word has where no stylesheet is. The style sheet of the browser gives a field `start`.
+    pub(super) fn without_css(parent: &InheritedStyle, tag: Tag) -> (u8, Self) {
+        if tag == Tag::TextInput {
+            return (0, Self::Start);
+        }
+        (parent.text_align, parent.text_align_word)
+    }
+
+    /// Whether a stylesheet leaves `text-align` to the parent. `declared` is what won the cascade, if anything did: `inherit`
+    /// and `unset` name no side, nor does what a `var()` left that is no value.
+    pub(crate) fn comes_from_parent(declared: Option<&str>) -> bool {
+        declared.is_none_or(|word| {
+            let word = word.trim().to_ascii_lowercase();
+            let word = word.strip_prefix("-webkit-").unwrap_or(&word);
+            !matches!(word, "start" | "end" | "left" | "right" | "center" | "justify" | "auto" | "initial")
+        })
+    }
+
+    /// The side of a word in a direction. Only `start` and `end` depend on it.
+    fn side(self, side: u8, rtl: bool) -> u8 {
+        match self {
+            Self::Start => if rtl { 2 } else { 0 },
+            Self::End => if rtl { 0 } else { 2 },
+            Self::Side | Self::LeftOrStart | Self::RightOrEnd => side,
+        }
+    }
+}
+
+/// The side as all hosts read it: 0 is the start of the direction and 2 its end.
+fn host_number(side: u8, word: TextAlignWord, rtl: bool, field: bool) -> u8 {
+    match (side, word) {
+        (_, TextAlignWord::LeftOrStart) if rtl => if field { HOST_FIELD_LEFT_OR_START } else { 0 },
+        (_, TextAlignWord::RightOrEnd) if rtl => if field { HOST_FIELD_RIGHT_OR_END } else { 2 },
+        (0 | 2, _) if rtl => 2 - side,
+        _ => side,
+    }
+}
+
+impl InheritedStyle {
+    /// Puts `start` and `end` on their side. Call it when the direction and the word are both known.
+    pub(crate) fn settle_text_align(&mut self) {
+        self.text_align = self.text_align_word.side(self.text_align, self.direction == 1);
+    }
+
+    /// `field`: for an `<input>` or a `<textarea>`.
+    pub(crate) fn host_text_align(&self, field: bool) -> u8 {
+        host_number(self.text_align, self.text_align_word, self.direction == 1, field)
+    }
+
+    /// Whether a text has to be sent again with this after `old`, whatever `text-align` says: a new number for the host is
+    /// sent anyway (`AppliedTextMeta`). The core tells which cursor shows.
+    pub(crate) fn differs_beside_text_align(&self, old: &Self) -> bool {
+        let Self { cursor, text_align, text_align_word, .. } = *old;
+        Self { cursor, text_align, text_align_word, ..*self } != *old
+    }
+
+    /// The side of a paragraph that the core places. It has the direction and a style object in it, which the stylesheet
+    /// alone has not. Only below a 0 of older JavaScript in rtl, which can be `left` or `start`, `css` says which: there
+    /// the stylesheet has always decided.
+    pub(crate) fn paragraph_side(&self, css: impl FnOnce() -> TextAlign) -> TextAlign {
+        match self.text_align {
+            1 => TextAlign::Center,
+            2 => TextAlign::Right,
+            3 => TextAlign::Justify,
+            _ if self.direction == 1 && self.text_align_word == TextAlignWord::LeftOrStart => {
+                if css().physical(true) == TextAlign::Left { TextAlign::Left } else { TextAlign::Right }
+            }
+            _ => TextAlign::Left,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::style_keys::TEXT_ALIGN_START;
+
+    /// Number, side in ltr and rtl, and what a host gets in ltr and rtl for a text and for a field.
+    #[test]
+    fn each_number_has_its_side_and_its_host_number() {
+        for (word, number, sides, text, field) in [
+            ("start", TEXT_ALIGN_START, [0, 2], [0, 0], [0, 0]),
+            ("left", TEXT_ALIGN_LEFT, [0, 0], [0, 2], [0, 2]),
+            ("center", 1., [1, 1], [1, 1], [1, 1]),
+            ("end", TEXT_ALIGN_END, [2, 0], [2, 2], [2, 2]),
+            ("right", TEXT_ALIGN_RIGHT, [2, 2], [2, 0], [2, 0]),
+            ("justify", 3., [3, 3], [3, 3], [3, 3]),
+            ("left or start of older JavaScript", 0., [0, 0], [0, 0], [0, HOST_FIELD_LEFT_OR_START]),
+            ("right or end of older JavaScript", 2., [2, 2], [2, 2], [2, HOST_FIELD_RIGHT_OR_END]),
+            ("a number of a later version", 9., [0, 2], [0, 0], [0, 0]),
+        ] {
+            let (side, kind) = TextAlignWord::of_number(number);
+            let got = [false, true].map(|rtl| kind.side(side, rtl));
+            assert_eq!(got, sides, "{word}");
+            let sent = |field| [host_number(got[0], kind, false, field), host_number(got[1], kind, true, field)];
+            assert_eq!(sent(false), text, "{word}");
+            assert_eq!(sent(true), field, "{word}, in a field");
+        }
+    }
+
+    #[test]
+    fn a_stylesheet_leaves_the_word_to_the_parent_unless_it_names_one() {
+        for declared in [None, Some("inherit"), Some("unset"), Some(" INHERIT "), Some("diagonal")] {
+            assert!(TextAlignWord::comes_from_parent(declared), "{declared:?}");
+        }
+        for declared in ["start", "end", "left", " RIGHT", "center", "justify", "initial", "-webkit-auto", "-webkit-left"] {
+            assert!(!TextAlignWord::comes_from_parent(Some(declared)), "{declared}");
+        }
+    }
+
+    /// A child takes the word of its parent and puts it on its own side, also from a side that is already settled.
+    #[test]
+    fn a_word_settles_again_in_the_other_direction() {
+        for (number, ltr, rtl) in [(0.25, 0, 2), (0., 0, 0), (2., 2, 2), (2.25, 2, 0), (2.5, 2, 2), (0.5, 0, 0), (1., 1, 1)] {
+            let (text_align, text_align_word) = TextAlignWord::of_number(number);
+            let mut style = InheritedStyle { text_align, text_align_word, ..InheritedStyle::default() };
+            for (direction, want) in [(1, rtl), (0, ltr), (1, rtl)] {
+                style.direction = direction;
+                style.settle_text_align();
+                assert_eq!(style.text_align, want, "{number} in direction {direction}");
+            }
+        }
+    }
+}
