@@ -487,3 +487,233 @@ fn a_line_follows_the_display_of_its_parts() {
         }
     }
 }
+
+/// The element that is `display: none`, around the text that changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hides {
+    TheText,
+    ItsBox,
+    ItsParagraph,
+    ItsPartOfALine,
+}
+
+/// What hides the element and shows it again.
+#[derive(Clone, Copy, Debug)]
+enum By {
+    Width,
+    AddedSheet,
+    ReplacedSheet,
+    OwnClass,
+    ClassAbove,
+}
+
+/// Everything that decides how the page of a hidden text looks.
+#[derive(Clone)]
+struct Page {
+    hides: Hides,
+    width: f32,
+    app: String,
+    extra: &'static str,
+    page: String,
+    hidden: String,
+    text: &'static str,
+}
+
+const WIDE: f32 = 320.;
+const NARROW: f32 = 240.;
+const LOOKS: &str = ".mono { font-family: Mono } .no-synthesis { font-synthesis: none } .pre { white-space: pre } \
+    .tab { tab-size: 2 } .break { word-break: break-all }";
+const OFF: &str = ".t { display: none }";
+const ON: &str = ".t { display: block }";
+
+impl Page {
+    fn new(hides: Hides, by: By, hidden: &str) -> Page {
+        let app = match by {
+            By::Width => format!("{LOOKS} @media (max-width: 300px) {{ {OFF} }}"),
+            By::OwnClass => format!("{LOOKS} .off {{ display: none }}"),
+            By::ClassAbove => format!("{LOOKS} .above .t {{ display: none }}"),
+            By::AddedSheet | By::ReplacedSheet => LOOKS.to_owned(),
+        };
+        let text = "old\twords  here";
+        Page { hides, width: WIDE, app, extra: "", page: "page".to_owned(), hidden: hidden.to_owned(), text }
+    }
+
+    /// `over`: the sheet that hides the element stays, as that of a `.baked` file does, so a later rule shows it.
+    fn hide(&mut self, by: By, off: bool, over: bool) {
+        let rule = if off { OFF } else if over { ON } else { "" };
+        match by {
+            By::Width => self.width = if off { NARROW } else { WIDE },
+            By::AddedSheet => self.extra = rule,
+            By::ReplacedSheet => self.app = format!("{LOOKS} {rule}"),
+            By::OwnClass if off => self.hidden += " off",
+            By::OwnClass => self.hidden = self.hidden.replace(" off", ""),
+            By::ClassAbove if off => self.page += " above",
+            By::ClassAbove => self.page = self.page.replace(" above", ""),
+        }
+    }
+
+    unsafe fn fill(&self, doc: &mut MockDoc) {
+        let root = doc.root;
+        let page = add(doc, root, Tag::View, &self.page, "");
+        match self.hides {
+            Hides::TheText => {
+                add(doc, page, Tag::Text, &self.hidden, self.text);
+            }
+            Hides::ItsBox => {
+                let holder = add(doc, page, Tag::View, &self.hidden, "");
+                add(doc, holder, Tag::Text, "", self.text);
+            }
+            Hides::ItsParagraph => {
+                let line = add(doc, page, Tag::Text, &self.hidden, "");
+                add(doc, line, Tag::Text, "", self.text);
+                let part = add(doc, line, Tag::Text, "part", "");
+                add(doc, part, Tag::Text, "", "tail");
+            }
+            Hides::ItsPartOfALine => {
+                let line = add(doc, page, Tag::Text, "line", "");
+                add(doc, line, Tag::Text, "", "head ");
+                let part = add(doc, line, Tag::Text, &self.hidden, "");
+                add(doc, part, Tag::Text, "", self.text);
+            }
+        }
+    }
+
+    unsafe fn open(&self, from: Origin) -> Box<MockDoc> {
+        let mut doc = new_doc();
+        if from == Origin::Baked {
+            let mut source = new_doc();
+            self.fill(&mut source);
+            let css = format!("{}\n{}", self.app, self.extra);
+            let bytes = encode_baked_from_doc(&source, &css, 0, 0, self.width, SIZE.1);
+            load_baked(&mut doc, &bytes, None).unwrap();
+            doc.commit(self.width, SIZE.1);
+        }
+        doc.set_stylesheet("app.css", &self.app);
+        doc.set_stylesheet("extra.css", self.extra);
+        if from == Origin::Script {
+            self.fill(&mut doc);
+        }
+        doc.commit(self.width, SIZE.1);
+        doc
+    }
+
+    /// Makes `doc`, which shows this page, show `next`. The answer is how many texts the host got.
+    unsafe fn go(&mut self, doc: &mut MockDoc, next: Page) -> usize {
+        let page = (&(*doc.root).children)[0];
+        let first = (&(*page).children)[0];
+        let (hidden, text) = match self.hides {
+            Hides::TheText => (first, first),
+            Hides::ItsBox | Hides::ItsParagraph => (first, (&(*first).children)[0]),
+            Hides::ItsPartOfALine => {
+                let part = (&(*first).children)[1];
+                (part, (&(*part).children)[0])
+            }
+        };
+        doc.host.calls.clear();
+        doc.set_stylesheet("app.css", &next.app);
+        doc.set_stylesheet("extra.css", next.extra);
+        if self.page != next.page {
+            doc.set_class_list(page, &next.page);
+        }
+        if self.hidden != next.hidden {
+            doc.set_class_list(hidden, &next.hidden);
+        }
+        doc.set_text(text, next.text);
+        doc.commit(next.width, SIZE.1);
+        *self = next;
+        sent(doc)
+    }
+}
+
+/// The texts in the views that are on the screen. A restored line also has empty runs, which draw nothing.
+unsafe fn on_screen(doc: &MockDoc) -> Vec<String> {
+    let mut texts = Vec::new();
+    let mut stack = vec![doc.root];
+    while let Some(node) = stack.pop() {
+        let n = &*node;
+        if !n.is_root && (!n.view_attached || n.view.is_null()) {
+            continue;
+        }
+        let view = doc.host.views.get(&MockViewId(n.view as usize));
+        if n.kind == Tag::Text && let Some(all) = view.and_then(|view| view.text_runs.as_ref()) {
+            let runs = all.runs.iter().filter(|run| !run.text.is_empty());
+            let run = |run: &bake_host::OwnedTextRun| format!("{:?} {} {} {}", run.text, run.font_family, run.synthesis, run.joins_previous);
+            texts.push(runs.map(run).collect::<Vec<_>>().join(" + "));
+        }
+        stack.extend(n.children.iter().rev());
+    }
+    texts
+}
+
+/// What changes while the text is hidden, each step with a commit of its own.
+type Steps = &'static [fn(&mut Page)];
+
+/// A hidden text is not sent, and the host still has the old one. It is sent when it shows, also when that is the work of
+/// a stylesheet or a media query, which mark no text.
+#[test]
+fn a_text_that_changed_while_hidden_is_new_when_it_shows() {
+    const CHANGES: [(&str, Steps); 9] = [
+        ("nothing", &[]),
+        ("the text", &[|page| page.text = "new words"]),
+        ("the text, twice", &[|page| page.text = "middle", |page| page.text = "new words"]),
+        ("the font", &[|page| page.hidden += " mono"]),
+        ("font-synthesis", &[|page| page.hidden += " no-synthesis"]),
+        ("white-space", &[|page| page.hidden += " pre"]),
+        ("tab-size", &[|page| page.hidden += " tab"]),
+        ("word-break", &[|page| page.hidden += " break"]),
+        ("the font of the page", &[|page| page.page += " mono"]),
+    ];
+    let (mut cases, mut wrong, mut needless) = (0, Vec::new(), Vec::new());
+    for hides in [Hides::TheText, Hides::ItsBox, Hides::ItsParagraph, Hides::ItsPartOfALine] {
+        for by in [By::Width, By::AddedSheet, By::ReplacedSheet, By::OwnClass, By::ClassAbove] {
+            for (shown_before, from) in
+                [(true, Origin::Script), (true, Origin::Baked), (false, Origin::Script), (false, Origin::Baked)]
+            {
+                for (what, steps) in CHANGES {
+                    unsafe {
+                        let case = format!("{hides:?}, {by:?}, {from:?}, shown before: {shown_before}, {what}");
+                        // A tab has a size only where the spaces stay.
+                        let mut page = Page::new(hides, by, if what == "tab-size" { "t pre" } else { "t" });
+                        let mut off = page.clone();
+                        off.hide(by, true, false);
+                        let mut doc = page_shown_or_not(&mut page, off, shown_before, from);
+                        let rest = usize::from(hides == Hides::ItsPartOfALine);
+                        assert_eq!(on_screen(&doc).len(), rest, "SETUP: {case}: hidden");
+                        for step in steps {
+                            let mut next = page.clone();
+                            step(&mut next);
+                            page.go(&mut doc, next);
+                        }
+                        let mut next = page.clone();
+                        next.hide(by, false, from == Origin::Baked && !shown_before);
+                        let count = page.go(&mut doc, next);
+                        let (now, new) = (on_screen(&doc), on_screen(&page.open(Origin::Script)));
+                        assert_eq!(new.len(), 1, "SETUP: {case}: shown");
+                        cases += 1;
+                        if now != new {
+                            wrong.push(format!("{case}: {now:?}, not {new:?}"));
+                        }
+                        if steps.is_empty() && shown_before && rest == 0 && count != 0 {
+                            needless.push(format!("{case}: {count}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("{cases} cases, {} wrong", wrong.len());
+    assert_eq!(cases, 720);
+    assert!(wrong.is_empty(), "{} wrong: {}", wrong.len(), wrong.join("\n"));
+    assert!(needless.is_empty(), "sent again without a change: {needless:#?}");
+}
+
+/// The page with the text hidden. `shown_before`: the host has its text already.
+unsafe fn page_shown_or_not(page: &mut Page, off: Page, shown_before: bool, from: Origin) -> Box<MockDoc> {
+    if shown_before {
+        let mut doc = page.open(from);
+        page.go(&mut doc, off);
+        return doc;
+    }
+    *page = off;
+    page.open(from)
+}
