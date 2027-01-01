@@ -11,6 +11,7 @@ use crate::counters::{LAYOUTS_CREATED, SHAPE_CALLS};
 use crate::letters::{base_before, char_at, cluster_boundaries, extends};
 use crate::line_cache::{Broken, LineCache};
 use crate::line_fit::{ceil_px, past_the_box};
+use crate::line_search::{Floor, LineSearch, advance_share};
 use crate::style::{BlockStyle, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, WordBreak};
 
 /// A laid-out paragraph: inline runs in a block. Sizes are CSS px. Cheap to measure repeatedly
@@ -28,7 +29,7 @@ pub struct TextLayout {
     /// lines fit its box as they are (a label, a price) never asks
     /// ([`crate::line_cache`], "Fits"), and the platform's line breaker is not run for it.
     breaks: OnceLock<Breaks>,
-    /// Where `overflow-wrap` may cut a word, found at the first cut ([`TextLayout::cut_word`]).
+    /// Where `overflow-wrap` may cut a word, found at the first cut ([`TextLayout::word_cuts`]).
     cuts: OnceLock<Box<[u32]>>,
     metrics: FontMetrics,
     line_height: f64,
@@ -192,8 +193,7 @@ impl TextLayout {
         let ceiled = if self.ranges.len() > 1 && self.tabs_in(start, end).is_empty() {
             let preserve = matches!(self.block.white_space, WhiteSpace::Pre | WhiteSpace::BreakSpaces);
             let trimmed = self.trim_end(start, end, |c| c == 0x0A || (!preserve && hangs(c)));
-            let mut pieces = self
-                .ranges
+            let mut pieces = self.ranges[self.runs_on(start, trimmed)]
                 .iter()
                 .map(|r| (r.start.max(start), r.end.min(trimmed)))
                 .filter(|(a, b)| a < b)
@@ -208,6 +208,12 @@ impl TextLayout {
             ceil_px(width, scale)
         };
         ceiled - past_the_box(scale)
+    }
+
+    /// The runs with a part in `start..end`.
+    fn runs_on(&self, start: usize, end: usize) -> std::ops::Range<usize> {
+        let first = self.ranges.partition_point(|r| r.end <= start);
+        first..first.max(self.ranges.partition_point(|r| r.start < end))
     }
 
     fn trim_end(&self, start: usize, mut end: usize, should_trim: impl Fn(u16) -> bool) -> usize {
@@ -297,65 +303,62 @@ impl TextLayout {
     /// grapheme that fits (`overflow-wrap: break-word / anywhere`).
     fn break_lines_with(&self, max_width: Option<f64>, emergency: bool) -> Broken {
         let mut out = Broken::new();
-        let length = self.text.len();
-        let mut start = 0;
-        let mut b = 0; // first index in `breaks` after `start`
         let wraps = self.block.white_space.wraps();
-        while start < length {
+        let room = max_width.filter(|_| wraps);
+        let floor = || Floor::new(self.text.len(), |i| (self.least_gain(i), 0.0));
+        let mut search = LineSearch::new(&self.text, room.unwrap_or(f64::INFINITY), &floor);
+        let cuts = || self.word_cuts(|_| true);
+        let mut start = 0;
+        while start < self.text.len() {
             // Hard breaks (pre / pre-wrap / pre-line keep newlines).
-            let hard_end = self.text[start..].iter().position(|&c| c == 0x0A).map_or(length, |i| start + i + 1);
-            let w = match max_width {
-                Some(w) if wraps => w,
-                _ => {
-                    let mut line = Line { start, end: hard_end, width: self.line_width(start, hard_end) };
-                    let fit = line.width;
-                    out.widest_measure = out.widest_measure.max(self.fit_measure(start, hard_end, fit));
-                    line.width = self.final_width(line, max_width, hard_end);
-                    out.note_final(line, fit, None);
-                    start = hard_end;
-                    continue;
-                }
+            let hard_end = search.hard_end(start);
+            let Some(w) = room else {
+                let mut line = Line { start, end: hard_end, width: self.line_width(start, hard_end) };
+                let fit = line.width;
+                out.widest_measure = out.widest_measure.max(self.fit_measure(start, hard_end, fit));
+                line.width = self.final_width(line, max_width, hard_end);
+                out.note_final(line, fit, None);
+                start = hard_end;
+                continue;
             };
-            // Candidate ends: the opportunities before `hard_end`, then `hard_end`. Content width
-            // grows with the end, so binary search the last one that fits.
             let Breaks { all: breaks, inside } = self.breaks();
-            while b < breaks.len() && breaks[b] <= start {
-                b += 1;
-            }
-            let mut e = b;
-            while e < breaks.len() && breaks[e] < hard_end {
-                e += 1;
-            }
-            let candidate = |k: usize| if k < e { breaks[k] } else { hard_end };
-            let (mut lo, mut hi) = (b, e + 1);
+            // A line that ends inside a word is reshaped on its own.
+            let width = |end, cut| if cut || inside.binary_search(&end).is_ok() { self.cut_width(start, end) } else { self.line_width(start, end) };
             let mut fit: Option<Line> = None;
-            while lo < hi {
-                let mid = (lo + hi) / 2;
-                let end = candidate(mid);
-                let width = if inside.binary_search(&end).is_ok() { self.cut_width(start, end) } else { self.line_width(start, end) };
+            let end = search.line(start, breaks, if emergency { Some(&cuts) } else { None }, |end, cut| {
+                let width = width(end, cut);
                 let measure = self.fit_measure(start, end, width);
                 out.probe(measure, measure <= w);
                 if measure <= w {
                     fit = Some(Line { start, end, width });
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
                 }
-            }
-            let mut line = match fit {
-                Some(l) => l,
-                None if emergency => self.emergency_line(start, candidate(b), w, &mut out),
-                None => {
-                    let end = candidate(b);
-                    Line { start, end, width: self.line_width(start, end) }
-                }
-            };
+                measure <= w
+            });
+            let mut line = fit.filter(|line| line.end == end).unwrap_or_else(|| {
+                // Nothing fits: the first word, or its first letter.
+                let cut = breaks.binary_search(&end).is_err() && end != hard_end;
+                Line { start, end, width: if cut { self.cut_width(start, end) } else { self.line_width(start, end) } }
+            });
             let fit = line.width;
             line.width = self.final_width(line, max_width, hard_end);
             start = line.end;
             out.note_final(line, fit, max_width);
         }
+        out.rejected = out.rejected.min(search.holds_below());
         out
+    }
+
+    /// How much the unit at `i` adds to a line at least ([`Floor`]). A line is not as wide as its advances: the platform
+    /// shapes it again, and it joins or kerns other letters at its ends. So only half of [`advance_share`] counts.
+    pub(crate) fn least_gain(&self, i: usize) -> f64 {
+        // The end of the text has no unit.
+        let Some(&advance) = self.advances.get(i) else { return 0.0 };
+        match self.text[i] {
+            0x09 => self.tabs_in(i, i + 1).first().map_or(0.0, |&(_, stop)| stop.letter_spacing.min(0.0)),
+            _ if advance <= 0.0 => advance,
+            c if c == 0x0A || hangs(c) && self.block.white_space != WhiteSpace::BreakSpaces => 0.0,
+            _ => advance * advance_share(&self.text, i) / 2.0,
+        }
     }
 
     /// Width a box needs for `line` to fit on one line again: its width, or more when its text
@@ -384,39 +387,14 @@ impl TextLayout {
         ceil_px(width, self.block.text.scale)
     }
 
-    /// The line `start..` when the piece `start..piece_end` alone is wider than `w`.
-    fn emergency_line(&self, start: usize, piece_end: usize, w: f64, out: &mut Broken) -> Line {
-        let mut fit = None;
-        let end = self.cut_word(start, piece_end, |_| true, |end| {
-            let width = self.cut_width(start, end);
-            let measure = self.fit_measure(start, end, width);
-            let fits = measure <= w;
-            out.probe(measure, fits);
-            fit = if fits { Some(Line { start, end, width }) } else { fit };
-            fits
-        });
-        fit.unwrap_or_else(|| Line { start, end, width: if end < piece_end { self.cut_width(start, end) } else { self.line_width(start, end) } })
-    }
-
-    /// Where `overflow-wrap` cuts the piece `start..end`: at the last grapheme boundary where `fits`, else at the first.
-    /// `end` when it cannot be cut. `may`: whether a line may end there at all. It is asked at the first cut only, for the
-    /// whole text: each call on one layout must give the same answers.
-    pub(crate) fn cut_word(&self, start: usize, end: usize, may: impl Fn(usize) -> bool, mut fits: impl FnMut(usize) -> bool) -> usize {
-        let cuts = self.cuts.get_or_init(|| {
+    /// Where `overflow-wrap` may cut a word: every grapheme boundary. `may`: whether a line may end there at all. It is
+    /// asked at the first cut only, for the whole text: each call on one layout must give the same answers.
+    pub(crate) fn word_cuts(&self, may: impl Fn(usize) -> bool) -> &[u32] {
+        self.cuts.get_or_init(|| {
             // Spaces hang at the end of a line: never cut before one.
             let cuts = cluster_boundaries(&self.text, &self.advances, 0, self.text.len()).filter(|&i| !hangs(self.text[i]) && may(i));
             cuts.map(|i| i as u32).collect()
-        });
-        let bounds = &cuts[cuts.partition_point(|&i| i as usize <= start)..cuts.partition_point(|&i| (i as usize) < end)];
-        // `fits` can call the platform, so search the allowed cuts only. `partition_point` may ask more often.
-        let (mut lo, mut hi) = (0, bounds.len());
-        while lo < hi {
-            let mid = (lo + hi) / 2;
-            if fits(bounds[mid] as usize) { lo = mid + 1 } else { hi = mid }
-        }
-        let cut = bounds.get(lo.saturating_sub(1)).map_or(end, |&i| i as usize);
-        debug_assert!(cut == end || may(cut), "`may` changed between two cuts of one layout");
-        cut
+        })
     }
 
     /// Chromium's text truncation, left to right. `clamp` None (`text-overflow:
@@ -485,10 +463,10 @@ impl TextLayout {
         if end <= start || !self.tabs_in(start, end).is_empty() || !letter(base_before(&self.text, end)) {
             return self.line_width(start, end);
         }
-        let runs: Vec<ShapeRun<'_>> = self
-            .ranges
+        let on = self.runs_on(start, end);
+        let runs: Vec<ShapeRun<'_>> = self.ranges[on.clone()]
             .iter()
-            .zip(&self.runs)
+            .zip(&self.runs[on])
             .filter_map(|(r, run)| {
                 let (a, b) = (r.start.max(start), r.end.min(end));
                 (a < b).then(|| ShapeRun { range: a - start..b - start, style: &run.style })
