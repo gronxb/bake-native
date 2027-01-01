@@ -51,6 +51,7 @@ impl DocCore {
     unsafe fn restyle_commit(&mut self, w: f32, h: f32, stats: &mut CommitStats) {
         // Selector invalidation: restyle what a changed element's selectors reach beyond it.
         self.invalidate_selectors();
+        self.renamed.clear();
 
         // 2. Recompute computed styles (fast direct path or bake-css cascade + inline override)
         //    and sync changed styles/children to Taffy.
