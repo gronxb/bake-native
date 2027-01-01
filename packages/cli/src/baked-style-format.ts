@@ -90,7 +90,7 @@ const ENUM_VALUE_NAMES: Record<string, readonly string[]> = {
   cursor: ['auto', 'pointer', 'text', 'not-allowed'],
   objectFit: ['cover', 'contain', 'fill', 'none', 'scale-down'],
   fontStyle: ['normal', 'italic'],
-  textAlign: ['left', 'center', 'right', 'justify'],
+  textAlign: ['left or start', 'center', 'right or end', 'justify'],
   textTransform: ['none', 'uppercase', 'lowercase', 'capitalize'],
   whiteSpace: ['normal', 'nowrap', 'pre', 'pre-wrap', 'pre-line'],
   wordBreak: ['normal', 'break-all', 'keep-all'],
@@ -115,6 +115,14 @@ function formatNumber(n: number): string {
   return Number.isInteger(n) ? String(n) : Number(n.toFixed(4)).toString();
 }
 
+/** The words of `text-align` whose numbers are no integers (`ENUM_TABLES.textAlign` of `@bake-native/core`). */
+const TEXT_ALIGN_WORDS = new Map([
+  [0.25, 'start'],
+  [0.5, 'left'],
+  [2.25, 'end'],
+  [2.5, 'right'],
+]);
+
 export function formatStyleValue(entry: Pick<BakedStyleEntry, 'name' | 'unit' | 'unitName' | 'value'>): string {
   if (entry.unit === UNIT_AUTO) {
     if (entry.name === 'lineHeight') return 'normal';
@@ -125,6 +133,10 @@ export function formatStyleValue(entry: Pick<BakedStyleEntry, 'name' | 'unit' | 
   }
   if (COLOR_STYLE_KEYS.has(entry.name) && entry.unit === UNIT_POINT) {
     return formatArgbHex(entry.value);
+  }
+  if (entry.name === 'textAlign' && entry.unit === UNIT_POINT) {
+    const word = TEXT_ALIGN_WORDS.get(entry.value);
+    if (word) return word;
   }
   const enumTable = ENUM_VALUE_NAMES[entry.name];
   if (enumTable && entry.unit === UNIT_POINT && Number.isInteger(entry.value) && enumTable[entry.value]) {
