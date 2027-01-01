@@ -1,0 +1,59 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1731-2']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  HEAD_SHA: 'd0cddc5665acdf55eafd8244270970c25e2c7130'
+  BASE_SHA: '404e885fcfe5e772c6798cc88348399682e5367b'
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 'd0cddc5665acdf55eafd8244270970c25e2c7130', path: head, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '404e885fcfe5e772c6798cc88348399682e5367b', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: branch, persist-credentials: false }
+      - name: The commits
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"
+          git -C head diff --stat HEAD^ HEAD; cp -r branch/probe probe; mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; lscpu | grep -E "Model name|^CPU\(s\)"
+      - name: Fonts and tools
+        run: |
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends valgrind fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fonts-hosny-amiri fonts-firacode fonts-dejavu-core fonts-ebgaramond fonts-junicode fonts-material-design-icons-iconfont > "$L/apt.log" 2>&1 || { tail -5 "$L/apt.log"; exit 1; }
+      - name: Build of the comparison
+        run: |
+          python3 probe/prepare.py head parent probe; cd probe
+          cargo build --release > "$L/build.log" 2>&1 || { grep -E "^error" -A14 "$L/build.log" | head -150; exit 1; }
+          cp target/release/rv1731 "$RUNNER_TEMP/rv"; grep -A1 'name = "rustybuzz"' Cargo.lock
+      - name: Comparison
+        run: |
+          r() { n=$1; shift; "$RUNNER_TEMP/rv" "$@" > "$L/$n.log" 2>&1 || echo "exit $? of $n" | tee -a "$L/$n.log"; }
+          r lumps-a lumps 75 11 again & r lumps-s lumps 75 12 sums & r real-a realone 75 13 again & r real-s realone 75 14 sums & wait
+          r real-a2 realone 75 23 again & r real-s2 realone 75 24 sums & r reuse reuse 80 & r random random 75 99 & wait
+          for n in lumps-a lumps-s real-a real-a2 real-s real-s2 reuse random; do echo "=== $n"; grep -v "^FONT" "$L/$n.log" | cut -c1-1500; done
+      - name: Time with real fonts
+        if: ${{ !cancelled() }}
+        run: '"$RUNNER_TEMP/rv" sweep | grep -v "^FONT" | tee "$L/sweep.log"'
+      - name: Instructions
+        if: ${{ !cancelled() }}
+        run: bash probe/steps.sh "$RUNNER_TEMP/rv" "$L/steps" sweep | tee "$L/steps.log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
+      - name: Wrong changes
+        if: ${{ !cancelled() }}
+        run: |
+          rm -rf probe/target; k=0
+          for set in 10,14 11,15 12,16 13; do k=$((k+1)); mkdir w$k; cp -r head parent probe w$k/; (python3 w$k/probe/mutants.py "$PWD/w$k/head" "$PWD/w$k/probe" "$L" $set) & done; wait
