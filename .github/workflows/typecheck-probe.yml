@@ -12,98 +12,62 @@ env:
   NO_COLOR: '1'
 
 jobs:
-  projects:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.SHA }}
-          persist-credentials: false
-      - uses: ./.github/actions/node-and-pnpm
-      - name: nx run-many -t typecheck
-        shell: bash
-        run: |
-          set +e
-          nproc; free -g | head -2
-          time pnpm exec nx run-many -t typecheck --skip-nx-cache --nxBail=false --output-style=static > "$RUNNER_TEMP/nx.txt" 2>&1
-          grep -vE 'error TS|^ +' "$RUNNER_TEMP/nx.txt" | tail -60
-      - name: Each project by itself, errors by file
-        shell: bash
-        run: |
-          set +e
-          for d in docs examples/codex-relay packages/*/; do
-            [ -f "$d/tsconfig.json" ] || continue
-            for c in tsrs tsc; do
-              s=$(date +%s%N)
-              (cd "$d" && timeout 300 "$GITHUB_WORKSPACE/node_modules/.bin/$c" --noEmit --pretty false) > "$RUNNER_TEMP/out.txt" 2>&1
-              code=$?
-              echo "== $d $c: exit $code, $(( ($(date +%s%N) - s) / 1000000 )) ms, $(grep -c 'error TS' "$RUNNER_TEMP/out.txt") errors"
-              grep -E 'error TS' "$RUNNER_TEMP/out.txt" | sed -E 's/\(.*//' | sort | uniq -c | sort -rn
-              grep -oE 'error TS[0-9]+' "$RUNNER_TEMP/out.txt" | sort | uniq -c | sort -rn | head -12
-              grep -vE 'error TS|^ ' "$RUNNER_TEMP/out.txt" | head -5
-            done
-          done
-
   root:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SHA }}
           persist-credentials: false
       - uses: ./.github/actions/node-and-pnpm
-      - name: The whole root
+      - name: The root with tsc, and the files it reads
         shell: bash
         run: |
           set +e
-          export PATH="$PWD/node_modules/.bin:$PATH"; T=$RUNNER_TEMP
-          run() {
-            local name=$1; shift; local s=$(date +%s%N)
-            timeout 300 "$@" > "$T/$name.txt" 2>&1; local code=$?
-            echo "== $name: exit $code, $(( ($(date +%s%N) - s) / 1000000 )) ms, $(grep -c 'error TS' "$T/$name.txt") errors"
-            grep -vE 'error TS|^ ' "$T/$name.txt" | head -4
-          }
-          ulimit -s
-          run tsrs tsrs --noEmit --pretty false
-          run tsrs-again tsrs --noEmit --pretty false
-          run tsrs-fast tsrs --noEmit --pretty false --fast
-          run tsrs-one-checker tsrs --noEmit --pretty false --checkers 1
-          run tsrs-single tsrs --noEmit --pretty false --singleThreaded
-          RUST_MIN_STACK=4294967296 run tsrs-min-stack tsrs --noEmit --pretty false
-          run tsc tsc --noEmit --pretty false
-          (ulimit -s unlimited; run tsrs-ulimit tsrs --noEmit --pretty false)
-          echo "--- errors of tsc by file"
+          T=$RUNNER_TEMP
+          time node_modules/.bin/tsc --noEmit --pretty false > "$T/tsc.txt" 2>&1
+          echo "$(grep -c 'error TS' "$T/tsc.txt") errors of tsc, by file"
           grep 'error TS' "$T/tsc.txt" | sed -E 's/\(.*//' | sort | uniq -c | sort -rn
-          echo "--- every error of tsc"; grep 'error TS' "$T/tsc.txt" | cut -c1-260
-          for v in tsrs-min-stack tsrs-ulimit tsrs-single tsrs-one-checker; do
-            echo "--- $v against tsc"; diff <(grep 'error TS' "$T/tsc.txt" | sort) <(grep 'error TS' "$T/$v.txt" | sort) | cut -c1-220 | head -20
-          done
-      - name: The files it reads
-        shell: bash
-        run: |
-          set +e
-          node_modules/.bin/tsc --noEmit --listFilesOnly | sed "s|^$PWD/||" | grep -v node_modules > "$RUNNER_TEMP/files.txt"
-          wc -l < "$RUNNER_TEMP/files.txt"
-          cut -d/ -f1-2 "$RUNNER_TEMP/files.txt" | sort | uniq -c | sort -rn
+          echo "--- every error"; grep 'error TS' "$T/tsc.txt" | cut -c1-280
+          node_modules/.bin/tsc --noEmit --listFilesOnly | sed "s|^$PWD/||" | grep -v node_modules > "$T/files.txt"
+          echo "--- $(wc -l < "$T/files.txt") files"; cut -d/ -f1-2 "$T/files.txt" | sort | uniq -c | sort -rn
           echo "--- vendor, generated, fixtures, built files"
-          grep -iE 'vendor/|generated|fixture|/dist/|\.d\.[cm]?ts$|templates/' "$RUNNER_TEMP/files.txt"
-      - name: Each file by itself
+          grep -iE 'vendor/|generated|fixture|/dist/|\.d\.[cm]?ts$|templates/' "$T/files.txt"
+      - name: Each file by itself with tsrs, 20 s at most
         shell: bash
         run: |
           set +e
-          mkdir "$RUNNER_TEMP/one"
           cat > "$RUNNER_TEMP/one.sh" <<'S'
           f=$1; n=$(echo "$f" | tr '/' '~')
           printf '{"extends":"./tsconfig.json","include":[],"files":["%s"]}' "$f" > "tsconfig.zz~$n.json"
-          timeout 120 node_modules/.bin/tsrs -p "tsconfig.zz~$n.json" --noEmit --pretty false > "$RUNNER_TEMP/one/$n" 2>&1
+          timeout -s KILL 20 node_modules/.bin/tsrs -p "tsconfig.zz~$n.json" --noEmit --pretty false > /dev/null 2>&1
           c=$?
           if [ $c -gt 2 ]; then
-            echo "$c $(node_modules/.bin/tsc -p "tsconfig.zz~$n.json" --noEmit --listFilesOnly | grep -vc node_modules) $f $(grep -m1 overflow "$RUNNER_TEMP/one/$n")"
+            echo "$c $(node_modules/.bin/tsc -p "tsconfig.zz~$n.json" --noEmit --listFilesOnly | grep -vc node_modules) $f"
           fi
           rm "tsconfig.zz~$n.json"
           S
           time xargs -P 4 -I{} bash "$RUNNER_TEMP/one.sh" {} < "$RUNNER_TEMP/files.txt" > "$RUNNER_TEMP/crash.txt"
-          echo "files that crash alone: $(wc -l < "$RUNNER_TEMP/crash.txt"), smallest first (exit, files read, name)"
-          sort -k2,2n "$RUNNER_TEMP/crash.txt" | head -60
+          pkill -9 tsrs
+          echo "files that do not end alone: $(wc -l < "$RUNNER_TEMP/crash.txt"), smallest first (exit, files read, name)"
+          sort -k2,2n "$RUNNER_TEMP/crash.txt" | head -80
+          echo "--- the root without them"
+          node -e '
+            const fs = require("fs");
+            const bad = fs.readFileSync(process.argv[1], "utf8").trim().split("\n").map((l) => l.split(" ")[2]);
+            const files = fs.readFileSync(process.argv[2], "utf8").trim().split("\n").filter((f) => !bad.includes(f));
+            fs.writeFileSync("tsconfig.zz.json", JSON.stringify({ extends: "./tsconfig.json", include: [], files }));
+          ' "$RUNNER_TEMP/crash.txt" "$RUNNER_TEMP/files.txt"
+          time timeout -s KILL 60 node_modules/.bin/tsrs -p tsconfig.zz.json --noEmit --pretty false | grep -c 'error TS'
+      - name: Newer versions of tsrs, 60 s at most
+        shell: bash
+        run: |
+          set +e
+          for v in 7.1.0-rc.3 7.1.0 7.1.2; do
+            mkdir -p "$RUNNER_TEMP/$v"; (cd "$RUNNER_TEMP/$v" && npm init -y > /dev/null && npm install --silent --ignore-scripts "tsrs@$v")
+            s=$(date +%s%N)
+            timeout -s KILL 60 "$RUNNER_TEMP/$v/node_modules/.bin/tsrs" --noEmit --pretty false > "$RUNNER_TEMP/$v.txt" 2>&1
+            echo "== tsrs $v: exit $?, $(( ($(date +%s%N) - s) / 1000000 )) ms, $(grep -c 'error TS' "$RUNNER_TEMP/$v.txt") errors"
+            diff <(grep 'error TS' "$RUNNER_TEMP/tsc.txt" | sort) <(grep 'error TS' "$RUNNER_TEMP/$v.txt" | sort) | cut -c1-240 | head -12
+          done
