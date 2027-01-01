@@ -126,10 +126,27 @@ const ATOMIC: u32 = 0xFFFC;
 /// The UTF-16 offsets where a line may start. Next to a space it has none.
 pub(crate) fn line_breaks(text: &[u16]) -> Vec<usize> {
     let chars = scalars(text);
-    (1..chars.len()).filter(|&i| breaks_before(&chars, i)).map(|i| chars[i].0).collect()
+    // The regional indicators in a row before the character.
+    let mut indicators = 0;
+    let may_break = |&i: &usize| {
+        indicators = if is_indicator(chars[i - 1].1) { indicators + 1 } else { 0 };
+        breaks_before(&chars, i, indicators)
+    };
+    (1..chars.len()).filter(may_break).map(|i| chars[i].0).collect()
 }
 
-fn breaks_before(chars: &[(usize, u32)], i: usize) -> bool {
+fn is_indicator(c: u32) -> bool {
+    #[cfg(test)]
+    INDICATOR_CHECKS.set(INDICATOR_CHECKS.get() + 1);
+    (0x1F1E6..=0x1F1FF).contains(&c)
+}
+
+#[cfg(test)]
+thread_local! {
+    static INDICATOR_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn breaks_before(chars: &[(usize, u32)], i: usize, indicators: usize) -> bool {
     use Class::*;
     let at = |i: usize| chars.get(i).map(|&(_, c)| c);
     let (next, last) = (chars[i].1, chars[i - 1].1);
@@ -152,10 +169,9 @@ fn breaks_before(chars: &[(usize, u32)], i: usize) -> bool {
     if next == 0x200B || one_syllable(last, next) || is_mark(next) || last >= 0x80 && class(last) == Joiner {
         return false;
     }
-    let indicator = |c: u32| (0x1F1E6..=0x1F1FF).contains(&c);
-    if indicator(last) && indicator(next) {
+    if indicators > 0 && is_indicator(next) {
         // Two of them are a flag.
-        return chars[..i].iter().rev().take_while(|&&(_, c)| indicator(c)).count() % 2 == 0;
+        return indicators % 2 == 0;
     }
     let mut base = i - 1;
     while base > 0 && is_mark(chars[base].1) {
@@ -206,4 +222,16 @@ fn breaks_in_ascii(before: Option<u32>, prev: u8, next: u8) -> bool {
         (b'-' | b'?', _) => !b"!\"'),./:;?]}".contains(&next) && next > b' ',
         _ => false,
     }
+}
+
+#[test]
+fn a_long_run_of_flags_is_linear_work() {
+    let checks = [500, 1000, 2000].map(|flags| {
+        let text: Vec<_> = "🇰🇷".repeat(flags).encode_utf16().collect();
+        INDICATOR_CHECKS.set(0);
+        assert_eq!(line_breaks(&text), (1..flags).map(|i| i * 4).collect::<Vec<_>>());
+        INDICATOR_CHECKS.get()
+    });
+    println!("Regional indicator checks: {checks:?}");
+    assert!(checks[0] > 0 && checks[1] <= 2 * checks[0] + 2 && checks[2] <= 2 * checks[1] + 2, "{checks:?}");
 }
