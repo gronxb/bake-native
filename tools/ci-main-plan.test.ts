@@ -73,10 +73,10 @@ test('main skips the heavy jobs only for the files that a green train tested', (
 const heavyJobs = parity
   .slice(parity.indexOf('\njobs:\n'))
   .split(/\n(?= {2}[\w-]+:\n)/)
-  .filter((job) => job.includes("if: needs.plan.outputs.heavy == 'true'"));
+  .filter((job) => /if: needs\.plan\.outputs\.(?:heavy|windows) == 'true'/.test(job));
 
 test('the list names every file in a cache key of a heavy job', () => {
-  assert.equal(heavyJobs.length, 4);
+  assert.equal(heavyJobs.length, 5);
   const action = read('actions/node-and-pnpm/action.yml');
   const globs = [...heavyJobs, action]
     .flatMap((text) => [...text.matchAll(/hashFiles\(([^)]*)\)/g)])
@@ -87,7 +87,8 @@ test('the list names every file in a cache key of a heavy job', () => {
 });
 
 test('the job names are the ones in the workflow, every shard included, and a full run comes every day', () => {
-  const names = heavyJobs.flatMap((job) => {
+  // A train may skip the Windows job. Its CI gate knows when, and the lookup asks for a green run.
+  const names = heavyJobs.filter((job) => job.includes('outputs.heavy')).flatMap((job) => {
     const name = /^ {4}name: (.+)$/m.exec(job)![1]!;
     const shards = /shard: \[(.+)\]/.exec(job)?.[1]!.split(', ');
     return shards ? shards.map((shard) => name.replace('${{ matrix.shard }}', shard)) : [name];

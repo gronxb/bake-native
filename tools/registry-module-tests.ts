@@ -13,6 +13,7 @@
 //   node tools/registry-module-tests.ts --target web      Web/JS & hasNative() fail-closed Vitest
 //   node tools/registry-module-tests.ts --target all      runs web, mac, windows, android
 //   --module <name>                                        only that module (repeatable)
+//   --without <name>                                       all but that module (repeatable)
 //   --if-available                                         windows, off Windows: skip MSVC check if
 //                                                          x86_64-pc-windows-msvc target is absent
 import { spawnSync } from 'node:child_process';
@@ -43,6 +44,7 @@ const { values: o } = parseArgs({
     target: { type: 'string', default: 'mac' },
     device: { type: 'string' },
     module: { type: 'string', multiple: true },
+    without: { type: 'string', multiple: true },
     out: { type: 'string' },
     'if-available': { type: 'boolean' },
   },
@@ -68,17 +70,17 @@ function discoverModules(): DiscoveredModule[] {
   const available = readdirSync(registry)
     .filter((name) => existsSync(join(registry, name, 'module.json')))
     .sort();
-  if (o.module?.length) {
-    const unknown = o.module.filter((name) => !available.includes(name));
+  for (const option of ['module', 'without'] as const) {
+    const unknown = (o[option] ?? []).filter((name) => !available.includes(name));
     if (unknown.length) {
       throw new Error(
-        `unknown --module ${unknown.join(', ')} (available: ${available.join(', ')})`,
+        `unknown --${option} ${unknown.join(', ')} (available: ${available.join(', ')})`,
       );
     }
   }
   const result: DiscoveredModule[] = [];
   for (const name of available) {
-    if (o.module?.length && !o.module.includes(name)) continue;
+    if ((o.module?.length && !o.module.includes(name)) || o.without?.includes(name)) continue;
     const dir = join(registry, name);
     const manifestPath = join(dir, 'module.json');
     const meta = JSON.parse(readFileSync(manifestPath, 'utf8'));

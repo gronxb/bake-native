@@ -173,6 +173,8 @@ jobs:
           df -h .
       - name: pnpm check (rust workspace via unit-perf)
         run: pnpm check --only rust --no-cache
+      - name: Painted lines of a text, in a window
+        run: cargo test --locked --manifest-path native/rust/Cargo.toml --profile unit-perf -p bake-host-gpui --test text_lines_paint
       - name: Files and tests of this job
         run: node tools/ci-tests-cli.ts counts --job signal-engine-and-rust
 
@@ -252,6 +254,9 @@ jobs:
           df -h .
       - name: pnpm check (apple-host, apple-text)
         run: pnpm check --only apple-host,apple-text --no-cache
+      # The three left out ask a person, or change what belongs to one.
+      - name: Registry modules
+        run: node tools/registry-module-tests.ts --target mac --without clipboard --without secure-storage --without store-review
       - name: Files and tests of this job
         run: node tools/ci-tests-cli.ts counts --job apple-host
       - name: Boot iOS Simulator
