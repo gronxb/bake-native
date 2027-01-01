@@ -1,0 +1,83 @@
+name: Linux gate of one exact commit
+
+# A push to this branch checks the commits listed below. It changes nothing.
+on:
+  push:
+    branches: ['keep/linux-gate-*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+
+jobs:
+  gate:
+    name: ${{ matrix.issue }} ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { issue: 1731, part: time, gradle: false, head: feca7cae5e1fafd86a7f8a979c2c83595637638d, base: 433536b4000b2888ed90b9ae960de0a856a5b6ee }
+    env:
+      HEAD_SHA: ${{ matrix.head }}
+      BASE_SHA: ${{ matrix.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The commit under test
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD; git log --format="%H %P" "$BASE_SHA..HEAD"
+          git update-ref refs/remotes/origin/main "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs/empty"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          uname -m; nproc; free -m; df -h /
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+      - uses: ./.github/actions/node-and-pnpm
+      - name: hermesc of the published toolchain
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          test -x "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - name: Time of the test that failed, at both commits
+        run: |
+          set -o pipefail
+          cargo fetch --locked --manifest-path native/rust/Cargo.toml
+          node tools/check.ts --only js-build --base "$BASE_SHA" --no-cache
+          one() { # <label> <sha> <load>
+            git checkout -q -f "$2"; test "$(git rev-parse HEAD)" = "$2"
+            d="$RUNNER_TEMP/c-$1"; rm -rf "$d"; ids=""
+            for k in $(seq "$3"); do (while :; do :; done) & ids="$ids $!"; done
+            a=$(date +%s.%N)
+            CARGO_TARGET_DIR="$d/a" CARGO_BUILD_BUILD_DIR="$d/b" cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint 2> "$L/$1.cargo"
+            b=$(date +%s.%N); rm -rf "$d"
+            CARGO_TARGET_DIR="$d/a" CARGO_BUILD_BUILD_DIR="$d/b" pnpm exec vitest run packages/octane/src/primitives.test.ts -t 'builds cleanly for web' > "$L/$1.cold" 2>&1; c=$?
+            CARGO_TARGET_DIR="$d/a" CARGO_BUILD_BUILD_DIR="$d/b" pnpm exec vitest run packages/octane/src/primitives.test.ts -t 'builds cleanly for web' > "$L/$1.warm" 2>&1; w=$?
+            [ -z "$ids" ] || kill $ids
+            echo "ROW $1 load=$3 linter_s=$(echo "$b - $a" | bc) cold_exit=$c $(grep -aoE 'for web [0-9]+ms' "$L/$1.cold" | tail -1) warm_exit=$w $(grep -aoE 'for web [0-9]+ms|\([0-9]+ tests[^)]*\) [0-9]+ms' "$L/$1.warm" | tail -1)" | tee -a "$L/rows.txt"
+            grep -aE 'Tests |Error' "$L/$1.cold" "$L/$1.warm" | head -6
+          }
+          set +e
+          one head1 "$HEAD_SHA" 0; one parent1 "$BASE_SHA" 0; one parent2 "$BASE_SHA" 0; one head2 "$HEAD_SHA" 0
+          one head3 "$HEAD_SHA" 3; one parent3 "$BASE_SHA" 3
+          cat "$L/rows.txt"; test "$(wc -l < "$L/rows.txt")" = 6
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-${{ matrix.issue }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/logs
