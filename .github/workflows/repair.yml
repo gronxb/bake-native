@@ -1,0 +1,54 @@
+# Not for main. Tests and review probes of one exact commit. Nothing secret.
+name: Unchanged texts with pseudo elements
+on:
+  push:
+    branches: [keep/1728-repair-both]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 97141b2d452afa4f2cdbbe2f404c6236a982763e, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: c008801c1f1fa77832847c55cc60e531aca376d0, path: final, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - name: The commits
+        run: |
+          for d in head final; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse 'HEAD^{tree}')" = bb7ece65e84c7866fcc33b6811ea1b388bd24127
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; mkdir -p "$RUNNER_TEMP/logs"; { echo "L=$RUNNER_TEMP/logs"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+      - name: Both changes together
+        run: |
+          set +e; cd head/native/rust; export CARGO_TARGET_DIR="$T/t-both"
+          cargo test --locked --no-fail-fast -p bake-core --features url-ffi --test text_follows_its_box --test text_sent_once --test pseudo_elements > $L/three.log 2>&1; e=$?; grep -E "^test |^error|Running" $L/three.log
+          cargo test --locked --no-fail-fast -p bake-core --features url-ffi > $L/all.log 2>&1; f=$?; awk '/^test result/{p+=$4;f+=$6} END {print "ALL both: "p" passed, "f" failed"}' $L/all.log; grep -E "FAILED|panicked|^error" $L/all.log | head -30; rm -rf "$T/t-both"; [ $e = 0 ] && [ $f = 0 ]
+      - name: Two lines that no test needs
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; cp probes/probe/rv_seq.rs final/native/rust/crates/bake-core/tests/; cd final/native/rust; export CARGO_TARGET_DIR="$T/t-final"; F=crates/bake-core/src/doc/restyle.rs; cp $F $T/restyle.rs
+          build() { cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq > $L/b.log 2>&1 || grep -E "^error" -A9 $L/b.log; cp "$(ls -t $(find $CARGO_TARGET_DIR -type f -perm -u+x -name 'rv_seq-*' ! -name '*.d') | head -1)" $T/seq-$1; }
+          one() { RV_MODE=file RV_FROM=$2 RV_SEEDS=$3 RV_OUT="$L/$1-$2.txt" timeout 900 "$T/seq-$1" --exact rv_seq > /dev/null 2>&1 || echo "FAILED $1 $2: $?"; }; export -f one
+          build right
+          python3 - <<'P'
+          import os
+          p='crates/bake-core/src/doc/restyle.rs'; s=open(p).read(); i=s.index('unsafe fn follow_box'); a='            self.layout_state.invalidate();\n'; j=s.index(a,i); open(p,'w').write(s[:j]+s[j+len(a):])
+          P
+          git diff --stat -- $F; build layout; cp $T/restyle.rs $F
+          python3 - <<'P'
+          p='crates/bake-core/src/doc/restyle.rs'; s=open(p).read(); i=s.index('unsafe fn follow_box'); a='            (*run).unbroken_from.set(f32::INFINITY);\n'; j=s.index(a,i); open(p,'w').write(s[:j]+s[j+len(a):])
+          P
+          git diff --stat -- $F; build unbroken; cp $T/restyle.rs $F
+          { for f in $(seq 1000000 250 1005250); do for s in right layout unbroken; do echo "$s $f 250"; done; done; for f in $(seq 400000 500 489500); do for s in right layout unbroken; do echo "$s $f 500"; done; done; } | xargs -P 4 -L 1 bash -c 'one "$@"' _
+          for s in right layout unbroken; do cat $(ls $L/$s-*.txt | sort) > $T/$s.all; done; wc -l $T/*.all
+          for s in layout unbroken; do echo "WITHOUT $s: $(diff $T/right.all $T/$s.all | grep -c '^<') sequences differ"; diff $T/right.all $T/$s.all | head -4 | cut -c1-400; done
