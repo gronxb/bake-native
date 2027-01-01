@@ -13,12 +13,14 @@
 
 mod positions;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub use positions::{Positions, Reach, Subjects};
 
 use crate::element::El;
+use crate::properties::Prop;
 use crate::selectors::{Combinator, ComplexSelector, Compound, PseudoClass, matches_compound};
+use crate::shorthands::{DeclValue, Declaration};
 use crate::types::{CssElement, ElementState};
 
 /// Which compound features of active selectors reach beyond their subject element.
@@ -62,6 +64,53 @@ pub struct InvalidationIndex {
     pub has_relational: bool,
     /// A `:has()` argument reaches siblings (`:has(+ .x)`, `:has(~ .x)`, or `+` / `~` inside).
     pub has_siblings: bool,
+    /// Static keys of the elements whose layer an interaction state can change ([`Self::add_layers`]):
+    /// by the first class of the key, and those without a class.
+    layer_keys: HashMap<String, Vec<Compound>>,
+    layer_keys_without_class: Vec<Compound>,
+    /// An interaction state can change a custom property, so an inline `var()` can change too.
+    state_vars: bool,
+}
+
+/// What decides whether a box is a layer that holds its descendants: a stacking context, a clip, a
+/// positioned box or one that is not shown. A transition or animation of it counts too.
+fn makes_layer(p: Prop) -> bool {
+    matches!(
+        p,
+        Prop::Opacity | Prop::Transform | Prop::Translate | Prop::Rotate | Prop::Scale | Prop::Filter
+            | Prop::BackdropFilter | Prop::Isolation | Prop::ClipPath | Prop::Position | Prop::ZIndex
+            | Prop::OverflowX | Prop::OverflowY | Prop::Display | Prop::Visibility | Prop::PointerEvents
+            | Prop::TransitionProperty | Prop::TransitionDuration | Prop::AnimationName
+    )
+}
+
+/// The custom properties named in a value, those in a fallback too.
+fn names_vars(value: &str) -> impl Iterator<Item = &str> {
+    value.match_indices("--").filter_map(move |(at, _)| {
+        let inside = value[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '-' || c == '_');
+        let name = &value[at..];
+        let end = name.find(|c: char| c.is_whitespace() || matches!(c, ',' | ')' | '(' | ';')).unwrap_or(name.len());
+        (!inside && end > 2).then(|| &name[..end])
+    })
+}
+
+fn layer_vars(d: &Declaration) -> impl Iterator<Item = &str> {
+    let raw = match &d.value {
+        DeclValue::Unresolved(raw) | DeclValue::Pending { raw, .. } if d.prop.is_some_and(makes_layer) => raw.as_str(),
+        _ => "",
+    };
+    names_vars(raw)
+}
+
+/// Whether the match of `sel` depends on `:hover`, `:active` or `:focus*` of any element.
+fn tests_interaction(sel: &ComplexSelector) -> bool {
+    sel.compounds.iter().flat_map(|c| &c.pseudos).any(|p| match p {
+        PseudoClass::State(_) => true,
+        PseudoClass::Not(list) | PseudoClass::Is(list) => list.iter().any(tests_interaction),
+        PseudoClass::NthChild { of: Some(list), .. } => list.iter().any(tests_interaction),
+        PseudoClass::Has(list) => list.iter().any(|(_, sel)| tests_interaction(sel)),
+        _ => false,
+    })
 }
 
 /// One changed input of an element's selector matching.
@@ -88,6 +137,13 @@ fn pseudo_attrs(p: &PseudoClass) -> &'static [&'static str] {
     }
 }
 
+/// `c` without the conditions that can change while its element stays as it is.
+fn static_key(c: &Compound) -> Compound {
+    let mut key = c.clone();
+    key.pseudos.retain(|p| matches!(p, PseudoClass::AnyLink));
+    key
+}
+
 /// Whether a compound holds `:has()`, directly or inside `:not()` / `:is()`.
 fn compound_has(c: &Compound) -> bool {
     c.pseudos.iter().any(|p| match p {
@@ -102,6 +158,62 @@ impl InvalidationIndex {
         self.positions.add(sel);
         self.add_features(sel);
         self.reads_child_list = self.has_siblings || !self.positions.is_empty();
+    }
+
+    /// Reads from all active rules which elements an interaction state can make a layer, or stop being
+    /// one: the subjects of a rule that tests a state and sets such a property, and those of any rule
+    /// that reads a custom property for it which a state can change.
+    pub(crate) fn add_layers<'a>(&mut self, rules: &[(&'a [ComplexSelector], &'a [Declaration])]) {
+        let mut changed: HashSet<&str> = HashSet::new();
+        for &(selectors, declarations) in rules {
+            let layer = declarations.iter().any(|d| d.prop.is_some_and(makes_layer));
+            let vars = declarations.iter().any(|d| d.custom.is_some());
+            if !layer && !vars {
+                continue;
+            }
+            for sel in selectors.iter().filter(|sel| tests_interaction(sel)) {
+                if layer {
+                    self.add_layer_key(sel);
+                }
+                changed.extend(declarations.iter().filter_map(|d| d.custom.as_deref()));
+            }
+        }
+        if changed.is_empty() {
+            return;
+        }
+        self.state_vars = true;
+        // A custom property that reads a changed one changes with it.
+        loop {
+            let before = changed.len();
+            for d in rules.iter().flat_map(|&(_, declarations)| declarations) {
+                if let Some(name) = &d.custom
+                    && !changed.contains(name.as_str())
+                    && names_vars(&d.custom_value).any(|v| changed.contains(v))
+                {
+                    changed.insert(name);
+                }
+            }
+            if changed.len() == before {
+                break;
+            }
+        }
+        for &(selectors, declarations) in rules {
+            if declarations.iter().flat_map(layer_vars).any(|v| changed.contains(v)) {
+                selectors.iter().for_each(|sel| self.add_layer_key(sel));
+            }
+        }
+    }
+
+    fn add_layer_key(&mut self, sel: &ComplexSelector) {
+        let subject = sel.subject();
+        if subject.pseudo_element.is_some() || sel.compounds.iter().any(|c| c.never_matches) {
+            return;
+        }
+        let key = static_key(subject);
+        match key.classes.first() {
+            Some(class) => self.layer_keys.entry(class.clone()).or_default().push(key),
+            None => self.layer_keys_without_class.push(key),
+        }
     }
 
     fn add_features(&mut self, sel: &ComplexSelector) {
@@ -144,9 +256,7 @@ impl InvalidationIndex {
                         if s.contains(ElementState::ACTIVE) {
                             // Keep the same static predicates as the matcher (including the UA
                             // link's href check). Dynamic conditions can change during the press.
-                            let mut key = c.clone();
-                            key.pseudos.retain(|p| matches!(p, PseudoClass::AnyLink));
-                            self.active_keys.push(key);
+                            self.active_keys.push(static_key(c));
                         }
                     }
                     PseudoClass::NthChild { of, .. } => {
@@ -256,5 +366,114 @@ impl InvalidationIndex {
     pub fn may_test_active<E: CssElement>(&self, element: E) -> bool {
         let el = El::Host(element);
         self.active_keys.iter().any(|key| matches_compound(key, &el))
+    }
+
+    /// Whether `:hover`, `:active` or `:focus*`, of this or another element, can make `element` a layer
+    /// or stop it from being one. It does not depend on the states of the moment. True when in doubt.
+    pub fn state_may_change_layer<E: CssElement>(&self, element: E) -> bool {
+        if self.state_vars && element.attribute("style").is_some_and(|style| style.contains("--")) {
+            return true;
+        }
+        let el = El::Host(element);
+        self.layer_keys_without_class.iter().any(|key| matches_compound(key, &el))
+            || (!self.layer_keys.is_empty()
+                && el.classes().iter().any(|class| {
+                    self.layer_keys.get(class).is_some_and(|keys| keys.iter().any(|key| matches_compound(key, &el)))
+                }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+
+    use crate::types::{ColorScheme, CssElement, MediaEnvironment, Side};
+    use crate::{StyleResolver, StyleSheet};
+
+    #[derive(Clone)]
+    struct TestBox<'a>(&'a [String], Option<&'a str>);
+
+    impl CssElement for TestBox<'_> {
+        fn tag(&self) -> &str {
+            "view"
+        }
+        fn id(&self) -> Option<&str> {
+            None
+        }
+        fn classes(&self) -> &[String] {
+            self.0
+        }
+        fn attribute(&self, name: &str) -> Option<Cow<'_, str>> {
+            self.1.filter(|_| name == "style").map(Cow::Borrowed)
+        }
+        fn parent(&self) -> Option<Self> {
+            None
+        }
+        fn previous_sibling(&self) -> Option<Self> {
+            None
+        }
+        fn next_sibling(&self) -> Option<Self> {
+            None
+        }
+        fn siblings(&self, _: Side) -> impl Iterator<Item = Self> {
+            std::iter::empty()
+        }
+        fn children(&self) -> impl Iterator<Item = Self> {
+            std::iter::empty()
+        }
+    }
+
+    fn may_change(css: &str, classes: &str, style: Option<&str>) -> bool {
+        let sheet = StyleSheet::new(css);
+        let resolver = StyleResolver::new(&[&sheet], MediaEnvironment::new(ColorScheme::Light, 400.0, 800.0));
+        let classes: Vec<String> = classes.split(' ').map(str::to_owned).collect();
+        resolver.invalidation().state_may_change_layer(TestBox(&classes, style))
+    }
+
+    #[test]
+    fn a_state_rule_names_the_subject_whose_layer_it_changes() {
+        for css in [
+            ".w:hover { opacity: .8 }",
+            ".w:active { transform: scale(.9) }",
+            ".w:active { scale: .9 }",
+            ".w:focus-within { filter: blur(0) }",
+            ".group:hover .w { opacity: .8 }",
+            ".peer:hover ~ .w { opacity: .8 }",
+            ".w:hover:not(:active) { opacity: .8 }",
+            ".w:not(:hover) { opacity: .8 }",
+            ".w:has(.x:focus) { opacity: .8 }",
+            ":is(.w, .v):hover { opacity: .8 }",
+            ":hover > * { opacity: .8 }",
+            ".w:hover { transition: opacity 1s }",
+            ".w:hover { z-index: 1 }",
+            ".w:hover { --o: .8 } .w { opacity: var(--o) }",
+            ".card:hover { --o: .8 } .w { --p: calc(var(--o) * 1) } .w.on { opacity: var(--q, var(--p)) }",
+        ] {
+            assert!(may_change(css, "w on", None), "{css}");
+        }
+    }
+
+    #[test]
+    fn other_rules_and_other_elements_do_not_count() {
+        for css in [
+            ".w { opacity: .8 }",
+            ".w:hover { color: red }",
+            ".w:hover .x { opacity: .8 }",
+            ".v.w:hover { opacity: .8 }",
+            ".w:disabled { opacity: .8 }",
+            ".w:hover::before { opacity: .8 }",
+            ".w:hover { --o: .8 } .w { opacity: var(--other) } .w { width: var(--o) }",
+            "@media (max-width: 1px) { .w:hover { opacity: .8 } }",
+        ] {
+            assert!(!may_change(css, "w on", None), "{css}");
+        }
+    }
+
+    #[test]
+    fn an_inline_value_that_reads_a_variable_counts_once_a_state_changes_any() {
+        let inline = Some("opacity: var(--o)");
+        assert!(may_change(".card:hover { --o: .8 }", "w", inline));
+        assert!(!may_change(".card { --o: .8 }", "w", inline));
+        assert!(!may_change(".card:hover { --o: .8 }", "w", Some("opacity: .5")));
     }
 }

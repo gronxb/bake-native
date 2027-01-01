@@ -311,7 +311,7 @@ impl<H: NativeHostConfig> Doc<H> {
             && (self.host.supports_direct_transform() || self.host.supports_transform()
                 || self.host.legacy().is_some())
             && ((had_direct && ((*node).dirty & DIRTY_TRANSFORM) == 0)
-                || !(*node).applied.has_lift_candidate)
+                || !crate::paint_order::holds_movers(node))
         {
             (*node).paint_span.flat = false;
             self.apply_view_transform(node, true);
@@ -349,7 +349,7 @@ impl<H: NativeHostConfig> Doc<H> {
             && n.dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_LAYOUT) == 0
             && n.computed.display != DISPLAY_NONE && n.computed.inherited.visibility == 0
             && !n.computed.clip_path_empty && !svg
-            && !(crosses_boundary && (crate::paint_order::can_lift(n) || !n.children.is_empty()))
+            && !(crosses_boundary && ((n.computed.position != POSITION_STATIC && crate::paint_order::can_lift(n)) || !n.children.is_empty()))
             && !shows_glass
             && self.host.supports_direct_opacity()
             && let Some(vis) = n.applied.visual.as_mut()

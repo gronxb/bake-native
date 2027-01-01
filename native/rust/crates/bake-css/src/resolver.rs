@@ -223,6 +223,7 @@ impl StyleResolver {
         let mut all: Vec<&StyleSheet> = vec![ua];
         all.extend(sheets.iter().copied().filter(|s| !std::ptr::eq(*s, ua)));
         let mut layer_tree = LayerTree::default();
+        let mut active_rules = Vec::new();
         for (sheet_idx, sheet) in all.iter().enumerate() {
             if sheet.origin == Origin::Author {
                 for path in &sheet.layer_order {
@@ -256,6 +257,7 @@ impl StyleResolver {
                 if !rule.selectors.iter().any(|s| !s.compounds.iter().any(|c| c.never_matches)) {
                     continue;
                 }
+                active_rules.push((rule.selectors.as_slice(), rule.declarations.as_slice()));
                 let ri = r.rules.len();
                 let start = r.decls.len();
                 r.important_opacity |= rule.declarations.iter().any(|d| d.prop == Some(Prop::Opacity) && d.important);
@@ -301,6 +303,7 @@ impl StyleResolver {
                 }
             }
         }
+        r.invalidation.add_layers(&active_rules);
         r
     }
 

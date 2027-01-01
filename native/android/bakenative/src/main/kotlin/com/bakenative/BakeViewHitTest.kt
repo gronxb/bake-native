@@ -109,6 +109,52 @@ internal fun obtainChildMotionEvent(
     return local
 }
 
+/** Takes [ev] from [child]'s local coordinates to those of [parent]: the reverse of [obtainChildMotionEvent]. */
+private fun toParentCoordinates(parent: ViewGroup, child: View, ev: MotionEvent) {
+    BakeStickyHelper.animationMatrix(child)?.let { if (!it.isIdentity) ev.transform(it) }
+    if (!child.matrix.isIdentity) ev.transform(child.matrix)
+    ev.offsetLocation((child.left - parent.scrollX).toFloat(), (child.top - parent.scrollY).toFloat())
+}
+
+/**
+ * [ev] of [from] in the coordinates of [target], which was a child of [from] when the touch began and has
+ * another parent in the same root now: a box that changes its place in the paint order moves like that.
+ * `null` when the touch ends for [target]: it left the root, is not shown, or a list can have given its row
+ * to other content. Caller must recycle the returned [MotionEvent].
+ */
+private fun obtainMovedMotionEvent(from: View, target: View, ev: MotionEvent, overrideAction: Int? = null): MotionEvent? {
+    if (!target.isAttachedToWindow) return null
+    val above = ArrayList<View>()
+    var at: View? = from
+    while (at != null) {
+        above.add(at)
+        if (at is BakeNativeRootView) break
+        at = at.parent as? View
+    }
+    val down = ArrayList<View>()
+    at = target
+    while (at != null && at !in above) {
+        if (at.visibility != View.VISIBLE || at is BakeRecyclerList || at is BakeNativeRootView) return null
+        down.add(at)
+        at = at.parent as? View
+    }
+    val common = at ?: return null
+    val up = above.subList(0, above.indexOf(common) + 1)
+    if (up.any { it is BakeRecyclerList }) return null
+    val moved = MotionEvent.obtain(ev)
+    if (overrideAction != null) moved.action = overrideAction
+    for (i in 1 until up.size) toParentCoordinates(up[i] as ViewGroup, up[i - 1], moved)
+    var local = moved
+    var parent = common as ViewGroup
+    for (i in down.indices.reversed()) {
+        val next = obtainChildMotionEvent(parent, down[i], local)
+        local.recycle()
+        local = next ?: return null
+        (down[i] as? ViewGroup)?.let { parent = it }
+    }
+    return local
+}
+
 /**
  * Snapshots [parent]'s children in reverse paint order (highest Z first, ties by descending index).
  * Used before dispatching `ACTION_DOWN` so DOM/view mutations inside a child's touch handler
@@ -355,19 +401,22 @@ internal class BakeViewTouchDispatcher {
         val isEnd = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
         val target = activeTouchTarget
         if (target != null) {
-            if (target.parent !== view) {
+            val moved = target.parent !== view
+            val movedEv = if (moved) obtainMovedMotionEvent(view, target, ev) else null
+            if (moved && movedEv == null) {
                 activeTouchTarget = null
                 if (isEnd) disallowIntercept = false
                 return false
             }
-            val intercepted = action != MotionEvent.ACTION_CANCEL && !disallowIntercept && intercept(ev)
+            // A view that is no longer in this one is not its to take the touch from.
+            val intercepted = !moved && action != MotionEvent.ACTION_CANCEL && !disallowIntercept && intercept(ev)
             if (intercepted) {
                 cancelActiveTouchTarget(view, ev)
                 selfHandlingTouch = !isEnd
                 if (isEnd) disallowIntercept = false
                 return true
             }
-            val childEv = obtainChildMotionEvent(view, target, ev)
+            val childEv = movedEv ?: obtainChildMotionEvent(view, target, ev)
             val handled = if (childEv != null) {
                 try {
                     target.dispatchTouchEvent(childEv)
@@ -405,8 +454,11 @@ internal class BakeViewTouchDispatcher {
     private fun cancelActiveTouchTarget(view: BakeView, ev: MotionEvent) {
         val target = activeTouchTarget ?: return
         activeTouchTarget = null
-        if (target.parent !== view) return
-        val cancelEv = obtainChildMotionEvent(view, target, ev, overrideAction = MotionEvent.ACTION_CANCEL) ?: return
+        val cancelEv = if (target.parent === view) {
+            obtainChildMotionEvent(view, target, ev, overrideAction = MotionEvent.ACTION_CANCEL)
+        } else {
+            obtainMovedMotionEvent(view, target, ev, overrideAction = MotionEvent.ACTION_CANCEL)
+        } ?: return
         try {
             target.dispatchTouchEvent(cancelEv)
         } finally {
