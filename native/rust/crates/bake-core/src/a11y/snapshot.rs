@@ -3,7 +3,7 @@
 use super::name::{
     collect_descendant_text, effective_expanded, effective_role, error_message_text, find_node_by_id,
     is_grid_row,
-    label_element_name, resolve_labelled_by, root_of,
+    label_element_name, name_from_children, resolve_labelled_by, root_of,
 };
 use super::role::{role_name_from_author_only, AxRole, TriState};
 use super::text_value::plain_child_text_value;
@@ -51,12 +51,22 @@ fn is_clickable_role(role: AxRole) -> bool {
     )
 }
 
-/// Whether the host gets the text inside `node` as its name.
+/// Whether `node` takes its name from the text inside it, for the host and in the snapshot.
 pub(crate) unsafe fn named_by_content(node: *const Node) -> bool {
     let role = effective_role(node);
     has_own_press(&*node)
         || is_clickable_role(role)
-        || matches!(role, AxRole::Heading | AxRole::Cell | AxRole::GridCell | AxRole::ColumnHeader)
+        || matches!(
+            role,
+            AxRole::Heading
+                | AxRole::Option
+                | AxRole::Tooltip
+                | AxRole::MenuItemCheckBox
+                | AxRole::MenuItemRadio
+                | AxRole::Cell
+                | AxRole::GridCell
+                | AxRole::ColumnHeader
+        )
         || is_grid_row(node, role)
 }
 
@@ -71,27 +81,6 @@ pub(crate) fn shown_text_is_name(n: &Node) -> bool {
         && n.computed.inherited.word_break != 1
         && !matches!(n.computed.inherited.text_wrap, 2 | 3)
         && AxRole::is_text(n)
-}
-
-fn is_snapshot_content_named_role(role: AxRole) -> bool {
-    matches!(
-        role,
-        AxRole::Button
-            | AxRole::Link
-            | AxRole::Tab
-            | AxRole::MenuItem
-            | AxRole::MenuItemCheckBox
-            | AxRole::MenuItemRadio
-            | AxRole::CheckBox
-            | AxRole::Radio
-            | AxRole::Switch
-            | AxRole::Heading
-            | AxRole::Option
-            | AxRole::Tooltip
-            | AxRole::Cell
-            | AxRole::GridCell
-            | AxRole::ColumnHeader
-    )
 }
 
 pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
@@ -166,11 +155,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
         } else if let Some(txt) = n.text.as_deref().filter(|s| !s.trim().is_empty()) {
             crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform).into_owned()
         } else if named_by_content(node) {
-            let mut buf = String::new();
-            for &c in &n.children {
-                collect_descendant_text(c, &mut buf);
-            }
-            buf
+            name_from_children(node)
         } else if role == AxRole::Region {
             n.get_attr("title")
                 .map(|s| s.trim())
@@ -287,15 +272,8 @@ pub unsafe fn build_a11y_snapshot(
             if let Some(txt) = n.text.as_deref().filter(|s| !s.trim().is_empty()) {
                 crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform)
                     .into_owned()
-            } else if has_own_press(n)
-                || is_snapshot_content_named_role(role)
-                || is_grid_row(node, role)
-            {
-                let mut buf = String::new();
-                for &c in &n.children {
-                    collect_descendant_text(c, &mut buf);
-                }
-                buf
+            } else if named_by_content(node) {
+                name_from_children(node)
             } else {
                 String::new()
             }

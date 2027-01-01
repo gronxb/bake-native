@@ -3,6 +3,27 @@ use super::presentation::{extract_svg_root_attr, parse_presentational_dim};
 use super::*;
 use crate::node::GeneratedKind;
 
+/// Whether a text in a line, or the line itself, can have got another box: a name has a space around each box that is no
+/// part of a line. What the app declares counts too, because a text without a `display` computes to the same value as
+/// one with `display: block`. `dirty` says so for a number style, whose old value is gone.
+unsafe fn may_leave_or_join_a_line(
+    n: &Node,
+    dirty: u16,
+    old_css: Option<&bake_css::ComputedStyle>,
+    old: &StyleComputed,
+    new: &StyleComputed,
+) -> bool {
+    let declares = |css: Option<&bake_css::ComputedStyle>| css.is_some_and(|css| css.declared.contains_key("display"));
+    // A new text already renamed what is around it.
+    n.applied.frame.is_some()
+        && n.kind.is_text_host()
+        && (!n.children.is_empty() || (*n.parent).kind.is_text_host())
+        && (new.display != old.display
+            || new.position != old.position
+            || dirty & DIRTY_LAYOUT != 0
+            || declares(old_css) != declares(n.css_computed.as_deref()))
+}
+
 impl DocCore {
     #[allow(clippy::too_many_arguments)]
     pub(super) unsafe fn restyle_and_sync_layout(
@@ -279,6 +300,10 @@ impl DocCore {
                 prev_css.as_deref(),
                 (*node).css_computed.as_deref(),
             );
+            if may_leave_or_join_a_line(&*node, dirty, prev_css.as_deref(), &old_computed, &new_computed) {
+                (*node).dirty |= DIRTY_A11Y;
+                self.rename_by_child(node, false);
+            }
             let old_child_clamp = line_clamp::node_child_clamp_context(&*node, &old_computed, parent_clamp);
             let new_child_clamp = line_clamp::node_child_clamp_context(&*node, &new_computed, parent_clamp);
             let clamp_changed = new_computed.number_of_lines != old_computed.number_of_lines
