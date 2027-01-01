@@ -40,7 +40,18 @@ export function authoringError(issue: AuthoringIssue, file: string, code: string
   });
 }
 
-export function checkPrimitiveSelectors(css: string, file: string, postcss: () => any) {
+/**
+ * Refuses a primitive as a selector. `refuse` takes each one, without it the first is thrown. `source` is the text of
+ * `file`, which has `css` at `offset`.
+ */
+export function checkPrimitiveSelectors(
+  css: string,
+  file: string,
+  postcss: () => any,
+  refuse?: (error: Error) => void,
+  source = css,
+  offset = 0,
+) {
   postcss()
     .parse(css, { from: file })
     .walkRules((rule: any) => {
@@ -48,9 +59,14 @@ export function checkPrimitiveSelectors(css: string, file: string, postcss: () =
       selectorParser((selectors) => {
         selectors.walkTags((node) => {
           if (tags.has(node.value)) {
-            throw new Error(`${file}:${rule.source.start.line}: ${node.value} is a primitive, use a class selector.`);
+            const id = 'css-primitive-selector';
+            const message = `${node.value} is a primitive, use a class selector (${id}).`;
+            const start = offset + rule.source.start.offset + node.sourceIndex;
+            const error = authoringError({ id, subject: node.value, message }, file, source, start);
+            if (!refuse) throw error;
+            refuse(error);
           }
         });
-      }).processSync(rule.selector);
+      }).processSync(rule.raws.selector?.raw ?? rule.selector);
     });
 }

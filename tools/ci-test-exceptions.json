@@ -13,24 +13,6 @@
       "issue": 487
     },
     {
-      "file": "packages/cli/test/web-support.test.ts",
-      "test": "web and native reject the same host and CSS in App.tsx (sheet)",
-      "reason": "product bug: bake check reports only the first refused tag",
-      "issue": 552
-    },
-    {
-      "file": "packages/cli/test/web-support.test.ts",
-      "test": "web and native reject the same host and CSS in App.tsrx (sheet)",
-      "reason": "product bug: bake check reports only the first refused tag",
-      "issue": 552
-    },
-    {
-      "file": "packages/cli/test/web-support.test.ts",
-      "test": "web and native reject the same host and CSS in App.tsrx (scoped)",
-      "reason": "product bug: bake check reports only the first refused tag",
-      "issue": 552
-    },
-    {
       "file": "packages/core/src/virtual-window.test.ts",
       "test": "virtual-window vectors",
       "reason": "it reads virtual_list_vectors.json, which is gone",
