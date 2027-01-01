@@ -67,6 +67,12 @@ impl<H: NativeHostConfig> Doc<H> {
 
         self.note_motion(touched.iter().copied(), pending);
         let mut needs_full_commit = self.has_pending_changes();
+        // Ticks move no view, so a box that came to rest in another stacking role gets one commit.
+        for c in &completions {
+            if !c.node.is_null() && !(*c.node).removed && self.rest_changed(c.node) {
+                (*c.node).dirty |= DIRTY_STYLE;
+            }
+        }
 
         for &node in &touched {
             let d = (*node).dirty;
@@ -79,8 +85,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 || (*node).paragraph.is_some()
                 || (*node).view.is_null()
                 || (d & !(DIRTY_TRANSFORM | DIRTY_VISUAL | DIRTY_TEXT)) != 0
-                || ((*node).applied.has_lift_candidate
-                    && (d & (DIRTY_VISUAL | DIRTY_TRANSFORM)) != 0)
+                || ((d & (DIRTY_VISUAL | DIRTY_TRANSFORM)) != 0
+                    && crate::paint_order::holds_movers(node))
             {
                 needs_full_commit = true;
             } else if (d & DIRTY_TEXT) != 0 && (*node).effective_view_kind() != VIEW_KIND_TEXT {
