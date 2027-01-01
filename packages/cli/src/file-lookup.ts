@@ -1,7 +1,7 @@
 // Asks the disk about many files next to each other with few calls. An import without an extension
 // can mean a dozen names, and an app has thousands of imports: one `stat` for each name was a quarter
 // of the start of `bake dev` on a large app. The answers are the ones `stat` and `realpath` give.
-import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 
 export interface FileLookupIo {
@@ -11,8 +11,20 @@ export interface FileLookupIo {
   stat(path: string): boolean;
   /** Whether the path itself is a link. Throws when there is nothing. */
   isLink(path: string): boolean;
-  /** `realpathSync(path)`. */
+  /** `realpathSync(path)`, with the long names of a Windows path. */
   realpath(path: string): string;
+}
+
+/** Windows also knows `runneradmin` as `RUNNER~1`. The bundler uses the long name, and `realpathSync` keeps what it gets. */
+const SHORT_NAME = /~\d/;
+const isShort = (path: string) => process.platform === 'win32' && SHORT_NAME.test(path);
+
+/** The folder of an app, for every later step. It stays a link, unless the link leads to a short Windows name. */
+export function appFolder(path: string): string {
+  const folder = resolve(path);
+  if (process.platform !== 'win32' || !existsSync(folder)) return folder;
+  const real = realpathSync(folder);
+  return isShort(real) ? realpathSync.native(real) : folder;
 }
 
 export const diskIo: FileLookupIo = {
@@ -27,7 +39,10 @@ export const diskIo: FileLookupIo = {
     }
   },
   isLink: (path) => lstatSync(path).isSymbolicLink(),
-  realpath: (path) => realpathSync(path),
+  realpath(path) {
+    const real = realpathSync(path);
+    return isShort(real) ? realpathSync.native(real) : real;
+  },
 };
 
 /**
@@ -86,7 +101,7 @@ export function createFileLookup(io: FileLookupIo = diskIo): FileLookup {
 
   function realOf(path: string): string {
     const parent = dirname(path);
-    if (parent === path || io.isLink(path)) return io.realpath(path);
+    if (parent === path || SHORT_NAME.test(basename(path)) || io.isLink(path)) return io.realpath(path);
     return resolve(realFolder(parent), basename(path));
   }
 

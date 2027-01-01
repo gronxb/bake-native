@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'vitest';
 import { createFileLookup, diskIo, type FileLookupIo } from './file-lookup.ts';
 
 function folder(t: TestContext) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'bake-file-lookup-')));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'bake-file-lookup-')));
   t.onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -114,6 +114,26 @@ test('a link to a file, a folder that cannot be listed and a listed name of anot
   assert.equal(lookup.isFile('/app/closed/Any.tsx'), true);
   assert.deepEqual(stats, ['/app/link.tsx', '/app/plain.tsx', '/app/closed/Any.tsx']);
   assert.equal(lookup.realpath('/app/link.tsx'), '/elsewhere/file.tsx');
+});
+
+// The folder for temporary files of a Windows user with a long name is such a path.
+test('a short Windows name gives the long one, once for a folder', () => {
+  const asked: string[] = [];
+  const lookup = createFileLookup({
+    list: () => [],
+    stat: () => true,
+    isLink: () => false,
+    realpath(path) {
+      asked.push(path);
+      return path.replace('RUNNER~1', 'runneradmin');
+    },
+  });
+  for (const file of ['a.ts', 'b.ts'])
+    assert.equal(lookup.realpath(resolve('/users/RUNNER~1/app', file)), resolve('/users/runneradmin/app', file));
+  assert.deepEqual(
+    asked.filter((path) => path.includes('~')),
+    [resolve('/users/RUNNER~1')],
+  );
 });
 
 test('a folder is listed once and a file is asked for its link once, however many names are tried', (t) => {

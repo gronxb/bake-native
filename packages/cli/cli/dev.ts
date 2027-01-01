@@ -8,6 +8,7 @@ import type { InferValue } from '@optique/core/parser';
 import { command, constant, flag, option } from '@optique/core/primitives';
 import { integer, string } from '@optique/core/valueparser';
 import { packageName } from '../src/app-id.ts';
+import { appFolder } from '../src/file-lookup.ts';
 import type { BakeTarget } from '../src/config.js';
 import { defaultHermesc } from '../src/toolchain.js';
 import { desktopDisplayName } from '../src/desktop-launch.ts';
@@ -161,7 +162,7 @@ export const dev = command(
 );
 
 export async function resolveDevOptions(input: InferValue<typeof dev>) {
-  const root = resolve(input.root);
+  const root = appFolder(input.root);
   if (!existsSync(root) || !statSync(root).isDirectory()) {
     throw new Error(`Project directory not found: ${root}`);
   }

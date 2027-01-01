@@ -7,6 +7,7 @@ import type { InferValue } from '@optique/core/parser';
 import { command, constant, flag, option } from '@optique/core/primitives';
 import { choice, integer, string, type ValueParser } from '@optique/core/valueparser';
 import { run } from '@optique/run';
+import { appFolder } from '../src/file-lookup.ts';
 import { reporter } from '../src/terminal.ts';
 import { defaultHermesc, packageRoot } from '../src/toolchain.js';
 import { productName } from '../src/xcframework.ts';
@@ -279,7 +280,7 @@ type BuildLikeInput = InferValue<
 >;
 
 async function resolveBuildOptions(input: BuildLikeInput) {
-  const root = resolve(input.root);
+  const root = appFolder(input.root);
   const config = await loadBakeConfig(root);
   const app = config?.app;
 
@@ -631,7 +632,7 @@ export async function main() {
         return;
       }
       if (input.direct && !input.aot) throw new Error('bake check --direct requires --aot.');
-      const root = resolve(input.root);
+      const root = appFolder(input.root);
       const config = await loadBakeConfig(root);
       if (input.aot) {
         if (input.targets)
