@@ -1,0 +1,43 @@
+# Checks that a name follows a pseudo-element, on the parent, on the head before and on the repair. It is on this branch only.
+name: Names beside a pseudo-element
+on:
+  push:
+    branches: ['keep/1741-names*']
+permissions:
+  contents: read
+env:
+  RED: 97f15886a221fc1d2c95efae2715b337f41d57fb
+  OLD: 18257c15d9e5210ff2de4e8627e1cbdfe9a8cea9
+  CHANGE: 77bae652a1fb0ccfbe0dc1132d31e0ec9e38df8e
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 4, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../old "$OLD"; git -C tools worktree add -q ../red "$RED"
+          for tree in head old red; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The new tests on all three
+        run: |
+          set +e
+          for tree in red old head; do (cd $tree/native/rust && cargo test --locked -p bake-core --features url-ffi --test pseudo_elements -- --nocapture > "$RUNNER_TEMP/$tree.log" 2>&1; echo $? > "$RUNNER_TEMP/$tree.exit") & done; wait
+          for tree in red old head; do echo "== $tree exit $(cat "$RUNNER_TEMP/$tree.exit")"; grep '^test \|^error\|panicked\|PSEUDO-NAMES' -A14 "$RUNNER_TEMP/$tree.log" | cut -c1-420; done
+          [ "$(cat "$RUNNER_TEMP/head.exit")" = 0 ] && [ "$(cat "$RUNNER_TEMP/old.exit")" != 0 ] && [ "$(cat "$RUNNER_TEMP/red.exit")" != 0 ]
+      - name: Each line of the snapshot put back alone
+        if: ${{ !cancelled() }}
+        run: |
+          cd head/native/rust; F=crates/bake-core/src/a11y/snapshot.rs; bad=0
+          for line in $(grep -n 'text_outside_children()' $F | cut -d: -f1); do
+            sed -i "${line}s/n.text_outside_children()/n.text.as_deref()/" $F; git diff --stat -- $F | tail -1
+            cargo test --locked -p bake-core --features url-ffi --test pseudo_elements > "$RUNNER_TEMP/m.log" 2>&1 && { echo "::error::line $line: all green"; bad=1; }
+            echo "line $line: $(sed -n "${line}p" $F)"; grep '^test .*FAILED\|^error\[' "$RUNNER_TEMP/m.log"; git checkout -q -- $F
+          done; exit $bad
