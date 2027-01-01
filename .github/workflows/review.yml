@@ -1,0 +1,77 @@
+name: Code cache of two exact commits
+# A push to this branch measures the two commits below. It changes nothing.
+on:
+  push:
+    branches: ['keep/review-1736-acc1']
+permissions:
+  contents: read
+env:
+  HEAD_SHA: 404e885fcfe5e772c6798cc88348399682e5367b
+  PARENT_SHA: e03a3ff1ffbf1e7058a5e1359828a5671018aefc
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: head, ref: 404e885fcfe5e772c6798cc88348399682e5367b, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: parent, ref: e03a3ff1ffbf1e7058a5e1359828a5671018aefc, persist-credentials: false }
+      - name: Exact commits
+        run: |
+          git -C head rev-parse HEAD 'HEAD^{tree}'; git -C parent rev-parse HEAD 'HEAD^{tree}'
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$PARENT_SHA"
+          diff -r parent/native/android head/native/android || true
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; echo "P=$PWD/probe" >> "$GITHUB_ENV"; nproc; free -m
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+        with: { packages: 'platforms;android-37.0 build-tools;37.0.0' }
+      - id: robolectric
+        run: echo "sdks=$(cd head && node tools/ci-robolectric-sdks.ts)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-gradle-robolectric-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-none
+          restore-keys: |
+            android-gradle-robolectric-${{ runner.os }}-
+      - name: Compile both
+        run: |
+          set -o pipefail; mkdir -p ~/.m2/repository
+          for d in parent head; do (cd $d && native/android/gradlew --project-dir native/android --no-daemon :bakenative:compileDebugUnitTestKotlin :bakenative:compileDebugUnitTestJavaWithJavac 2>&1 | tail -5); done
+      - name: Parent, 3 runs
+        timeout-minutes: 20
+        run: bash probe/probe.sh parent parent 3 testDebugAllocation
+      - name: Head, 4 runs
+        timeout-minutes: 20
+        if: ${{ !cancelled() }}
+        run: bash probe/probe.sh head head 4 testDebugAllocation
+      - name: Head, all host tests once
+        timeout-minutes: 35
+        if: ${{ !cancelled() }}
+        run: bash probe/probe.sh head unit 1 testDebugUnitTest
+      - name: Control at the head must fail
+        timeout-minutes: 10
+        if: ${{ !cancelled() }}
+        run: bash probe/control.sh head control-head
+      - name: Control at the parent must fail
+        timeout-minutes: 10
+        if: ${{ !cancelled() }}
+        run: bash probe/control.sh parent control-parent
+      - name: Parent with 40 MB, to see a full cache (any result)
+        timeout-minutes: 12
+        if: ${{ !cancelled() }}
+        run: bash probe/probe.sh parent parent-40m 2 testDebugAllocation -XX:ReservedCodeCacheSize=40m || echo "a run failed"
+      - name: End state
+        if: ${{ !cancelled() }}
+        run: for d in head parent; do git -C $d rev-parse HEAD; git -C $d status --short --untracked-files=no; done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
