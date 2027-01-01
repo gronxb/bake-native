@@ -483,7 +483,7 @@ fn a_textarea_gets_the_number_of_a_field() {
         unsafe {
             let mut page = page("rtl", "");
             let area = page.doc.create_node(Tag::TextInput);
-            page.doc.set_attribute(area, "multiline", "true");
+            page.doc.set_attr(area, "multiline", Some("true"));
             page.doc.insert_node(page.parent, area, null_mut());
             page.doc.set_style(area, StyleKey::TextAlign, number, UNIT_POINT);
             page.doc.commit(400., 400.);
@@ -545,5 +545,41 @@ fn a_change_that_moves_no_text_sends_none() {
             let texts = page.doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetText { .. })).count();
             assert_eq!(texts, 0, "{what}");
         }
+    }
+}
+
+/// A text in a line stands where its paragraph puts the line. Its own word and direction put nothing anywhere, so a new
+/// word sends the paragraph only when that moves itself. A box in the line has lines of its own.
+#[test]
+fn a_word_of_a_text_in_a_line_sends_nothing() {
+    unsafe fn calls(page: &mut Page) -> (usize, usize) {
+        page.doc.host.calls.clear();
+        page.doc.commit(400., 400.);
+        let texts = page.doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetText { .. })).count();
+        (texts, page.doc.host.calls.len())
+    }
+    unsafe {
+        // The word stands in an rtl text in an ltr line: `left` and `start` are two sides there and one in the paragraph.
+        let mut of_parent = page("ltr", "");
+        of_parent.doc.set_class_list(of_parent.word, "rtl");
+        of_parent.doc.set_style(of_parent.parent, StyleKey::TextAlign, 0.5, UNIT_POINT);
+        of_parent.doc.commit(400., 400.);
+        of_parent.doc.set_style(of_parent.parent, StyleKey::TextAlign, 0.25, UNIT_POINT);
+        assert_eq!(calls(&mut of_parent).0, 0, "of the parent");
+
+        let mut own = page("ltr", "");
+        own.doc.set_style(own.word, StyleKey::TextAlign, 2.5, UNIT_POINT);
+        assert_eq!(calls(&mut own).0, 0, "its own");
+
+        // An older 0 below a class: the stylesheet has another word then, and the side is the same.
+        let mut older = page("ltr left", "");
+        older.doc.set_style(older.parent, StyleKey::TextAlign, 0., UNIT_POINT);
+        assert_eq!(calls(&mut older).0, 0, "an older 0 over a class");
+
+        let mut in_box = page("ltr", "");
+        in_box.doc.set_style(in_box.inline_box, StyleKey::Width, 100., UNIT_POINT);
+        in_box.doc.commit(400., 400.);
+        in_box.doc.set_style(in_box.inline_box, StyleKey::TextAlign, 2.5, UNIT_POINT);
+        assert!(calls(&mut in_box).1 > 0, "a box in the line moves its text");
     }
 }

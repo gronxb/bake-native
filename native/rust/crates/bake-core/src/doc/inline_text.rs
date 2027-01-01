@@ -55,6 +55,19 @@ pub(super) unsafe fn is_paragraph(n: &Node) -> bool {
             .all(|&c| (*c).kind == Tag::Text && ((*c).children.is_empty() || (*c).paragraph.is_some()))
 }
 
+/// Whether a text with this `display` is a box of its own in the line of its parent. Any other flows in the line.
+fn is_atomic(parent: &Node, n: &Node, display: u8) -> bool {
+    matches!(display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
+        || (parent.computed.display == DISPLAY_INLINE_FLEX && display == DISPLAY_BLOCK && !is_text_run(n))
+}
+
+/// Whether a text flows in a line of its parent, whose `text-align` says where the line stands. Its own moves nothing.
+pub(super) unsafe fn flows_in_a_line(n: &Node, display: u8) -> bool {
+    !n.parent.is_null()
+        && (*n.parent).paragraph.as_ref().is_some_and(|p| !p.plain)
+        && !is_atomic(&*n.parent, n, display)
+}
+
 #[derive(Default)]
 pub(crate) struct ParagraphState {
     pub(crate) layout: InlineLayout,
@@ -449,9 +462,7 @@ impl Builder {
             self.boxes.push(bx);
             // The cascade blockifies flex items. Keep anonymous runs in the
             // surrounding line so a preserved space before an item still advances.
-            if matches!(c.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
-                || (n.computed.display == DISPLAY_INLINE_FLEX && c.computed.display == DISPLAY_BLOCK && !is_text_run(c))
-            {
+            if is_atomic(n, c, c.computed.display) {
                 if let Some(i) = self.pending_space.take() {
                     self.state.runs[i].text.push(' ');
                 }

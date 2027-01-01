@@ -780,8 +780,8 @@ mod tests {
     fn a_text_has_its_side_in_rtl() {
         for (word, side) in [("left", 0), ("start", 2), ("center", 1), ("end", 0), ("right", 2)] {
             let mut doc = Doc::new_with_host(StudioHost, ());
-            doc.load_stylesheet(&format!(".t {{ direction: rtl; text-align: {word} }}"));
             unsafe {
+                doc.load_stylesheet(&format!(".t {{ direction: rtl; text-align: {word} }}"));
                 let node = doc.create_node(Tag::Text);
                 doc.set_class_list(node, "t");
                 doc.set_text(node, "words");
