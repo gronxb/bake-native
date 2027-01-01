@@ -1,0 +1,43 @@
+# Checks that a name follows the element it comes from, against the parent. It is on this branch only.
+name: Names from another element
+on:
+  push:
+    branches: ['keep/1748-names*']
+permissions:
+  contents: read
+env:
+  BASE: e03a3ff1ffbf1e7058a5e1359828a5671018aefc
+  RED: f4e0f29ced9087f69c550992fd71d46266aba7ba
+  CHANGE: f8341a52c534eb7cacc6f3c90f16427a7bbe41c6
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../red "$RED"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head red par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The new test without the repair
+        if: ${{ github.job == 'tests' }}
+        run: |
+          cd red/native/rust; set +e
+          cargo test --locked -p bake-core --features url-ffi --test label_references 2>&1 | tee "$RUNNER_TEMP/red.log"
+          [ "$(grep -c '^test .* FAILED' "$RUNNER_TEMP/red.log")" = 4 ]
+      - name: The same test with it
+        if: ${{ !cancelled() && github.job == 'tests' }}
+        run: cd head/native/rust && cargo test --locked -p bake-core --features url-ffi --test label_references -- --nocapture
+      - name: bake-core, bake-abi, bake-host-android
+        if: ${{ !cancelled() && github.job == 'tests' }}
+        run: |
+          cd head/native/rust
+          cargo test --locked --no-fail-fast -p bake-core --features url-ffi; a=$?
+          cargo test --locked --no-fail-fast -p bake-abi -p bake-host-android && test $a = 0
