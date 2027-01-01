@@ -1,0 +1,15 @@
+
+#[test]
+fn dbg_again() {
+    let items = TREES[5].1;
+    for (look, rule) in [(".k { display: grid }", ".t { display: inline-block }"), (".o { display: grid }", ".t { display: inline-block }"), (".k { display: grid }", ".t { display: flex }"), (".k { display: grid }", ".t { color: red }")] { unsafe {
+        let rule = format!("@container (min-width: 150px) {{ {rule} }}");
+        let mut live = open(&[look, ".k { container-type: inline-size }", &rule], items, WIDE);
+        println!("DBG {look} {rule} first {:?}", drawn(&live.doc));
+        for h in [479., 480., 479.] {
+            live.doc.host.calls.clear();
+            live.doc.commit(WIDE, h);
+            println!("DBG {h} sizes {:?} calls {:?}", live.nodes.iter().map(|&n| ((*n).container_size, (*n).computed.display, (*n).paragraph.is_some())).collect::<Vec<_>>(), live.doc.host.calls);
+        }
+    } }
+}

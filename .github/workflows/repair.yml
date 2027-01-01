@@ -1,0 +1,48 @@
+# Not for main. Tests and review probes of one exact commit. Nothing secret.
+name: Unchanged texts, repaired
+on:
+  push:
+    branches: [keep/1728-containers-p1]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  states:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: a706f79e7f9d9d056d91f3710316b36a59f35fae, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 5db6c3c6c4e422d82758742f3aa2d460c2d81c8b, path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 713212837a43b44c53ee60032887031ba75a2463, path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent old; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse HEAD)" = a706f79e7f9d9d056d91f3710316b36a59f35fae
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version; nproc
+          mkdir -p "$RUNNER_TEMP/logs"; W=$PWD; cp -r head head-i; for d in head-i parent old; do cp probes/probe/*.rs $d/native/rust/crates/bake-core/tests/; done
+          for d in parent old; do cp head/native/rust/crates/bake-core/tests/{text_follows_its_box,text_sent_once,container_parts,container_rooms}.rs $d/native/rust/crates/bake-core/tests/; cp head/native/rust/crates/bake-core/tests/fixtures/container-* $d/native/rust/crates/bake-core/tests/fixtures/; done
+          printf '#!/bin/bash\nfind "$1" -type f -perm -u+x -name "$2-*" ! -name "*.d" | head -1\n' > "$RUNNER_TEMP/exe"; chmod +x "$RUNNER_TEMP/exe"
+          { echo "W=$W"; echo "L=$RUNNER_TEMP/logs"; echo "P=$W/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with: { ref: 9f4e8d05950ca20eca8a53deb6cb535e6dbfbc55, path: boat, persist-credentials: false }
+      - name: Boxes
+        run: |
+          for d in head-i parent; do (cd "$W/$d/native/rust"; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_boat > "$L/build-$d.log" 2>&1 || { grep -E "^error" -A12 "$L/build-$d.log" | head -80; exit 1; }) & done; wait
+          for d in head-i parent; do echo "== $d"; RV_LIST=801091,801880,802024,802435,802950,803636 "$("$T/exe" "$T/t-$d" rv_boat)" --exact rv_boxes --nocapture 2>&1 | tee "$L/boxes-$d.txt"; done
+          for s in head-i parent; do for f in 800000 801000 802000 803000; do RV_MODE=web RV_TAIL=1 RV_FROM=$f RV_SEEDS=1000 RV_OUT="$L/r-${s%-i}-$f.jsonl" "$("$T/exe" "$T/t-$s" rv_boat)" --exact rv_seq > /dev/null 2>&1 & done; done; wait
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-states, path: '${{ runner.temp }}/logs', retention-days: 7 }
