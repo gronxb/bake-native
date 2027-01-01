@@ -29,6 +29,14 @@ pub(crate) fn eval_pseudo_content(items: &[ContentItem], host: &Node) -> String 
     out
 }
 
+impl Node {
+    /// The text that stands in this element itself. Between `::before` and `::after` an anonymous child has it.
+    pub(crate) unsafe fn text_outside_children(&self) -> Option<&str> {
+        let in_child = self.children.iter().any(|&c| (*c).generated == Some(GeneratedKind::AnonymousText));
+        self.text.as_deref().filter(|_| !in_child)
+    }
+}
+
 impl DocCore {
     /// Generated boxes participate in layout and painting, but never selector traversal.
     pub(super) unsafe fn sync_pseudos(
