@@ -1,0 +1,67 @@
+name: Acceptance probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1749-acc1']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+  LANDED: 2b96f6cbaef17bba65f9b0297bd9caa050062d57
+  PARENT: 0e0978fc42607457484710787093aaa4a3902461
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 2b96f6cbaef17bba65f9b0297bd9caa050062d57, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 0e0978fc42607457484710787093aaa4a3902461, path: acc-parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: acc-probe, persist-credentials: false }
+      - name: Commits
+        run: |
+          mv acc-parent "$RUNNER_TEMP/parent"; mv acc-probe/probe "$RUNNER_TEMP/probe"; rm -rf acc-probe
+          test "$(git rev-parse HEAD)" = "$LANDED"; test "$(git -C "$RUNNER_TEMP/parent" rev-parse HEAD)" = "$PARENT"
+          git rev-parse HEAD 'HEAD^{tree}'; git -C "$RUNNER_TEMP/parent" rev-parse HEAD 'HEAD^{tree}'
+          cp -r native/rust "$RUNNER_TEMP/landed-rust-src"
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; echo "ACC=$RUNNER_TEMP/probe" >> "$GITHUB_ENV"
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Values, taps, calls and the tests of the change, landed and parent
+        run: |
+          cd "$RUNNER_TEMP/parent/native/rust/crates"; S="$RUNNER_TEMP/landed-rust-src/crates"
+          cp "$S/bake-core/tests/main_pointer.rs" "$S/bake-core/tests/touch_press.rs" bake-core/tests/; cp "$S/bake-core/tests/support/main_pointer.rs" bake-core/tests/support/
+          cp "$S/bake-abi/src/native_host_tests.rs" bake-abi/src/; cp "$S/bake-host-android/src/batch/tests.rs" bake-host-android/src/batch/; cp "$S/bake-host-android/src/batch/tests/main_pointer.rs" bake-host-android/src/batch/tests/
+          cp "$S/bake-wasm/src/host.rs" bake-wasm/src/
+          git status --short
+          bash "$ACC/rust.sh" "$RUNNER_TEMP/parent" > "$L/parent.log" 2>&1 & a=$!
+          bash "$ACC/rust.sh" "$GITHUB_WORKSPACE" > "$L/landed.log" 2>&1 & b=$!
+          (cd "$GITHUB_WORKSPACE" && pnpm --filter @bake-native/e2e-tests exec playwright install chromium > "$L/browser.log" 2>&1) & c=$!
+          wait $a; wait $b; wait $c
+          for s in landed parent; do echo "==== $s"; grep -E '^ACC|^test |^test result|^error|panicked|left:|right:' "$L/$s.log" | cut -c1-400; done
+      - name: Wrong constants turn the phone tests red
+        run: |
+          cd native/rust
+          sed -i 's/const HAS_FINE_POINTER: bool = false;/const HAS_FINE_POINTER: bool = true;/' crates/bake-host/src/c_vtable.rs crates/bake-host-android/src/batch/bridge.rs
+          git diff --stat -- crates/bake-host crates/bake-host-android/src/batch/bridge.rs
+          cargo test --locked --no-fail-fast -p bake-abi -p bake-host-android --lib -- answers_for > "$L/mutant.log" 2>&1 || true
+          grep -E '^test |^test result|^error|panicked|left:|right:' "$L/mutant.log"
+          git checkout -q -- crates/bake-host crates/bake-host-android/src/batch/bridge.rs
+      - name: Comparison tools, landed and with the product files of the parent
+        run: |
+          pnpm build > "$L/build.log" 2>&1
+          bash "$ACC/js.sh" > "$L/js-landed.log" || true
+          for f in packages/cli/internal/verify-capture.ts tests/e2e/parity5/web.ts tests/e2e/support/visual-parity/chromium-pool.ts tests/e2e/support/visual-parity/runner.ts; do cp "$RUNNER_TEMP/parent/$f" "$f"; done
+          bash "$ACC/js.sh" > "$L/js-parent.log" || true
+          for s in landed parent; do echo "==== $s"; grep -E '✓|×|✗|Tests |Test Files|AssertionError' "$L/js-$s.log" | cut -c1-250; done
+      - name: What was expected
+        run: python3 -I "$ACC/expect.py" "$L"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
