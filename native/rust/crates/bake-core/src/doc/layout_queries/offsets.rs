@@ -44,7 +44,9 @@ impl DocCore {
         }
         let parent = self.offset_parent(node);
         let (x, y) = self.offset_from(node, parent);
-        let (sticky_x, sticky_y) = sticky_offset_for_node(node);
+        // A hold of the page undoes its scrolling.
+        let ((sticky_x, sticky_y), held) = (sticky_offset_for_node(node), self.held_on_page(node));
+        let (sticky_x, sticky_y) = (if held.0 { 0. } else { sticky_x }, if held.1 { 0. } else { sticky_y });
         let x = x + first_piece(node) - parent.as_ref().map_or(0., |parent| first_piece(parent));
         // The offsets count from the padding edge of a block, but from the corner of a piece of a line and of `<body>`.
         let [top, _, _, left] = match parent.as_ref() {

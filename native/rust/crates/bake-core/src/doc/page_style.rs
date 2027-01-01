@@ -4,7 +4,7 @@
 use super::*;
 use crate::css_bridge::{PageLooks, page_box_style, page_looks};
 use crate::events::{TOP_LAYER_STATES, local_transform};
-use crate::layout::{PageStyles, PlacedFrom, Sides, page_holder};
+use crate::layout::{PageHolds, PageStyles, PlacedFrom, Sides, page_holder};
 use crate::node::GeneratedKind;
 use crate::style::StyleSpecified;
 
@@ -29,6 +29,16 @@ pub struct PageExtent {
     pub scrolls_sideways: bool,
 }
 
+/// [`PageExtent`] from the last layout, before the content is moved to the right.
+struct PageReach {
+    sides: Sides,
+    /// Where the boxes of its content end.
+    content: f32,
+    /// How far `html` and a `body` scroll by themselves, sideways and down. Only for a page with such a `body`.
+    html: (f32, f32),
+    body: (f32, f32),
+}
+
 /// How far the children of the page reach, by what each is placed from: [`PlacedFrom`] in its order.
 #[derive(Default)]
 struct PageEnds {
@@ -41,6 +51,30 @@ struct PageEnds {
     alone_sides: Option<Sides>,
     /// Where the lowest box of the content ends, without what runs out of it.
     content: f32,
+}
+
+/// The corner from which something scrolls: what ends to the right of `right` counts, or begins to the left of `left`.
+#[derive(Clone, Copy)]
+struct Start {
+    left: f32,
+    right: f32,
+    top: f32,
+}
+
+impl PageEnds {
+    /// All of it, with the boxes of the page itself. Nothing scrolls to what ends above the page or before its start, which
+    /// is at `start`. That goes for all that the page holds as one. `wraps`: the root shows it anyway. `none`: nothing counts.
+    fn all(&self, boxes: Sides, wraps: bool, start: Start, none: Sides) -> Sides {
+        let held = self.held.map_or(boxes, |held| held.join(boxes));
+        let is_below = wraps || held.down > start.top;
+        let is_beside = wraps || held.right > start.right || held.left < start.left;
+        let held = Sides {
+            left: if is_below { held.left } else { none.left },
+            right: if is_below { held.right } else { none.right },
+            down: if is_beside { held.down } else { none.down },
+        };
+        held.join(self.alone_sides.unwrap_or(none))
+    }
 }
 
 /// What a child lies in.
@@ -136,7 +170,7 @@ impl DocCore {
         if self.root.is_null() {
             return PageExtent::default();
         }
-        let Some((sides, content)) = self.page_sides() else { return PageExtent::default() };
+        let Some(PageReach { sides, content, .. }) = self.page_reach() else { return PageExtent::default() };
         PageExtent {
             // To the left it scrolls as far as the layout has moved its content to the right.
             width: if self.reads_from_right() {
@@ -157,7 +191,7 @@ impl DocCore {
         if run == self.layout.runs {
             return last;
         }
-        let left = self.page_sides().map_or(0., |(sides, _)| sides.left.min(0.));
+        let left = self.page_reach().map_or(0., |page| page.sides.left.min(0.));
         // The sum of the places can miss a whole pixel by less than the smallest step of the layout.
         let start = (f64::from(-self.layout.grid().device(left)) + 1. / 128.).floor();
         self.page_start.set((self.layout.runs, start));
@@ -225,6 +259,10 @@ impl DocCore {
         }
         let (spread, limit) = (self.layout.spread((*node).layout_id), (*root).scroll_limit);
         let (w, h) = (self.viewport_w, self.viewport_h);
+        // There the page does not end where its content does.
+        if self.layout.body_scrolls() {
+            return true;
+        }
         own.into_iter().flatten().any(|own| {
             let (left, top, right, down) = bounds_of(Transform2D::multiply(around, own), spread);
             let sideways = if self.reads_from_right() {
@@ -252,39 +290,76 @@ impl DocCore {
         !self.wraps_content && self.layout.page_on_window()
     }
 
-    /// How far the page reaches by the last layout, before its content is moved to the right, and where the boxes of its
-    /// content end. None: it cannot scroll.
-    unsafe fn page_sides(&self) -> Option<(Sides, f32)> {
-        if self.is_on_window() && !self.layout.body_scrolls() {
+    /// How far the page reaches by the last layout. None: it cannot scroll. A `body` that scrolls by itself scrolls after
+    /// `html`, each as far as its own content goes from its own edges, and the page goes as far as both together.
+    unsafe fn page_reach(&self) -> Option<PageReach> {
+        let wraps = self.wraps_content;
+        // Such a root shows all that is in it.
+        let port = if wraps { None } else { self.layout.body_port() };
+        if self.is_on_window() && port.is_none() {
             return None;
         }
-        let wraps = self.wraps_content;
         let kinds = [PlacedFrom::Flow, PlacedFrom::Absolute, PlacedFrom::Fixed];
-        let mut ends = PageEnds::default();
-        if wraps {
-            ends.reach = [Sides::ALL, Sides::ALL, Sides::default()];
-        } else {
-            ends.reach = kinds.map(|from| self.layout.page_reach(from));
-            ends.scroller = kinds.map(|from| self.layout.page_scroller(from));
-        }
-        let around = Around { at: Transform2D::IDENTITY, kind: 0, cut: Sides::ALL, is_inside: false };
-        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], around, &mut ends);
-        for (kind, from) in kinds.into_iter().enumerate().skip(1) {
-            for node in self.placed_by_page(from) {
-                self.extend_page_by_placed(node, Around { kind, ..around }, &mut ends);
+        // What `html` scrolls to, and `body`.
+        let mut ends = [PageEnds::default(), PageEnds::default()];
+        for ends in &mut ends {
+            if wraps {
+                ends.reach = [Sides::ALL, Sides::ALL, Sides::default()];
+            } else {
+                ends.reach = kinds.map(|from| self.layout.page_reach(from));
+                ends.scroller = kinds.map(|from| self.layout.page_scroller(from));
             }
         }
-        // Nothing scrolls to what ends above the page or before its start. That goes for all that the page holds as one.
+        let part = kinds.map(|from| usize::from(port.is_some() && self.layout.scrolls_in_body(from)));
+        let around = Around { at: Transform2D::IDENTITY, kind: 0, cut: Sides::ALL, is_inside: false };
+        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], around, &mut ends[part[0]]);
+        for (kind, from) in kinds.into_iter().enumerate().skip(1) {
+            for node in self.placed_by_page(from) {
+                self.extend_page_by_placed(node, Around { kind, ..around }, &mut ends[part[kind]]);
+            }
+        }
         let boxes = self.layout.page_boxes_sides();
-        let held = ends.held.map_or(boxes, |held| held.join(boxes));
-        let is_below = wraps || held.down > 0.;
-        let is_beside = wraps || self.reads_from_right() || held.right > 0.;
-        let held = Sides {
-            left: if is_below { held.left } else { 0. },
-            right: if is_below { held.right } else { 0. },
-            down: if is_beside { held.down } else { 0. },
-        };
-        Some((held.join(ends.alone_sides.unwrap_or_default()).join(self.layout.html_sides()), ends.content))
+        let from_right = self.reads_from_right();
+        let window = if from_right { (f32::INFINITY, f32::INFINITY) } else { (f32::NEG_INFINITY, 0.) };
+        let window = Start { left: window.0, right: window.1, top: 0. };
+        let content = ends[0].content.max(ends[1].content);
+        let [html, body] = ends;
+        let mut sides = html.all(boxes[0], wraps, window, Sides::default()).join(self.layout.html_sides());
+        let Some(port) = port else { return Some(PageReach { sides, content, html: (0., 0.), body: (0., 0.) }) };
+        let start = if port.from_right { (port.edges.right, f32::INFINITY) } else { (f32::NEG_INFINITY, port.edges.left) };
+        let inside = body.all(boxes[1], false, Start { left: start.0, right: start.1, top: port.top }, Sides::NONE);
+        let mut range = port.range(inside.join(self.layout.body_flow()));
+        // The page has one start.
+        if port.from_right != from_right {
+            range.0 = 0.;
+        }
+        if !port.is_on_window {
+            sides = sides.join(inside.cut(port.edges));
+        }
+        if !self.is_on_window() {
+            sides.down = sides.down.max(self.layout.html_end());
+        }
+        let (w, h) = (self.viewport_w, self.viewport_h);
+        let html = (if from_right { -sides.left } else { sides.right - w }.max(0.), (sides.down - h).max(0.));
+        if range.0 > 0. {
+            sides.left = if from_right { -html.0 - range.0 } else { sides.left };
+            sides.right = if from_right { sides.right } else { w + html.0 + range.0 };
+        }
+        if range.1 > 0. {
+            sides.down = h + html.1 + range.1;
+        }
+        Some(PageReach { sides, content, html, body: range })
+    }
+
+    /// Which boxes stay in the window while the page scrolls. The last layout and the transforms of now decide.
+    pub(super) unsafe fn page_holds_now(&self) -> PageHolds {
+        if !self.layout.page_has_limits() || self.wraps_content {
+            return PageHolds::default();
+        }
+        let (html, body) = self.page_reach().map_or_else(Default::default, |page| (page.html, page.body));
+        // Less than a device pixel is no way to scroll.
+        let scrolls = |way: f32| self.layout.grid().device(way) >= 1. - 1. / 128.;
+        self.layout.page_holds((scrolls(html.0), scrolls(html.1)), (scrolls(body.0), scrolls(body.1)))
     }
 
     /// The boxes that the page itself places from `from`, absolute or fixed, however deep they are. The boxes around one
@@ -437,6 +512,7 @@ impl DocCore {
                 self.layout_state.invalidate();
                 (*self.root).dirty |= DIRTY_LAYOUT;
             }
+            (*self.root).page_holds_fixed = self.layout.page_holds_fixed();
             let looks = css.map_or([None, None, None], page_looks);
             self.sync_page_boxes(&looks);
             self.page_style = Some(PageStyle { from, styles, holds_sideways, looks });

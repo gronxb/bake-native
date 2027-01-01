@@ -101,10 +101,16 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let root = self.root;
         if self.page_start_moved() {
-            let page = Frame { x: 0., y: 0., w: self.viewport_w, h: self.viewport_h };
-            self.apply_tree_inner(root, false, true, false, (0., 0.), (0., 0.), page, (0., 0.), stats);
+            self.apply_page_again(stats);
         }
         self.limit_scroll(root, false, false);
+        self.settle_page_holds(stats);
+    }
+
+    /// Gives all in the page its place again, without a layout.
+    pub(super) unsafe fn apply_page_again(&mut self, stats: &mut CommitStats) {
+        let page = Frame { x: 0., y: 0., w: self.viewport_w, h: self.viewport_h };
+        self.apply_tree_inner(self.root, false, true, false, (0., 0.), (0., 0.), page, (0., 0.), stats);
     }
 
     /// Gives the host the transform of `node`. Whether it got one. Kept out of the walk over all boxes, which most leave at once.
@@ -435,8 +441,7 @@ impl<H: NativeHostConfig> Doc<H> {
             inline_changed |= insets_moved
                 && (*node).paragraph.as_ref().is_some_and(|p| !p.box_paint.is_empty())
                 && (old_insets[0], old_insets[3]) != (snapped_insets[0], snapped_insets[3]);
-            // Compute sticky/fixed constraint upfront. Clear obsolete constraints BEFORE `set_visual`
-            // so native hosts drop sticky Z floors before resetting `translationZ`/`zPosition` to 0.
+            // An obsolete constraint goes first.
             let sticky = if window_modal
                 || ((*node).computed.position == POSITION_FIXED && has_fixed_cb_ancestor(node))
             {
@@ -457,6 +462,7 @@ impl<H: NativeHostConfig> Doc<H> {
                     &(*node).computed, in_port(my_in_scroll), in_port(sticky_limit), size, insets,
                 )
             };
+            let sticky = if window_modal { None } else { self.hold_on_page(node, sticky, my_in_scroll) };
             if sticky.is_none() {
                 stats.host_calls += self.clear_sticky(node);
             }

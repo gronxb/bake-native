@@ -81,6 +81,8 @@ pub struct Node {
     pub doc: *mut c_void,
     pub kind: Tag,
     pub is_root: bool,
+    /// On the root: whether `html`, `body` or `#root` holds the fixed boxes in it, and not the window.
+    pub(crate) page_holds_fixed: bool,
     /// The host shows this page on a screen of its own, over the root's page.
     pub(crate) on_own_screen: bool,
     /// Somebody asked for the colour of this page, or of one in it (`doc::page_background`).
@@ -232,6 +234,7 @@ impl Node {
             doc,
             kind,
             is_root,
+            page_holds_fixed: false,
             on_own_screen: false,
             page_asked: Default::default(),
             parent: std::ptr::null_mut(),

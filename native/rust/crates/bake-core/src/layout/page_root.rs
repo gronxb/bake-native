@@ -34,6 +34,8 @@ pub(crate) struct Sides {
 impl Sides {
     /// Cuts nothing off.
     pub(crate) const ALL: Self = Self { left: f32::NEG_INFINITY, right: f32::INFINITY, down: f32::INFINITY };
+    /// Goes nowhere.
+    pub(crate) const NONE: Self = Self { left: f32::INFINITY, right: f32::NEG_INFINITY, down: f32::NEG_INFINITY };
 
     pub(crate) fn cut(self, by: Self) -> Self {
         Self { left: self.left.max(by.left), right: self.right.min(by.right), down: self.down.min(by.down) }
@@ -45,10 +47,10 @@ impl Sides {
 }
 
 pub(super) struct PageBoxes {
-    window: LayoutNodeId,
-    ids: [LayoutNodeId; 3],
+    pub(super) window: LayoutNodeId,
+    pub(super) ids: [LayoutNodeId; 3],
     /// Which box holds the children of the root: `#root`, or the box around a `#root` with `display: contents`.
-    holder: usize,
+    pub(super) holder: usize,
     /// Whether `body` has a box (not `display: contents`).
     body: bool,
     hidden: bool,
@@ -56,13 +58,18 @@ pub(super) struct PageBoxes {
     grows: bool,
     /// Whether `body` cuts off what runs out of it, sideways and below (`overflow` that the window did not take).
     cuts: (bool, bool),
-    /// Whether `body` scrolls by itself, sideways and down. What is in it moves the page instead, except the box of `#root`.
-    scrolls: (bool, bool),
+    /// Whether `body` scrolls by itself, sideways and down. What is in it moves the page instead.
+    pub(super) scrolls: (bool, bool),
     /// Whether `body` cuts or scrolls, or one of the three is `position: fixed`. On nearly every page nothing asks further.
-    limits: bool,
+    pub(super) limits: bool,
 }
 
 impl PageBoxes {
+    /// Whether `body` scrolls by itself.
+    pub(super) fn scrolls_body(&self) -> bool {
+        self.scrolls != (false, false)
+    }
+
     /// The boxes from `before` outwards.
     fn around(&self, before: usize) -> impl Iterator<Item = usize> + '_ {
         (0..before).rev().filter(|&i| i != 1 || self.body)
@@ -187,7 +194,7 @@ impl TaffyLayout {
         })
     }
 
-    fn page_box_offset(&self, page: &PageBoxes, from: PlacedFrom, before: usize) -> (f64, f64) {
+    pub(super) fn page_box_offset(&self, page: &PageBoxes, from: PlacedFrom, before: usize) -> (f64, f64) {
         let Some(i) = self.page_box_of(page, from, before) else { return (0., 0.) };
         let (x, y) = self.around_page_box(page, i);
         self.tree.layout(page.ids[i]).map_or((x, y), |l| (x + f64::from(l.location.x), y + f64::from(l.location.y)))
@@ -199,7 +206,7 @@ impl TaffyLayout {
     }
 
     /// What box `i` of the page is placed from.
-    fn placed_from(&self, page: &PageBoxes, i: usize) -> PlacedFrom {
+    pub(super) fn placed_from(&self, page: &PageBoxes, i: usize) -> PlacedFrom {
         match self.tree.style(page.ids[i]).map(|style| style.position) {
             Ok(Position::Absolute) => PlacedFrom::Absolute,
             Ok(Position::Fixed) => PlacedFrom::Fixed,
@@ -209,7 +216,7 @@ impl TaffyLayout {
 
     /// Goes from what is placed from `from` in the boxes before `before` outwards, from containing block to containing
     /// block. Whether that leads through `body`, and whether it ends at the window itself, which does not scroll.
-    fn page_chain(&self, page: &PageBoxes, mut from: PlacedFrom, mut before: usize) -> (bool, bool) {
+    pub(super) fn page_chain(&self, page: &PageBoxes, mut from: PlacedFrom, mut before: usize) -> (bool, bool) {
         let mut in_body = false;
         while let Some(i) = self.page_box_of(page, from, before) {
             in_body |= i == 1;
@@ -218,8 +225,8 @@ impl TaffyLayout {
         (in_body, from == PlacedFrom::Fixed)
     }
 
-    /// How far the children of the page that are placed from `from` can make it scroll: to the end of a `body` that cuts
-    /// them off, not at all in a box that is fixed to the window, else as far as they go. A child whose containing block
+    /// How far the children of the page that are placed from `from` can make it scroll, or the `body` around them: to the
+    /// end of a `body` that cuts them off, not at all in a box that is fixed to the window, else as far as they go. A child whose containing block
     /// lies outside `body` is not cut (CSS Overflow §3).
     pub(crate) fn page_reach(&self, from: PlacedFrom) -> Sides {
         let Some(page) = &self.page else { return if from == PlacedFrom::Fixed { Sides::default() } else { Sides::ALL } };
@@ -227,18 +234,8 @@ impl TaffyLayout {
             return Sides::ALL;
         }
         match self.page_chain(page, from, page.holder + 1) {
-            // What a `body` scrolls by itself moves the page also when `body` does not. Without a range of its own it ends at
-            // the window: nobody can go to what hangs below.
-            (true, true) if page.scrolls != (false, false) => {
-                let (cut, window) = (self.body_cut(page), self.frame(page.window));
-                let own = self.body_range(page);
-                let (sideways, down) = (own.0 > 0., own.1 > 0.);
-                cut.cut(Sides {
-                    left: if sideways { f32::NEG_INFINITY } else { 0. },
-                    right: if sideways { f32::INFINITY } else { window.w },
-                    down: if down { f32::INFINITY } else { window.h },
-                })
-            }
+            // `body` scrolls to it, also where the window holds `body`.
+            (true, _) if page.scrolls_body() => self.body_cut(page),
             (_, true) => Sides::default(),
             (true, _) => self.body_cut(page),
             _ => Sides::ALL,
@@ -275,10 +272,10 @@ impl TaffyLayout {
     }
 
     /// Where `body` cuts off what runs out of it. One that scrolls by itself cuts nothing where it scrolls to.
-    /// In one without an area nobody sees a thing.
+    /// One without an area that cuts both ways shows nothing.
     fn body_cut(&self, page: &PageBoxes) -> Sides {
         let has_area = self.tree.layout(page.ids[1]).is_ok_and(|l| l.size.width > 0. && l.size.height > 0.);
-        if !has_area && (page.cuts.0 || page.scrolls.0) && (page.cuts.1 || page.scrolls.1) {
+        if !has_area && page.cuts == (true, true) {
             return Sides::default();
         }
         let mut cut = self.page_box_sides(page, 1);
@@ -299,14 +296,8 @@ impl TaffyLayout {
         self.starts_at_end(page.ids[1]).0
     }
 
-    /// How far `body` scrolls by itself, sideways and down.
-    fn body_range(&self, page: &PageBoxes) -> (f32, f32) {
-        let range = self.tree.layout(page.ids[1]).map_or((0., 0.), |l| (self.grid.css(l.scroll_width()), self.grid.css(l.scroll_height())));
-        (if page.scrolls.0 { range.0 } else { 0. }, if page.scrolls.1 { range.1 } else { 0. })
-    }
-
     /// Where box `i` of the page lies in the window.
-    fn page_box_sides(&self, page: &PageBoxes, i: usize) -> Sides {
+    pub(super) fn page_box_sides(&self, page: &PageBoxes, i: usize) -> Sides {
         let (x, y) = self.around_page_box(page, i);
         self.tree.layout(page.ids[i]).map_or(Sides::default(), |l| {
             let css = |from: f64, at: f32, size: f32| self.grid.exact(from + f64::from(at) + f64::from(size)) as f32;
@@ -357,42 +348,37 @@ impl TaffyLayout {
         Sides { left: self.frame(page.window).w - width, right: width, down: 0. }
     }
 
-    /// How far the boxes of the page itself make it scroll. One without an area counts only together with what runs out of
-    /// it.
-    pub(crate) fn page_boxes_sides(&self) -> Sides {
-        let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return Sides::default() };
-        (0..=page.holder).filter(|&i| i != 1 || page.body).fold(Sides::default(), |sides, i| {
-            let from = self.placed_from(page, i);
-            let (in_body, on_window) = self.page_chain(page, from, i);
-            let Ok(l) = self.tree.layout(page.ids[i]) else { return sides };
+    /// How far the boxes of the page itself make it scroll, and how far the one in a `body` that scrolls by itself makes
+    /// that scroll. One without an area counts only together with what runs out of it.
+    pub(crate) fn page_boxes_sides(&self) -> [Sides; 2] {
+        let mut sides = [Sides::default(), Sides::NONE];
+        let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return sides };
+        for i in (0..=page.holder).filter(|&i| i != 1 || page.body) {
+            let (in_body, on_window) = self.page_chain(page, self.placed_from(page, i), i);
+            let scrolls_in_body = in_body && page.scrolls_body();
+            let Ok(l) = self.tree.layout(page.ids[i]) else { continue };
             let over = &l.scrollable_overflow_rect;
-            let cuts = i == 1 && (page.cuts != (false, false) || page.scrolls != (false, false));
+            let cuts = i == 1 && (page.cuts != (false, false) || page.scrolls_body());
             let spill = if cuts { (0., 0.) } else { (over.right() - over.left(), over.bottom() - over.top()) };
-            if on_window || l.size.width.max(spill.0) <= 0. || l.size.height.max(spill.1) <= 0. {
-                return sides;
+            if on_window && !scrolls_in_body || l.size.width.max(spill.0) <= 0. || l.size.height.max(spill.1) <= 0. {
+                continue;
             }
-            let mut this = self.page_box_sides(page, i);
-            if !in_body {
-                return sides.join(this);
-            }
-            // A `body` that scrolls by itself goes to the end of `#root` with the margin, and then shows its padding.
-            if from == PlacedFrom::Flow && let Ok(body) = self.tree.layout(page.ids[1]) {
-                if page.scrolls.0 && self.body_from_right(page) {
-                    this.left -= self.grid.css(l.margin.left + body.padding.left);
-                } else if page.scrolls.0 {
-                    this.right += self.grid.css(l.margin.right + body.padding.right);
-                }
-                if page.scrolls.1 {
-                    this.down += self.grid.css(l.margin.bottom + body.padding.bottom);
-                }
-            }
-            sides.join(this.cut(self.body_cut(page)))
-        })
+            let this = self.page_box_sides(page, i);
+            let part = &mut sides[usize::from(scrolls_in_body)];
+            *part = part.join(if in_body { this.cut(self.body_cut(page)) } else { this });
+        }
+        sides
+    }
+
+    /// Where `html` ends with its margin.
+    pub(crate) fn html_end(&self) -> f32 {
+        let html = self.page.as_ref().and_then(|page| self.tree.layout(page.ids[0]).ok());
+        html.map_or(0., |l| self.grid.css(l.location.y + l.size.height + l.margin.bottom))
     }
 
     /// Whether `body` scrolls by itself.
     pub(crate) fn body_scrolls(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.scrolls != (false, false))
+        self.page.as_ref().is_some_and(PageBoxes::scrolls_body)
     }
 
     /// Whether `html` is fixed to the window, so that it does not scroll.
@@ -410,6 +396,11 @@ impl TaffyLayout {
     pub(crate) fn page_box_holds_fixed(&self, i: usize) -> bool {
         let style = self.page.as_ref().and_then(|page| self.tree.style(page.ids[i]).ok());
         style.is_some_and(|style| style.is_containing_block().fixed)
+    }
+
+    /// Whether a box of the page holds the fixed children of the page.
+    pub(crate) fn page_holds_fixed(&self) -> bool {
+        self.page.as_ref().is_some_and(|page| self.page_box_of(page, PlacedFrom::Fixed, page.holder + 1).is_some())
     }
 
     /// As [`Self::page_offset`], for a box of the page itself.
@@ -440,7 +431,7 @@ impl TaffyLayout {
     pub(crate) fn page_end(&self, reach: f32, content: f32, window: f32, wraps: bool) -> f32 {
         let Some(page) = &self.page else { return if reach > window { reach } else { content } };
         let Ok(l) = self.tree.layout(page.ids[0]) else { return reach };
-        let end = self.grid.css(l.location.y + l.size.height + l.margin.bottom);
+        let end = self.html_end();
         if end.max(reach) > window || page.grows && wraps {
             return end.max(reach);
         }

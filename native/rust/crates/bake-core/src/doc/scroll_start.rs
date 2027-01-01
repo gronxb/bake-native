@@ -67,7 +67,7 @@ impl DocCore {
     pub(super) unsafe fn shift_of(&self, node: *const Node) -> (f64, f64) {
         let position = (*node).computed.position;
         let holder = Self::holder_of(node);
-        if holder.is_null() || (*holder).is_root && position == POSITION_FIXED {
+        if holder.is_null() || (*holder).is_root && position == POSITION_FIXED && !(*holder).page_holds_fixed {
             return (0., 0.);
         }
         self.content_shift(holder)

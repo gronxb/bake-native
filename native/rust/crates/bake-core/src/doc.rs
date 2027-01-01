@@ -49,6 +49,7 @@ pub use overlays::HostOverlayEntry;
 mod page_appearance;
 pub use page_appearance::PageLook;
 mod page_background;
+mod page_hold;
 mod page_style;
 pub use page_style::PageExtent;
 mod paint;
@@ -238,6 +239,8 @@ pub struct DocCore {
     refresh_writes: Vec<refresh::RefreshWrite>,
     page_background: page_background::PageBackground,
     page_style: Option<page_style::PageStyle>,
+    /// The boxes that the hosts hold in the window.
+    page_holds: crate::layout::PageHolds,
     /// See `page_start`: the layout it is from, and the answer.
     page_start: std::cell::Cell<(u64, f64)>,
     /// A commit without a layout changed a transform, which can move the end of the page.
@@ -333,6 +336,7 @@ impl DocCore {
             refresh_writes: Vec::new(),
             page_background: Default::default(),
             page_style: None,
+            page_holds: Default::default(),
             page_start: Default::default(),
             transform_changed: false,
             animated_transforms: vec![],
@@ -449,7 +453,7 @@ unsafe fn contains_node(node: *const Node, maybe: *const Node) -> bool {
     false
 }
 
-/// True when any non-root ancestor establishes a containing block for `position: fixed` descendants.
+/// True when an ancestor or a box of the page establishes a containing block for `position: fixed` descendants.
 pub(crate) unsafe fn has_fixed_cb_ancestor(node: *const Node) -> bool {
     if node.is_null()
         || (*node)
@@ -465,7 +469,7 @@ pub(crate) unsafe fn has_fixed_cb_ancestor(node: *const Node) -> bool {
         }
         cur = (*cur).parent;
     }
-    false
+    !cur.is_null() && (*cur).page_holds_fixed
 }
 
 /// Convert Taffy's containing-block-relative frame for out-of-flow (`absolute`/`fixed`/`viewport`) boxes
