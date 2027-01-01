@@ -1,0 +1,8 @@
+fn placed_from(n: &Node) -> PlacedFrom {
+    match n.computed.position {
+        POSITION_ABSOLUTE => PlacedFrom::Absolute,
+        POSITION_FIXED => PlacedFrom::Fixed,
+        _ => PlacedFrom::Flow,
+    }
+}
+

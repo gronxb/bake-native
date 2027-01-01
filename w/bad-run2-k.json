@@ -1,0 +1,4344 @@
+[
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-231",
+  "n": "t1",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 10,
+  "P": 10,
+  "H": 8,
+  "q": "body",
+  "rC": [
+   16.875,
+   12.09375,
+   129,
+   16
+  ],
+  "rH": [
+   16.875,
+   10.09375,
+   189.890625,
+   54
+  ],
+  "size": 8,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0;height:100%;position:relative;} #root{margin:1.8px 13.4px 11.4px 11.7px;padding:8.3px 1.2px 2.6px 5.2px;height:100%;}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:189.9px;} > t1{border:solid red;border-width:4.9px 6.8px 2.3px 5.6px;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t0"
+  ],
+  "g": "page: page|window",
+  "id": "page-231",
+  "n": "t1",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 10,
+  "P": 10,
+  "H": 8,
+  "q": "body",
+  "rC": [
+   16.875,
+   12.09375,
+   129,
+   16
+  ],
+  "rH": [
+   16.875,
+   10.09375,
+   189.890625,
+   54
+  ],
+  "size": 8,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0;height:100%;position:relative;} #root{margin:1.8px 13.4px 11.4px 11.7px;padding:8.3px 1.2px 2.6px 5.2px;height:100%;}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:189.9px;} > t1{border:solid red;border-width:4.9px 6.8px 2.3px 5.6px;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t2",
+   "t0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-113",
+  "n": "i4",
+  "tag": "input",
+  "m": "offsetLeft",
+  "C": 35,
+  "P": 35,
+  "H": 5,
+  "q": "#root",
+  "rC": [
+   61,
+   56.75,
+   40,
+   8
+  ],
+  "rH": [
+   35,
+   65,
+   40,
+   8
+  ],
+  "size": 9,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:10px 4px 2px 3px;border:solid red;border-width:4px 4px 3px 2px;padding:5px 4px 7px 9px;height:100%;} body{margin:7px 13px 14px 3px;border:solid red;border-width:0px 2px 5px 4px;padding:7px 4px 0px 1px;} #root{margin:3px 1px 9px 8px;min-height:100%;position:relative;transform:translate(-4px,3px);}",
+  "dpr": 2,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:117px;padding:5px 4px 1px 5px;} > t2{} > i4{display:inline-block;width:40px;height:8px;margin:0;padding:0;border:0;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t2",
+   "t0"
+  ],
+  "g": "page: page|window",
+  "id": "page-113",
+  "n": "i4",
+  "tag": "input",
+  "m": "offsetLeft",
+  "C": 35,
+  "P": 35,
+  "H": 5,
+  "q": "#root",
+  "rC": [
+   61,
+   56.75,
+   40,
+   8
+  ],
+  "rH": [
+   35,
+   65,
+   40,
+   8
+  ],
+  "size": 9,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:10px 4px 2px 3px;border:solid red;border-width:4px 4px 3px 2px;padding:5px 4px 7px 9px;height:100%;} body{margin:7px 13px 14px 3px;border:solid red;border-width:0px 2px 5px 4px;padding:7px 4px 0px 1px;} #root{margin:3px 1px 9px 8px;min-height:100%;position:relative;transform:translate(-4px,3px);}",
+  "dpr": 2,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:117px;padding:5px 4px 1px 5px;} > t2{} > i4{display:inline-block;width:40px;height:8px;margin:0;padding:0;border:0;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|no window",
+  "id": "page-932",
+  "n": "t1",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 5,
+  "P": 5,
+  "H": 0,
+  "q": "#root",
+  "rC": [
+   6,
+   10,
+   94,
+   157
+  ],
+  "rH": [
+   6,
+   5,
+   71,
+   327
+  ],
+  "size": 11,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0;border:solid red;border-width:5px 1px 6px 6px;min-height:100%;backdrop-filter:blur(2px);display:flex;} #root{margin:0;min-height:100%;position:relative;}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:20px;width:71px;height:42px;} > t1{border:solid red;border-width:0px 6px 7px 2px;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4",
+   "t2"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1168",
+  "n": "t6",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 25,
+  "P": 25,
+  "H": 13,
+  "q": "#root",
+  "rC": [
+   37,
+   48,
+   67,
+   12
+  ],
+  "rH": [
+   25,
+   68,
+   67,
+   12
+  ],
+  "size": 11,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:0px 3px 5px 5px;width:229px;} body{margin:0;padding:6px 4px 4px 2px;min-height:100%;} #root{margin:0;border:solid red;border-width:4px 3px 2px 5px;padding:1px 8px 2px 5px;height:518px;position:relative;}",
+  "dpr": 1,
+  "path": "t2{display:block;font-size:10px;line-height:20px;width:166px;padding:5px 0px 4px 8px;} > t4{display:inline-flex;} > t6{display:block;width:67px;height:12px;}\"a\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|window",
+  "id": "page-932",
+  "n": "t1",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 5,
+  "P": 5,
+  "H": 0,
+  "q": "#root",
+  "rC": [
+   6,
+   10,
+   94,
+   157
+  ],
+  "rH": [
+   6,
+   5,
+   71,
+   327
+  ],
+  "size": 11,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0;border:solid red;border-width:5px 1px 6px 6px;min-height:100%;backdrop-filter:blur(2px);display:flex;} #root{margin:0;min-height:100%;position:relative;}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:20px;width:71px;height:42px;} > t1{border:solid red;border-width:0px 6px 7px 2px;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4",
+   "t2"
+  ],
+  "g": "page: page|window",
+  "id": "page-1168",
+  "n": "t6",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 25,
+  "P": 25,
+  "H": 13,
+  "q": "#root",
+  "rC": [
+   37,
+   48,
+   67,
+   12
+  ],
+  "rH": [
+   25,
+   68,
+   67,
+   12
+  ],
+  "size": 11,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:0px 3px 5px 5px;width:229px;} body{margin:0;padding:6px 4px 4px 2px;min-height:100%;} #root{margin:0;border:solid red;border-width:4px 3px 2px 5px;padding:1px 8px 2px 5px;height:518px;position:relative;}",
+  "dpr": 1,
+  "path": "t2{display:block;font-size:10px;line-height:20px;width:166px;padding:5px 0px 4px 8px;} > t4{display:inline-flex;} > t6{display:block;width:67px;height:12px;}\"a\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4"
+  ],
+  "g": "span|no window",
+  "id": "span-1389",
+  "n": "t5",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 130,
+  "P": 130,
+  "H": 6,
+  "q": "-",
+  "rC": [
+   130,
+   8,
+   190,
+   24
+  ],
+  "rH": [
+   130,
+   8,
+   344,
+   12
+  ],
+  "size": 12,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:185px;margin:11px 12px 7px -3px;position:fixed;} > v2{width:28px;height:9px;border:solid red;border-width:2px 2px 3px 0px;margin:-2px 14px 14px -3px;position:absolute;right:16px;bottom:34px;} > t3{display:block;font-size:10px;line-height:12px;width:121px;border:solid red;border-width:2px 2px 7px 6px;position:absolute;top:32px;} > t4{display:inline-flex;padding:6px 0px 2px 0px;} > t5{display:block;position:fixed;}",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4"
+  ],
+  "g": "span|no window",
+  "id": "span-1389",
+  "n": "t5",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 8,
+  "P": 8,
+  "H": 42,
+  "q": "-",
+  "rC": [
+   130,
+   8,
+   190,
+   24
+  ],
+  "rH": [
+   130,
+   8,
+   344,
+   12
+  ],
+  "size": 12,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:185px;margin:11px 12px 7px -3px;position:fixed;} > v2{width:28px;height:9px;border:solid red;border-width:2px 2px 3px 0px;margin:-2px 14px 14px -3px;position:absolute;right:16px;bottom:34px;} > t3{display:block;font-size:10px;line-height:12px;width:121px;border:solid red;border-width:2px 2px 7px 6px;position:absolute;top:32px;} > t4{display:inline-flex;padding:6px 0px 2px 0px;} > t5{display:block;position:fixed;}",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4"
+  ],
+  "g": "span|window",
+  "id": "span-1389",
+  "n": "t5",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 130,
+  "P": 130,
+  "H": 6,
+  "q": "-",
+  "rC": [
+   130,
+   8,
+   190,
+   24
+  ],
+  "rH": [
+   130,
+   8,
+   344,
+   12
+  ],
+  "size": 12,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:185px;margin:11px 12px 7px -3px;position:fixed;} > v2{width:28px;height:9px;border:solid red;border-width:2px 2px 3px 0px;margin:-2px 14px 14px -3px;position:absolute;right:16px;bottom:34px;} > t3{display:block;font-size:10px;line-height:12px;width:121px;border:solid red;border-width:2px 2px 7px 6px;position:absolute;top:32px;} > t4{display:inline-flex;padding:6px 0px 2px 0px;} > t5{display:block;position:fixed;}",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4"
+  ],
+  "g": "span|window",
+  "id": "span-1389",
+  "n": "t5",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 8,
+  "P": 8,
+  "H": 42,
+  "q": "-",
+  "rC": [
+   130,
+   8,
+   190,
+   24
+  ],
+  "rH": [
+   130,
+   8,
+   344,
+   12
+  ],
+  "size": 12,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:185px;margin:11px 12px 7px -3px;position:fixed;} > v2{width:28px;height:9px;border:solid red;border-width:2px 2px 3px 0px;margin:-2px 14px 14px -3px;position:absolute;right:16px;bottom:34px;} > t3{display:block;font-size:10px;line-height:12px;width:121px;border:solid red;border-width:2px 2px 7px 6px;position:absolute;top:32px;} > t4{display:inline-flex;padding:6px 0px 2px 0px;} > t5{display:block;position:fixed;}",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t1"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1061",
+  "n": "i5",
+  "tag": "input",
+  "m": "offsetTop",
+  "C": 68,
+  "P": 68,
+  "H": 66,
+  "q": "#root",
+  "rC": [
+   65,
+   75,
+   19,
+   19
+  ],
+  "rH": [
+   149,
+   68,
+   19,
+   19
+  ],
+  "size": 13,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:7px 3px 1px 6px;height:100%;} body{margin:0;border:solid red;border-width:5px 4px 4px 4px;position:relative;left:4px;top:3px;} #root{margin:0;border:solid red;border-width:2px 2px 4px 6px;padding:9px 8px 1px 1px;width:245px;position:fixed;left:3px;top:5px;}",
+  "dpr": 1,
+  "path": "v0{width:57px;height:93px;padding:5px 6px 8px 8px;position:fixed;left:9px;top:-8px;backdrop-filter:blur(3px);display:contents;} > t1{display:block;font-size:10px;line-height:12px;width:157px;border:solid red;border-width:7px 6px 6px 7px;padding:6px 1px 5px 6px;margin:-2px 6px 8px 1px;direction:rtl;text-align:center;} > i5{display:inline-block;width:19px;height:19px;margin:0;padding:0;border:2px solid red;}",
+  "k": "D in the flow, a positioned contents out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t1"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1061",
+  "n": "t6",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 87,
+  "P": 87,
+  "H": 85,
+  "q": "#root",
+  "rC": [
+   24,
+   94,
+   137,
+   48
+  ],
+  "rH": [
+   31,
+   87,
+   137,
+   76
+  ],
+  "size": 13,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:7px 3px 1px 6px;height:100%;} body{margin:0;border:solid red;border-width:5px 4px 4px 4px;position:relative;left:4px;top:3px;} #root{margin:0;border:solid red;border-width:2px 2px 4px 6px;padding:9px 8px 1px 1px;width:245px;position:fixed;left:3px;top:5px;}",
+  "dpr": 1,
+  "path": "v0{width:57px;height:93px;padding:5px 6px 8px 8px;position:fixed;left:9px;top:-8px;backdrop-filter:blur(3px);display:contents;} > t1{display:block;font-size:10px;line-height:12px;width:157px;border:solid red;border-width:7px 6px 6px 7px;padding:6px 1px 5px 6px;margin:-2px 6px 8px 1px;direction:rtl;text-align:center;} > t6{display:block;}",
+  "k": "D in the flow, a positioned contents out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t6",
+   "t1"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1061",
+  "n": "t7",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 87,
+  "P": 87,
+  "H": 85,
+  "q": "#root",
+  "rC": [
+   107,
+   94,
+   54,
+   24
+  ],
+  "rH": [
+   114,
+   87,
+   54,
+   24
+  ],
+  "size": 13,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:7px 3px 1px 6px;height:100%;} body{margin:0;border:solid red;border-width:5px 4px 4px 4px;position:relative;left:4px;top:3px;} #root{margin:0;border:solid red;border-width:2px 2px 4px 6px;padding:9px 8px 1px 1px;width:245px;position:fixed;left:3px;top:5px;}",
+  "dpr": 1,
+  "path": "v0{width:57px;height:93px;padding:5px 6px 8px 8px;position:fixed;left:9px;top:-8px;backdrop-filter:blur(3px);display:contents;} > t1{display:block;font-size:10px;line-height:12px;width:157px;border:solid red;border-width:7px 6px 6px 7px;padding:6px 1px 5px 6px;margin:-2px 6px 8px 1px;direction:rtl;text-align:center;} > t6{display:block;} > t7{display:block;width:54px;height:24px;border:solid red;border-width:2px 0px 3px 6px;position:relative;}\"abc\"",
+  "k": "D in the flow, a positioned contents out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4"
+  ],
+  "g": "page: page|no window",
+  "id": "page-2589",
+  "n": "i8",
+  "tag": "img",
+  "m": "offsetTop",
+  "C": 143,
+  "P": 143,
+  "H": 141,
+  "q": "body",
+  "rC": [
+   27,
+   145,
+   9,
+   7
+  ],
+  "rH": [
+   27,
+   143,
+   9,
+   7
+  ],
+  "size": 13,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:2px 1px 10px 12px;padding:4px 4px 8px 9px;width:172px;position:relative;} body{margin:8px 14px 2px 0px;padding:8px 5px 6px 6px;height:100%;} #root{margin:14px 9px 6px 0px;border:solid red;border-width:1px 6px 4px 0px;}",
+  "dpr": 1,
+  "path": "t4{display:block;font-size:10px;line-height:12px;width:65px;} > i8{display:inline-block;width:9px;height:7px;margin:0;padding:0;border:0;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t1"
+  ],
+  "g": "page: page|window",
+  "id": "page-1061",
+  "n": "i5",
+  "tag": "input",
+  "m": "offsetTop",
+  "C": 68,
+  "P": 68,
+  "H": 66,
+  "q": "#root",
+  "rC": [
+   65,
+   75,
+   19,
+   19
+  ],
+  "rH": [
+   149,
+   68,
+   19,
+   19
+  ],
+  "size": 13,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:7px 3px 1px 6px;height:100%;} body{margin:0;border:solid red;border-width:5px 4px 4px 4px;position:relative;left:4px;top:3px;} #root{margin:0;border:solid red;border-width:2px 2px 4px 6px;padding:9px 8px 1px 1px;width:245px;position:fixed;left:3px;top:5px;}",
+  "dpr": 1,
+  "path": "v0{width:57px;height:93px;padding:5px 6px 8px 8px;position:fixed;left:9px;top:-8px;backdrop-filter:blur(3px);display:contents;} > t1{display:block;font-size:10px;line-height:12px;width:157px;border:solid red;border-width:7px 6px 6px 7px;padding:6px 1px 5px 6px;margin:-2px 6px 8px 1px;direction:rtl;text-align:center;} > i5{display:inline-block;width:19px;height:19px;margin:0;padding:0;border:2px solid red;}",
+  "k": "D in the flow, a positioned contents out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t1"
+  ],
+  "g": "page: page|window",
+  "id": "page-1061",
+  "n": "t6",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 87,
+  "P": 87,
+  "H": 85,
+  "q": "#root",
+  "rC": [
+   24,
+   94,
+   137,
+   48
+  ],
+  "rH": [
+   31,
+   87,
+   137,
+   76
+  ],
+  "size": 13,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:7px 3px 1px 6px;height:100%;} body{margin:0;border:solid red;border-width:5px 4px 4px 4px;position:relative;left:4px;top:3px;} #root{margin:0;border:solid red;border-width:2px 2px 4px 6px;padding:9px 8px 1px 1px;width:245px;position:fixed;left:3px;top:5px;}",
+  "dpr": 1,
+  "path": "v0{width:57px;height:93px;padding:5px 6px 8px 8px;position:fixed;left:9px;top:-8px;backdrop-filter:blur(3px);display:contents;} > t1{display:block;font-size:10px;line-height:12px;width:157px;border:solid red;border-width:7px 6px 6px 7px;padding:6px 1px 5px 6px;margin:-2px 6px 8px 1px;direction:rtl;text-align:center;} > t6{display:block;}",
+  "k": "D in the flow, a positioned contents out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t6",
+   "t1"
+  ],
+  "g": "page: page|window",
+  "id": "page-1061",
+  "n": "t7",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 87,
+  "P": 87,
+  "H": 85,
+  "q": "#root",
+  "rC": [
+   107,
+   94,
+   54,
+   24
+  ],
+  "rH": [
+   114,
+   87,
+   54,
+   24
+  ],
+  "size": 13,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:7px 3px 1px 6px;height:100%;} body{margin:0;border:solid red;border-width:5px 4px 4px 4px;position:relative;left:4px;top:3px;} #root{margin:0;border:solid red;border-width:2px 2px 4px 6px;padding:9px 8px 1px 1px;width:245px;position:fixed;left:3px;top:5px;}",
+  "dpr": 1,
+  "path": "v0{width:57px;height:93px;padding:5px 6px 8px 8px;position:fixed;left:9px;top:-8px;backdrop-filter:blur(3px);display:contents;} > t1{display:block;font-size:10px;line-height:12px;width:157px;border:solid red;border-width:7px 6px 6px 7px;padding:6px 1px 5px 6px;margin:-2px 6px 8px 1px;direction:rtl;text-align:center;} > t6{display:block;} > t7{display:block;width:54px;height:24px;border:solid red;border-width:2px 0px 3px 6px;position:relative;}\"abc\"",
+  "k": "D in the flow, a positioned contents out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4"
+  ],
+  "g": "page: page|window",
+  "id": "page-2589",
+  "n": "i8",
+  "tag": "img",
+  "m": "offsetTop",
+  "C": 143,
+  "P": 143,
+  "H": 141,
+  "q": "body",
+  "rC": [
+   27,
+   145,
+   9,
+   7
+  ],
+  "rH": [
+   27,
+   143,
+   9,
+   7
+  ],
+  "size": 13,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:2px 1px 10px 12px;padding:4px 4px 8px 9px;width:172px;position:relative;} body{margin:8px 14px 2px 0px;padding:8px 5px 6px 6px;height:100%;} #root{margin:14px 9px 6px 0px;border:solid red;border-width:1px 6px 4px 0px;}",
+  "dpr": 1,
+  "path": "t4{display:block;font-size:10px;line-height:12px;width:65px;} > i8{display:inline-block;width:9px;height:7px;margin:0;padding:0;border:0;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": false,
+  "around": false,
+  "who": [
+   "v10",
+   "l9",
+   "v6"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1461",
+  "n": "v13",
+  "tag": "view",
+  "m": "offsetLeft",
+  "C": 3,
+  "P": 3,
+  "H": -2,
+  "q": "l9",
+  "rC": [
+   102.5,
+   3.5,
+   16,
+   107
+  ],
+  "rH": [
+   106.5,
+   -7.500002384185791,
+   16,
+   107
+  ],
+  "size": 14,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:6px 4px 4px 0px;padding:9px 4px 0px 5px;} body{margin:0;border:solid red;border-width:2px 5px 2px 4px;height:100%;position:fixed;left:3px;top:5px;} #root{margin:9px 11px 0px 0px;border:solid red;border-width:3px 6px 0px 5px;padding:7px 2px 4px 3px;}",
+  "dpr": 1,
+  "path": "m3{position:fixed;inset:0;width:100%;height:100%;border:solid red;border-width:4px 3px 7px 7px;padding:0px 2px 9px 7px;} > l4{position:static;overflow:auto;width:175px;height:104px;border:solid red;border-width:1px 4px 0px 6px;margin:16px 1px 11px 13px;transform:rotate(90deg);} > v6{height:40px;padding:3px 5px;} > l9{position:relative;overflow:auto;width:109px;height:86px;border:solid red;border-width:3px 0px 1px 5px;} > v10{height:40px;} > v12{width:159px;height:110px;position:sticky;left:4px;overflow:auto;flex-direction:column-reverse;display:contents;flex-direction:row;} > v13{width:107px;height:16px;padding:3px 8px 4px 0px;margin:1px 5px 6px 3px;position:absolute;overflow:hidden;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": false,
+  "around": false,
+  "who": [
+   "v10",
+   "l9",
+   "v6"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1461",
+  "n": "v13",
+  "tag": "view",
+  "m": "offsetTop",
+  "C": 1,
+  "P": 1,
+  "H": -2,
+  "q": "l9",
+  "rC": [
+   102.5,
+   3.5,
+   16,
+   107
+  ],
+  "rH": [
+   106.5,
+   -7.500002384185791,
+   16,
+   107
+  ],
+  "size": 14,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:6px 4px 4px 0px;padding:9px 4px 0px 5px;} body{margin:0;border:solid red;border-width:2px 5px 2px 4px;height:100%;position:fixed;left:3px;top:5px;} #root{margin:9px 11px 0px 0px;border:solid red;border-width:3px 6px 0px 5px;padding:7px 2px 4px 3px;}",
+  "dpr": 1,
+  "path": "m3{position:fixed;inset:0;width:100%;height:100%;border:solid red;border-width:4px 3px 7px 7px;padding:0px 2px 9px 7px;} > l4{position:static;overflow:auto;width:175px;height:104px;border:solid red;border-width:1px 4px 0px 6px;margin:16px 1px 11px 13px;transform:rotate(90deg);} > v6{height:40px;padding:3px 5px;} > l9{position:relative;overflow:auto;width:109px;height:86px;border:solid red;border-width:3px 0px 1px 5px;} > v10{height:40px;} > v12{width:159px;height:110px;position:sticky;left:4px;overflow:auto;flex-direction:column-reverse;display:contents;flex-direction:row;} > v13{width:107px;height:16px;padding:3px 8px 4px 0px;margin:1px 5px 6px 3px;position:absolute;overflow:hidden;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t3",
+   "t1"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1946",
+  "n": "t5",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 30,
+  "P": 30,
+  "H": 6,
+  "q": "#root",
+  "rC": [
+   30,
+   36,
+   198,
+   34
+  ],
+  "rH": [
+   30,
+   47,
+   207,
+   36
+  ],
+  "size": 14,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:9px 8px 0px 8px;border:solid red;border-width:0px 5px 3px 1px;height:100%;} #root{margin:7px 1px 10px 10px;border:solid red;border-width:2px 1px 4px 5px;min-height:100%;position:absolute;}",
+  "dpr": 1,
+  "path": "v0{width:62px;height:57px;padding:5px 6px 7px 1px;} > t1{display:block;font-size:10px;line-height:12px;width:213px;border:solid red;border-width:0px 1px 0px 5px;} > t3{} > t5{}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": false,
+  "around": false,
+  "who": [
+   "v10",
+   "l9",
+   "v6"
+  ],
+  "g": "page: page|window",
+  "id": "page-1461",
+  "n": "v13",
+  "tag": "view",
+  "m": "offsetLeft",
+  "C": 3,
+  "P": 3,
+  "H": -2,
+  "q": "l9",
+  "rC": [
+   102.5,
+   3.5,
+   16,
+   107
+  ],
+  "rH": [
+   106.5,
+   -7.500002384185791,
+   16,
+   107
+  ],
+  "size": 14,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:6px 4px 4px 0px;padding:9px 4px 0px 5px;} body{margin:0;border:solid red;border-width:2px 5px 2px 4px;height:100%;position:fixed;left:3px;top:5px;} #root{margin:9px 11px 0px 0px;border:solid red;border-width:3px 6px 0px 5px;padding:7px 2px 4px 3px;}",
+  "dpr": 1,
+  "path": "m3{position:fixed;inset:0;width:100%;height:100%;border:solid red;border-width:4px 3px 7px 7px;padding:0px 2px 9px 7px;} > l4{position:static;overflow:auto;width:175px;height:104px;border:solid red;border-width:1px 4px 0px 6px;margin:16px 1px 11px 13px;transform:rotate(90deg);} > v6{height:40px;padding:3px 5px;} > l9{position:relative;overflow:auto;width:109px;height:86px;border:solid red;border-width:3px 0px 1px 5px;} > v10{height:40px;} > v12{width:159px;height:110px;position:sticky;left:4px;overflow:auto;flex-direction:column-reverse;display:contents;flex-direction:row;} > v13{width:107px;height:16px;padding:3px 8px 4px 0px;margin:1px 5px 6px 3px;position:absolute;overflow:hidden;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": false,
+  "around": false,
+  "who": [
+   "v10",
+   "l9",
+   "v6"
+  ],
+  "g": "page: page|window",
+  "id": "page-1461",
+  "n": "v13",
+  "tag": "view",
+  "m": "offsetTop",
+  "C": 1,
+  "P": 1,
+  "H": -2,
+  "q": "l9",
+  "rC": [
+   102.5,
+   3.5,
+   16,
+   107
+  ],
+  "rH": [
+   106.5,
+   -7.500002384185791,
+   16,
+   107
+  ],
+  "size": 14,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:6px 4px 4px 0px;padding:9px 4px 0px 5px;} body{margin:0;border:solid red;border-width:2px 5px 2px 4px;height:100%;position:fixed;left:3px;top:5px;} #root{margin:9px 11px 0px 0px;border:solid red;border-width:3px 6px 0px 5px;padding:7px 2px 4px 3px;}",
+  "dpr": 1,
+  "path": "m3{position:fixed;inset:0;width:100%;height:100%;border:solid red;border-width:4px 3px 7px 7px;padding:0px 2px 9px 7px;} > l4{position:static;overflow:auto;width:175px;height:104px;border:solid red;border-width:1px 4px 0px 6px;margin:16px 1px 11px 13px;transform:rotate(90deg);} > v6{height:40px;padding:3px 5px;} > l9{position:relative;overflow:auto;width:109px;height:86px;border:solid red;border-width:3px 0px 1px 5px;} > v10{height:40px;} > v12{width:159px;height:110px;position:sticky;left:4px;overflow:auto;flex-direction:column-reverse;display:contents;flex-direction:row;} > v13{width:107px;height:16px;padding:3px 8px 4px 0px;margin:1px 5px 6px 3px;position:absolute;overflow:hidden;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t3",
+   "t1"
+  ],
+  "g": "page: page|window",
+  "id": "page-1946",
+  "n": "t5",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 30,
+  "P": 30,
+  "H": 6,
+  "q": "#root",
+  "rC": [
+   30,
+   36,
+   198,
+   34
+  ],
+  "rH": [
+   30,
+   47,
+   207,
+   36
+  ],
+  "size": 14,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:9px 8px 0px 8px;border:solid red;border-width:0px 5px 3px 1px;height:100%;} #root{margin:7px 1px 10px 10px;border:solid red;border-width:2px 1px 4px 5px;min-height:100%;position:absolute;}",
+  "dpr": 1,
+  "path": "v0{width:62px;height:57px;padding:5px 6px 7px 1px;} > t1{display:block;font-size:10px;line-height:12px;width:213px;border:solid red;border-width:0px 1px 0px 5px;} > t3{} > t5{}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t3",
+   "t1"
+  ],
+  "g": "page: html transform|no window",
+  "id": "page-1276",
+  "n": "t4",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 117,
+  "P": 117,
+  "H": 107,
+  "q": "-",
+  "rC": [
+   117,
+   52,
+   31,
+   30
+  ],
+  "rH": [
+   117,
+   57,
+   31,
+   10
+  ],
+  "size": 15,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:9px 1px 2px 3px;height:100%;backdrop-filter:blur(2px);} body{margin:14px 13px 6px 7px;border:solid red;border-width:2px 1px 5px 3px;padding:8px 7px 7px 8px;position:sticky;top:0;} #root{margin:3px 11px 10px 1px;border:solid red;border-width:6px 4px 4px 0px;padding:4px 7px 0px 1px;min-height:100%;}",
+  "dpr": 1,
+  "path": "t1{display:block;font-size:10px;line-height:20px;width:166px;border:solid red;border-width:5px 5px 2px 3px;padding:9px 5px 5px 7px;position:relative;right:10px;bottom:11px;} > t3{position:relative;left:4px;top:3px;} > t4{position:fixed;}",
+  "k": "A paragraph placed it, offsetParent null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|no window",
+  "id": "page-2774",
+  "n": "v4",
+  "tag": "view",
+  "m": "offsetLeft",
+  "C": 56,
+  "P": 56,
+  "H": 45,
+  "q": "body",
+  "rC": [
+   67,
+   241,
+   16,
+   107
+  ],
+  "rH": [
+   56,
+   105,
+   16,
+   107
+  ],
+  "size": 15,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;min-height:100%;} body{margin:5px 2px 3px 11px;border:solid red;border-width:5px 0px 4px 5px;padding:9px 1px 4px 8px;position:sticky;top:0;} #root{margin:9px 7px 14px 6px;border:solid red;border-width:5px 3px 6px 1px;}",
+  "dpr": 1,
+  "path": "v1{width:166px;height:98px;display:contents;} > v3{width:157px;height:75px;position:absolute;left:4px;display:contents;} > v4{width:16px;height:107px;position:relative;left:36px;top:-3px;direction:rtl;}",
+  "k": "D in the flow, a positioned contents out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t3",
+   "t1"
+  ],
+  "g": "page: html transform|window",
+  "id": "page-1276",
+  "n": "t4",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 117,
+  "P": 117,
+  "H": 107,
+  "q": "-",
+  "rC": [
+   117,
+   52,
+   31,
+   30
+  ],
+  "rH": [
+   117,
+   57,
+   31,
+   10
+  ],
+  "size": 15,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:9px 1px 2px 3px;height:100%;backdrop-filter:blur(2px);} body{margin:14px 13px 6px 7px;border:solid red;border-width:2px 1px 5px 3px;padding:8px 7px 7px 8px;position:sticky;top:0;} #root{margin:3px 11px 10px 1px;border:solid red;border-width:6px 4px 4px 0px;padding:4px 7px 0px 1px;min-height:100%;}",
+  "dpr": 1,
+  "path": "t1{display:block;font-size:10px;line-height:20px;width:166px;border:solid red;border-width:5px 5px 2px 3px;padding:9px 5px 5px 7px;position:relative;right:10px;bottom:11px;} > t3{position:relative;left:4px;top:3px;} > t4{position:fixed;}",
+  "k": "A paragraph placed it, offsetParent null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|window",
+  "id": "page-2774",
+  "n": "v4",
+  "tag": "view",
+  "m": "offsetLeft",
+  "C": 56,
+  "P": 56,
+  "H": 45,
+  "q": "body",
+  "rC": [
+   67,
+   241,
+   16,
+   107
+  ],
+  "rH": [
+   56,
+   105,
+   16,
+   107
+  ],
+  "size": 15,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;min-height:100%;} body{margin:5px 2px 3px 11px;border:solid red;border-width:5px 0px 4px 5px;padding:9px 1px 4px 8px;position:sticky;top:0;} #root{margin:9px 7px 14px 6px;border:solid red;border-width:5px 3px 6px 1px;}",
+  "dpr": 1,
+  "path": "v1{width:166px;height:98px;display:contents;} > v3{width:157px;height:75px;position:absolute;left:4px;display:contents;} > v4{width:16px;height:107px;position:relative;left:36px;top:-3px;direction:rtl;}",
+  "k": "D in the flow, a positioned contents out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t11",
+   "t5",
+   "t2"
+  ],
+  "g": "rnd|no window",
+  "id": "rnd-1697",
+  "n": "t12",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 34,
+  "P": 34,
+  "H": 22,
+  "q": "-",
+  "rC": [
+   34,
+   175,
+   138,
+   12
+  ],
+  "rH": [
+   34,
+   176,
+   72,
+   22
+  ],
+  "size": 16,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "m0{position:fixed;left:12px;top:12px;width:108px;height:210px;padding:9px 4px 6px 5px;} > v1{width:190px;height:72px;border:solid red;border-width:1px 1px 2px 6px;} > t2{display:block;font-size:10px;line-height:12px;width:283px;border:solid red;border-width:4px 5px 2px 2px;padding:9px 6px 2px 9px;} > t3{display:inline-block;width:33px;height:24px;} > t5{position:absolute;} > t11{display:inline;position:relative;} > t12{display:inline-flex;position:fixed;}\"abcde a abcd abcdefgh a\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t11",
+   "t5",
+   "t2"
+  ],
+  "g": "rnd|window",
+  "id": "rnd-1697",
+  "n": "t12",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 34,
+  "P": 34,
+  "H": 22,
+  "q": "-",
+  "rC": [
+   34,
+   175,
+   138,
+   12
+  ],
+  "rH": [
+   34,
+   176,
+   72,
+   22
+  ],
+  "size": 16,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "m0{position:fixed;left:12px;top:12px;width:108px;height:210px;padding:9px 4px 6px 5px;} > v1{width:190px;height:72px;border:solid red;border-width:1px 1px 2px 6px;} > t2{display:block;font-size:10px;line-height:12px;width:283px;border:solid red;border-width:4px 5px 2px 2px;padding:9px 6px 2px 9px;} > t3{display:inline-block;width:33px;height:24px;} > t5{position:absolute;} > t11{display:inline;position:relative;} > t12{display:inline-flex;position:fixed;}\"abcde a abcd abcdefgh a\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4",
+   "t2",
+   "t0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-267",
+  "n": "t14",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 57,
+  "P": 57,
+  "H": 55,
+  "q": "-",
+  "rC": [
+   28,
+   57,
+   68,
+   24
+  ],
+  "rH": [
+   587,
+   57,
+   68,
+   24
+  ],
+  "size": 16,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:2px 13px 9px 6px;} body{margin:0;border:solid red;border-width:6px 6px 2px 5px;width:308px;} #root{margin:2px 3px 8px 11px;padding:0px 7px 1px 4px;height:100%;}",
+  "dpr": 2,
+  "path": "t0{display:block;font-size:10px;line-height:20px;width:114px;padding:7px 0px 7px 2px;} > t2{} > t4{display:inline-flex;} > t14{display:inline;width:68px;height:24px;border:solid red;border-width:3px 4px 2px 2px;position:fixed;}\"abcde ab\"",
+  "k": "A paragraph placed it, offsetParent null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4",
+   "t2"
+  ],
+  "g": "page: page|no window",
+  "id": "page-2394",
+  "n": "t10",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 92,
+  "P": 92,
+  "H": 80,
+  "q": "#root",
+  "rC": [
+   30.4921875,
+   103.6875,
+   102,
+   12
+  ],
+  "rH": [
+   30.496875762939453,
+   91.6937484741211,
+   102,
+   12
+  ],
+  "size": 16,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;height:445px;} body{margin:0;padding:8.3px 3.1px 2.6px 8px;position:fixed;left:3px;top:5px;} #root{margin:3.8px 1.5px 3.6px 1.3px;border:solid red;border-width:2.9px 2.3px 5.5px 4.5px;padding:4.4px 0.4px 1.8px 5.5px;min-height:100%;position:fixed;left:3px;top:5px;display:block;}",
+  "dpr": 2,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:244.5px;margin:7.9px -1.3px 8.8px 1.5px;} > t2{border:solid red;border-width:3.4px 3.5px 1.1px 4.2px;} > t4{} > t7{display:contents;width:68px;} > t10{display:inline-flex;margin:5.1px 0.4px 0.8px 10.7px;position:relative;left:4px;top:3px;}\"abcdefgh abcdefgh\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: html transform|no window",
+  "id": "page-2826",
+  "n": "t0",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 30,
+  "P": 30,
+  "H": 16,
+  "q": "-",
+  "rC": [
+   30,
+   14,
+   141,
+   146
+  ],
+  "rH": [
+   30,
+   14,
+   141,
+   68
+  ],
+  "size": 16,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0px 2px 3px 14px;height:685px;backdrop-filter:blur(2px);} body{margin:0;min-height:100%;position:relative;display:flex;} #root{margin:9px 0px 10px 12px;padding:5px 0px 3px 4px;height:100%;position:sticky;top:0;display:block;}",
+  "dpr": 3,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:141px;border:solid red;border-width:3px 3px 2px 0px;position:fixed;}",
+  "k": "other out of the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|no window",
+  "id": "page-2845",
+  "n": "v4",
+  "tag": "view",
+  "m": "offsetTop",
+  "C": 208,
+  "P": 208,
+  "H": 203,
+  "q": "#root",
+  "rC": [
+   15,
+   216,
+   14,
+   125
+  ],
+  "rH": [
+   19,
+   208,
+   14,
+   125
+  ],
+  "size": 16,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;height:100%;} body{margin:3px 5px 13px 10px;padding:2px 8px 7px 3px;position:relative;display:flex;} #root{margin:0;border:solid red;border-width:0px 6px 0px 6px;min-height:100%;transform:translate(-4px,3px);}",
+  "dpr": 1,
+  "path": "v4{width:14px;height:125px;position:sticky;top:5px;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "l1"
+  ],
+  "g": "page: page|no window",
+  "id": "page-2951",
+  "n": "v2",
+  "tag": "view",
+  "m": "offsetTop",
+  "C": 70,
+  "P": 70,
+  "H": 46,
+  "q": "#root",
+  "rC": [
+   38,
+   97,
+   61,
+   40
+  ],
+  "rH": [
+   42,
+   70,
+   61,
+   40
+  ],
+  "size": 16,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:7px 4px 11px 8px;position:relative;} body{margin:8px 3px 10px 5px;border:solid red;border-width:3px 3px 5px 6px;padding:6px 4px 5px 6px;height:100%;} #root{margin:0;padding:0px 1px 0px 3px;position:relative;transform:translate(-4px,3px);}",
+  "dpr": 1,
+  "path": "l1{position:static;overflow:auto;width:61px;height:64px;margin:16px 11px 7px 14px;} > v2{height:40px;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4",
+   "t2",
+   "t0"
+  ],
+  "g": "page: page|window",
+  "id": "page-267",
+  "n": "t14",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 57,
+  "P": 57,
+  "H": 55,
+  "q": "-",
+  "rC": [
+   28,
+   57,
+   68,
+   24
+  ],
+  "rH": [
+   587,
+   57,
+   68,
+   24
+  ],
+  "size": 16,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:2px 13px 9px 6px;} body{margin:0;border:solid red;border-width:6px 6px 2px 5px;width:308px;} #root{margin:2px 3px 8px 11px;padding:0px 7px 1px 4px;height:100%;}",
+  "dpr": 2,
+  "path": "t0{display:block;font-size:10px;line-height:20px;width:114px;padding:7px 0px 7px 2px;} > t2{} > t4{display:inline-flex;} > t14{display:inline;width:68px;height:24px;border:solid red;border-width:3px 4px 2px 2px;position:fixed;}\"abcde ab\"",
+  "k": "A paragraph placed it, offsetParent null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4",
+   "t2"
+  ],
+  "g": "page: page|window",
+  "id": "page-2394",
+  "n": "t10",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 92,
+  "P": 92,
+  "H": 80,
+  "q": "#root",
+  "rC": [
+   30.4921875,
+   103.6875,
+   102,
+   12
+  ],
+  "rH": [
+   30.496875762939453,
+   91.6937484741211,
+   102,
+   12
+  ],
+  "size": 16,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;height:445px;} body{margin:0;padding:8.3px 3.1px 2.6px 8px;position:fixed;left:3px;top:5px;} #root{margin:3.8px 1.5px 3.6px 1.3px;border:solid red;border-width:2.9px 2.3px 5.5px 4.5px;padding:4.4px 0.4px 1.8px 5.5px;min-height:100%;position:fixed;left:3px;top:5px;display:block;}",
+  "dpr": 2,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:244.5px;margin:7.9px -1.3px 8.8px 1.5px;} > t2{border:solid red;border-width:3.4px 3.5px 1.1px 4.2px;} > t4{} > t7{display:contents;width:68px;} > t10{display:inline-flex;margin:5.1px 0.4px 0.8px 10.7px;position:relative;left:4px;top:3px;}\"abcdefgh abcdefgh\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: html transform|window",
+  "id": "page-2826",
+  "n": "t0",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 30,
+  "P": 30,
+  "H": 16,
+  "q": "-",
+  "rC": [
+   30,
+   14,
+   141,
+   146
+  ],
+  "rH": [
+   30,
+   14,
+   141,
+   68
+  ],
+  "size": 16,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0px 2px 3px 14px;height:685px;backdrop-filter:blur(2px);} body{margin:0;min-height:100%;position:relative;display:flex;} #root{margin:9px 0px 10px 12px;padding:5px 0px 3px 4px;height:100%;position:sticky;top:0;display:block;}",
+  "dpr": 3,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:141px;border:solid red;border-width:3px 3px 2px 0px;position:fixed;}",
+  "k": "other out of the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|window",
+  "id": "page-2845",
+  "n": "v4",
+  "tag": "view",
+  "m": "offsetTop",
+  "C": 208,
+  "P": 208,
+  "H": 203,
+  "q": "#root",
+  "rC": [
+   15,
+   216,
+   14,
+   125
+  ],
+  "rH": [
+   19,
+   208,
+   14,
+   125
+  ],
+  "size": 16,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;height:100%;} body{margin:3px 5px 13px 10px;padding:2px 8px 7px 3px;position:relative;display:flex;} #root{margin:0;border:solid red;border-width:0px 6px 0px 6px;min-height:100%;transform:translate(-4px,3px);}",
+  "dpr": 1,
+  "path": "v4{width:14px;height:125px;position:sticky;top:5px;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "l1"
+  ],
+  "g": "page: page|window",
+  "id": "page-2951",
+  "n": "v2",
+  "tag": "view",
+  "m": "offsetTop",
+  "C": 70,
+  "P": 70,
+  "H": 46,
+  "q": "#root",
+  "rC": [
+   38,
+   97,
+   61,
+   40
+  ],
+  "rH": [
+   42,
+   70,
+   61,
+   40
+  ],
+  "size": 16,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:7px 4px 11px 8px;position:relative;} body{margin:8px 3px 10px 5px;border:solid red;border-width:3px 3px 5px 6px;padding:6px 4px 5px 6px;height:100%;} #root{margin:0;padding:0px 1px 0px 3px;position:relative;transform:translate(-4px,3px);}",
+  "dpr": 1,
+  "path": "l1{position:static;overflow:auto;width:61px;height:64px;margin:16px 11px 7px 14px;} > v2{height:40px;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t11",
+   "t10"
+  ],
+  "g": "rnd|no window",
+  "id": "rnd-1190",
+  "n": "t12",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 79,
+  "P": 79,
+  "H": 25,
+  "q": "-",
+  "rC": [
+   79,
+   54,
+   41,
+   21
+  ],
+  "rH": [
+   173,
+   54,
+   41,
+   21
+  ],
+  "size": 17,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "v0{width:117px;height:137px;overflow:hidden;} > m1{position:fixed;left:31px;top:21px;width:278px;height:252px;} > v2{width:55px;height:141px;border:solid red;border-width:3px 3px 3px 2px;position:absolute;left:23px;top:9px;overflow:auto;direction:rtl;flex-direction:column-reverse;} > v4{width:65px;height:85px;border:solid red;border-width:6px 0px 4px 6px;padding:3px 8px 2px 2px;position:absolute;left:17px;top:2px;} > l5{position:relative;overflow:auto;width:62px;height:84px;} > v6{height:40px;} > t10{display:block;font-size:10px;line-height:12px;width:257px;border:solid red;border-width:3px 1px 0px 5px;padding:0px 4px 3px 8px;} > t11{display:inline-flex;padding:7px 5px 8px 2px;} > t12{padding:7px 9px 2px 2px;position:fixed;}\"abc a\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t11",
+   "t10"
+  ],
+  "g": "rnd|no window",
+  "id": "rnd-1190",
+  "n": "t12",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 54,
+  "P": 54,
+  "H": 24,
+  "q": "-",
+  "rC": [
+   79,
+   54,
+   41,
+   21
+  ],
+  "rH": [
+   173,
+   54,
+   41,
+   21
+  ],
+  "size": 17,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "v0{width:117px;height:137px;overflow:hidden;} > m1{position:fixed;left:31px;top:21px;width:278px;height:252px;} > v2{width:55px;height:141px;border:solid red;border-width:3px 3px 3px 2px;position:absolute;left:23px;top:9px;overflow:auto;direction:rtl;flex-direction:column-reverse;} > v4{width:65px;height:85px;border:solid red;border-width:6px 0px 4px 6px;padding:3px 8px 2px 2px;position:absolute;left:17px;top:2px;} > l5{position:relative;overflow:auto;width:62px;height:84px;} > v6{height:40px;} > t10{display:block;font-size:10px;line-height:12px;width:257px;border:solid red;border-width:3px 1px 0px 5px;padding:0px 4px 3px 8px;} > t11{display:inline-flex;padding:7px 5px 8px 2px;} > t12{padding:7px 9px 2px 2px;position:fixed;}\"abc a\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t11",
+   "t10"
+  ],
+  "g": "rnd|window",
+  "id": "rnd-1190",
+  "n": "t12",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 79,
+  "P": 79,
+  "H": 25,
+  "q": "-",
+  "rC": [
+   79,
+   54,
+   41,
+   21
+  ],
+  "rH": [
+   173,
+   54,
+   41,
+   21
+  ],
+  "size": 17,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "v0{width:117px;height:137px;overflow:hidden;} > m1{position:fixed;left:31px;top:21px;width:278px;height:252px;} > v2{width:55px;height:141px;border:solid red;border-width:3px 3px 3px 2px;position:absolute;left:23px;top:9px;overflow:auto;direction:rtl;flex-direction:column-reverse;} > v4{width:65px;height:85px;border:solid red;border-width:6px 0px 4px 6px;padding:3px 8px 2px 2px;position:absolute;left:17px;top:2px;} > l5{position:relative;overflow:auto;width:62px;height:84px;} > v6{height:40px;} > t10{display:block;font-size:10px;line-height:12px;width:257px;border:solid red;border-width:3px 1px 0px 5px;padding:0px 4px 3px 8px;} > t11{display:inline-flex;padding:7px 5px 8px 2px;} > t12{padding:7px 9px 2px 2px;position:fixed;}\"abc a\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t11",
+   "t10"
+  ],
+  "g": "rnd|window",
+  "id": "rnd-1190",
+  "n": "t12",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 54,
+  "P": 54,
+  "H": 24,
+  "q": "-",
+  "rC": [
+   79,
+   54,
+   41,
+   21
+  ],
+  "rH": [
+   173,
+   54,
+   41,
+   21
+  ],
+  "size": 17,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "v0{width:117px;height:137px;overflow:hidden;} > m1{position:fixed;left:31px;top:21px;width:278px;height:252px;} > v2{width:55px;height:141px;border:solid red;border-width:3px 3px 3px 2px;position:absolute;left:23px;top:9px;overflow:auto;direction:rtl;flex-direction:column-reverse;} > v4{width:65px;height:85px;border:solid red;border-width:6px 0px 4px 6px;padding:3px 8px 2px 2px;position:absolute;left:17px;top:2px;} > l5{position:relative;overflow:auto;width:62px;height:84px;} > v6{height:40px;} > t10{display:block;font-size:10px;line-height:12px;width:257px;border:solid red;border-width:3px 1px 0px 5px;padding:0px 4px 3px 8px;} > t11{display:inline-flex;padding:7px 5px 8px 2px;} > t12{padding:7px 9px 2px 2px;position:fixed;}\"abc a\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": false,
+  "around": false,
+  "who": [
+   "t4",
+   "t0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-285",
+  "n": "t9",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 5,
+  "P": 5,
+  "H": -2,
+  "q": "t0",
+  "rC": [
+   40,
+   51,
+   65,
+   12
+  ],
+  "rH": [
+   40,
+   70,
+   65,
+   12
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:13px 1px 14px 12px;height:387px;} body{margin:14px 5px 9px 4px;padding:5px 0px 8px 3px;height:336px;backdrop-filter:blur(2px);} #root{margin:0;border:solid red;border-width:6px 6px 6px 2px;padding:3px 4px 9px 7px;height:100%;}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:124px;border:solid red;border-width:3px 1px 7px 7px;position:sticky;top:5px;} > t2{display:contents;width:46px;height:24px;position:relative;} > t4{display:inline-flex;width:61px;height:24px;} > t6{display:contents;} > t9{display:block;width:65px;height:12px;position:absolute;left:5px;top:7px;}\"ab\"",
+  "k": "A2 paragraph placed it, offsetParent not null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|no window",
+  "id": "page-329",
+  "n": "t8",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 13,
+  "P": 13,
+  "H": 0,
+  "q": "body",
+  "rC": [
+   13.484375,
+   13.78125,
+   193.5,
+   91
+  ],
+  "rH": [
+   -37.515625,
+   8.78125,
+   193.5,
+   111
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0;padding:2.6px 1.8px 4.5px 2.3px;height:100%;} #root{margin:11.2px 3.1px 11.6px 11.2px;}",
+  "dpr": 1,
+  "path": "v0{width:80.5px;height:59.8px;backdrop-filter:blur(3px);overflow:auto;display:contents;} > t8{display:block;font-size:10px;line-height:20px;width:193.5px;border:solid red;border-width:5.4px 6.7px 6.3px 0.5px;position:absolute;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|no window",
+  "id": "page-329",
+  "n": "t8",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 14,
+  "P": 14,
+  "H": 0,
+  "q": "body",
+  "rC": [
+   13.484375,
+   13.78125,
+   193.5,
+   91
+  ],
+  "rH": [
+   -37.515625,
+   8.78125,
+   193.5,
+   111
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0;padding:2.6px 1.8px 4.5px 2.3px;height:100%;} #root{margin:11.2px 3.1px 11.6px 11.2px;}",
+  "dpr": 1,
+  "path": "v0{width:80.5px;height:59.8px;backdrop-filter:blur(3px);overflow:auto;display:contents;} > t8{display:block;font-size:10px;line-height:20px;width:193.5px;border:solid red;border-width:5.4px 6.7px 6.3px 0.5px;position:absolute;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t1"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1020",
+  "n": "t3",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 32,
+  "P": 32,
+  "H": 27,
+  "q": "body",
+  "rC": [
+   103,
+   37,
+   54,
+   30
+  ],
+  "rH": [
+   103,
+   32,
+   54,
+   30
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0;border:solid red;border-width:6px 0px 2px 0px;padding:1px 9px 7px 6px;position:fixed;left:3px;top:5px;} #root{margin:0;border:solid red;border-width:4px 3px 2px 6px;padding:6px 7px 9px 2px;width:252px;}",
+  "dpr": 1,
+  "path": "v0{width:121px;height:108px;display:contents;} > t1{display:block;font-size:10px;line-height:20px;width:274px;border:solid red;border-width:3px 7px 7px 7px;text-align:center;} > t3{display:inline-flex;width:54px;height:30px;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t3",
+   "t1"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1020",
+  "n": "t5",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 37,
+  "P": 37,
+  "H": 32,
+  "q": "body",
+  "rC": [
+   126,
+   42,
+   39,
+   30
+  ],
+  "rH": [
+   132,
+   37,
+   39,
+   30
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0;border:solid red;border-width:6px 0px 2px 0px;padding:1px 9px 7px 6px;position:fixed;left:3px;top:5px;} #root{margin:0;border:solid red;border-width:4px 3px 2px 6px;padding:6px 7px 9px 2px;width:252px;}",
+  "dpr": 1,
+  "path": "v0{width:121px;height:108px;display:contents;} > t1{display:block;font-size:10px;line-height:20px;width:274px;border:solid red;border-width:3px 7px 7px 7px;text-align:center;} > t3{display:inline-flex;width:54px;height:30px;} > t5{display:inline-block;width:39px;height:30px;margin:5px 13px 10px 5px;}\"abcd\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1687",
+  "n": "i1",
+  "tag": "img",
+  "m": "offsetLeft",
+  "C": 33,
+  "P": 33,
+  "H": 11,
+  "q": "#root",
+  "rC": [
+   34.79999923706055,
+   19.79999542236328,
+   39.60000228881836,
+   10.799999237060547
+  ],
+  "rH": [
+   33,
+   39,
+   33,
+   9
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:8px 6px 8px 8px;min-height:100%;} body{margin:3px 11px 0px 6px;border:solid red;border-width:6px 4px 2px 0px;padding:5px 9px 0px 8px;} #root{margin:0;border:solid red;border-width:4px 4px 2px 0px;padding:7px 7px 8px 6px;position:relative;transform:scale(1.2);display:block;}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:87px;padding:6px 5px 2px 5px;text-align:center;} > i1{display:inline-block;width:33px;height:9px;margin:0;padding:0;border:0;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t2",
+   "t0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-2308",
+  "n": "t15",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 71,
+  "P": 71,
+  "H": 62,
+  "q": "-",
+  "rC": [
+   71,
+   83,
+   42,
+   12
+  ],
+  "rH": [
+   71,
+   77,
+   42,
+   10
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:13px 0px 2px 6px;} body{margin:4px 8px 2px 14px;min-height:100%;} #root{margin:0;padding:8px 4px 4px 4px;position:absolute;left:9px;top:8px;}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:170px;position:relative;left:10px;} > t2{display:inline;margin:6px -2px 3px 13px;} > t15{position:fixed;}\"abcdefg\"",
+  "k": "A paragraph placed it, offsetParent null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t7",
+   "v5",
+   "l4",
+   "v0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-2411",
+  "n": "t9",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 37,
+  "P": 37,
+  "H": 19,
+  "q": "#root",
+  "rC": [
+   56,
+   104,
+   187,
+   36
+  ],
+  "rH": [
+   37,
+   114,
+   279,
+   107
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;width:310px;} body{margin:9px 2px 7px 10px;border:solid red;border-width:6px 2px 4px 0px;padding:5px 0px 7px 1px;height:100%;position:relative;left:4px;top:3px;display:flex;} #root{margin:0;border:solid red;border-width:1px 1px 2px 3px;padding:0px 3px 8px 5px;min-height:100%;transform:translate(1px,2px);}",
+  "dpr": 1,
+  "path": "v0{width:19px;height:14px;padding:2px 3px 4px 1px;overflow:auto;} > l4{position:static;overflow:auto;width:87px;height:75px;margin:0px 8px 3px 16px;} > v5{height:40px;} > t7{display:block;font-size:10px;line-height:12px;width:279px;height:67px;margin:-2px 14px -1px -3px;} > t9{display:inline-block;border:solid red;border-width:4px 1px 7px 6px;padding:4px 7px 7px 2px;position:relative;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": false,
+  "around": false,
+  "who": [
+   "t10",
+   "t9",
+   "v1",
+   "v0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-2691",
+  "n": "t14",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 34,
+  "P": 34,
+  "H": 28,
+  "q": "v0",
+  "rC": [
+   94.5374984741211,
+   99.17813110351562,
+   7.1999969482421875,
+   24
+  ],
+  "rH": [
+   239.2937469482422,
+   84.05937194824219,
+   6,
+   20
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:1.7px 4.5px 5.4px 4px;position:relative;} body{margin:4px 0.3px 4.9px 5.5px;padding:5.6px 2.6px 1.2px 7.5px;width:239px;position:relative;transform:scale(1.2);display:flex;} #root{margin:0;border:solid red;border-width:2.1px 4.1px 0.1px 1.9px;padding:8.9px 3.7px 5px 8px;height:100%;position:absolute;display:block;}",
+  "dpr": 1,
+  "path": "v0{width:22.4px;height:110.3px;position:relative;left:25.5px;top:21.4px;transform:translate(5px,7px);} > v1{width:28.9px;height:12.8px;position:fixed;left:39.7px;top:6.4px;} > t9{display:block;font-size:10px;line-height:20px;width:224.5px;position:absolute;left:-1.1px;top:24.1px;} > t10{display:inline-flex;width:55px;height:24px;padding:3.7px 2.4px 0.9px 5.2px;} > t14{display:inline;position:fixed;}\"a\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "#root"
+  ],
+  "g": "page: page|no window",
+  "id": "page-2716",
+  "n": "l1",
+  "tag": "list",
+  "m": "offsetTop",
+  "C": 28,
+  "P": 28,
+  "H": 16,
+  "q": "body",
+  "rC": [
+   13,
+   28,
+   219,
+   72
+  ],
+  "rH": [
+   3,
+   28,
+   219,
+   72
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:12px 5px 11px 3px;padding:8px 9px 7px 2px;backdrop-filter:blur(2px);display:flex;} #root{margin:4px 5px 12px 5px;border:solid red;border-width:4px 1px 3px 3px;height:223px;}",
+  "dpr": 3,
+  "path": "v0{width:139px;height:80px;border:solid red;border-width:3px 2px 7px 1px;padding:5px 1px 8px 9px;position:fixed;left:-10px;top:8px;overflow:hidden;display:contents;} > l1{position:relative;overflow:auto;width:219px;height:72px;}",
+  "k": "D in the flow, a positioned contents out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": false,
+  "around": false,
+  "who": [
+   "t4",
+   "t0"
+  ],
+  "g": "page: page|window",
+  "id": "page-285",
+  "n": "t9",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 5,
+  "P": 5,
+  "H": -2,
+  "q": "t0",
+  "rC": [
+   40,
+   51,
+   65,
+   12
+  ],
+  "rH": [
+   40,
+   70,
+   65,
+   12
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:13px 1px 14px 12px;height:387px;} body{margin:14px 5px 9px 4px;padding:5px 0px 8px 3px;height:336px;backdrop-filter:blur(2px);} #root{margin:0;border:solid red;border-width:6px 6px 6px 2px;padding:3px 4px 9px 7px;height:100%;}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:124px;border:solid red;border-width:3px 1px 7px 7px;position:sticky;top:5px;} > t2{display:contents;width:46px;height:24px;position:relative;} > t4{display:inline-flex;width:61px;height:24px;} > t6{display:contents;} > t9{display:block;width:65px;height:12px;position:absolute;left:5px;top:7px;}\"ab\"",
+  "k": "A2 paragraph placed it, offsetParent not null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|window",
+  "id": "page-329",
+  "n": "t8",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 13,
+  "P": 13,
+  "H": 0,
+  "q": "body",
+  "rC": [
+   13.484375,
+   13.78125,
+   193.5,
+   91
+  ],
+  "rH": [
+   -37.515625,
+   8.78125,
+   193.5,
+   111
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0;padding:2.6px 1.8px 4.5px 2.3px;height:100%;} #root{margin:11.2px 3.1px 11.6px 11.2px;}",
+  "dpr": 1,
+  "path": "v0{width:80.5px;height:59.8px;backdrop-filter:blur(3px);overflow:auto;display:contents;} > t8{display:block;font-size:10px;line-height:20px;width:193.5px;border:solid red;border-width:5.4px 6.7px 6.3px 0.5px;position:absolute;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|window",
+  "id": "page-329",
+  "n": "t8",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 14,
+  "P": 14,
+  "H": 0,
+  "q": "body",
+  "rC": [
+   13.484375,
+   13.78125,
+   193.5,
+   91
+  ],
+  "rH": [
+   -37.515625,
+   8.78125,
+   193.5,
+   111
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0;padding:2.6px 1.8px 4.5px 2.3px;height:100%;} #root{margin:11.2px 3.1px 11.6px 11.2px;}",
+  "dpr": 1,
+  "path": "v0{width:80.5px;height:59.8px;backdrop-filter:blur(3px);overflow:auto;display:contents;} > t8{display:block;font-size:10px;line-height:20px;width:193.5px;border:solid red;border-width:5.4px 6.7px 6.3px 0.5px;position:absolute;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t1"
+  ],
+  "g": "page: page|window",
+  "id": "page-1020",
+  "n": "t3",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 32,
+  "P": 32,
+  "H": 27,
+  "q": "body",
+  "rC": [
+   103,
+   37,
+   54,
+   30
+  ],
+  "rH": [
+   103,
+   32,
+   54,
+   30
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0;border:solid red;border-width:6px 0px 2px 0px;padding:1px 9px 7px 6px;position:fixed;left:3px;top:5px;} #root{margin:0;border:solid red;border-width:4px 3px 2px 6px;padding:6px 7px 9px 2px;width:252px;}",
+  "dpr": 1,
+  "path": "v0{width:121px;height:108px;display:contents;} > t1{display:block;font-size:10px;line-height:20px;width:274px;border:solid red;border-width:3px 7px 7px 7px;text-align:center;} > t3{display:inline-flex;width:54px;height:30px;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t3",
+   "t1"
+  ],
+  "g": "page: page|window",
+  "id": "page-1020",
+  "n": "t5",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 37,
+  "P": 37,
+  "H": 32,
+  "q": "body",
+  "rC": [
+   126,
+   42,
+   39,
+   30
+  ],
+  "rH": [
+   132,
+   37,
+   39,
+   30
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0;border:solid red;border-width:6px 0px 2px 0px;padding:1px 9px 7px 6px;position:fixed;left:3px;top:5px;} #root{margin:0;border:solid red;border-width:4px 3px 2px 6px;padding:6px 7px 9px 2px;width:252px;}",
+  "dpr": 1,
+  "path": "v0{width:121px;height:108px;display:contents;} > t1{display:block;font-size:10px;line-height:20px;width:274px;border:solid red;border-width:3px 7px 7px 7px;text-align:center;} > t3{display:inline-flex;width:54px;height:30px;} > t5{display:inline-block;width:39px;height:30px;margin:5px 13px 10px 5px;}\"abcd\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t0"
+  ],
+  "g": "page: page|window",
+  "id": "page-1687",
+  "n": "i1",
+  "tag": "img",
+  "m": "offsetLeft",
+  "C": 33,
+  "P": 33,
+  "H": 11,
+  "q": "#root",
+  "rC": [
+   34.79999923706055,
+   19.79999542236328,
+   39.60000228881836,
+   10.799999237060547
+  ],
+  "rH": [
+   33,
+   39,
+   33,
+   9
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:8px 6px 8px 8px;min-height:100%;} body{margin:3px 11px 0px 6px;border:solid red;border-width:6px 4px 2px 0px;padding:5px 9px 0px 8px;} #root{margin:0;border:solid red;border-width:4px 4px 2px 0px;padding:7px 7px 8px 6px;position:relative;transform:scale(1.2);display:block;}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:87px;padding:6px 5px 2px 5px;text-align:center;} > i1{display:inline-block;width:33px;height:9px;margin:0;padding:0;border:0;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t2",
+   "t0"
+  ],
+  "g": "page: page|window",
+  "id": "page-2308",
+  "n": "t15",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 71,
+  "P": 71,
+  "H": 62,
+  "q": "-",
+  "rC": [
+   71,
+   83,
+   42,
+   12
+  ],
+  "rH": [
+   71,
+   77,
+   42,
+   10
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:13px 0px 2px 6px;} body{margin:4px 8px 2px 14px;min-height:100%;} #root{margin:0;padding:8px 4px 4px 4px;position:absolute;left:9px;top:8px;}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:170px;position:relative;left:10px;} > t2{display:inline;margin:6px -2px 3px 13px;} > t15{position:fixed;}\"abcdefg\"",
+  "k": "A paragraph placed it, offsetParent null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t7",
+   "v5",
+   "l4",
+   "v0"
+  ],
+  "g": "page: page|window",
+  "id": "page-2411",
+  "n": "t9",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 37,
+  "P": 37,
+  "H": 19,
+  "q": "#root",
+  "rC": [
+   56,
+   104,
+   187,
+   36
+  ],
+  "rH": [
+   37,
+   114,
+   279,
+   107
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;width:310px;} body{margin:9px 2px 7px 10px;border:solid red;border-width:6px 2px 4px 0px;padding:5px 0px 7px 1px;height:100%;position:relative;left:4px;top:3px;display:flex;} #root{margin:0;border:solid red;border-width:1px 1px 2px 3px;padding:0px 3px 8px 5px;min-height:100%;transform:translate(1px,2px);}",
+  "dpr": 1,
+  "path": "v0{width:19px;height:14px;padding:2px 3px 4px 1px;overflow:auto;} > l4{position:static;overflow:auto;width:87px;height:75px;margin:0px 8px 3px 16px;} > v5{height:40px;} > t7{display:block;font-size:10px;line-height:12px;width:279px;height:67px;margin:-2px 14px -1px -3px;} > t9{display:inline-block;border:solid red;border-width:4px 1px 7px 6px;padding:4px 7px 7px 2px;position:relative;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": false,
+  "around": false,
+  "who": [
+   "t10",
+   "t9",
+   "v1",
+   "v0"
+  ],
+  "g": "page: page|window",
+  "id": "page-2691",
+  "n": "t14",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 34,
+  "P": 34,
+  "H": 28,
+  "q": "v0",
+  "rC": [
+   94.5374984741211,
+   99.17813110351562,
+   7.1999969482421875,
+   24
+  ],
+  "rH": [
+   239.2937469482422,
+   84.05937194824219,
+   6,
+   20
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:1.7px 4.5px 5.4px 4px;position:relative;} body{margin:4px 0.3px 4.9px 5.5px;padding:5.6px 2.6px 1.2px 7.5px;width:239px;position:relative;transform:scale(1.2);display:flex;} #root{margin:0;border:solid red;border-width:2.1px 4.1px 0.1px 1.9px;padding:8.9px 3.7px 5px 8px;height:100%;position:absolute;display:block;}",
+  "dpr": 1,
+  "path": "v0{width:22.4px;height:110.3px;position:relative;left:25.5px;top:21.4px;transform:translate(5px,7px);} > v1{width:28.9px;height:12.8px;position:fixed;left:39.7px;top:6.4px;} > t9{display:block;font-size:10px;line-height:20px;width:224.5px;position:absolute;left:-1.1px;top:24.1px;} > t10{display:inline-flex;width:55px;height:24px;padding:3.7px 2.4px 0.9px 5.2px;} > t14{display:inline;position:fixed;}\"a\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "#root"
+  ],
+  "g": "page: page|window",
+  "id": "page-2716",
+  "n": "l1",
+  "tag": "list",
+  "m": "offsetTop",
+  "C": 28,
+  "P": 28,
+  "H": 16,
+  "q": "body",
+  "rC": [
+   13,
+   28,
+   219,
+   72
+  ],
+  "rH": [
+   3,
+   28,
+   219,
+   72
+  ],
+  "size": 17,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:12px 5px 11px 3px;padding:8px 9px 7px 2px;backdrop-filter:blur(2px);display:flex;} #root{margin:4px 5px 12px 5px;border:solid red;border-width:4px 1px 3px 3px;height:223px;}",
+  "dpr": 3,
+  "path": "v0{width:139px;height:80px;border:solid red;border-width:3px 2px 7px 1px;padding:5px 1px 8px 9px;position:fixed;left:-10px;top:8px;overflow:hidden;display:contents;} > l1{position:relative;overflow:auto;width:219px;height:72px;}",
+  "k": "D in the flow, a positioned contents out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t8",
+   "t6",
+   "t4",
+   "v1"
+  ],
+  "g": "rnd|no window",
+  "id": "rnd-866",
+  "n": "t13",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 30,
+  "P": 30,
+  "H": 26,
+  "q": "-",
+  "rC": [
+   156,
+   30,
+   24,
+   20
+  ],
+  "rH": [
+   576,
+   30,
+   24,
+   20
+  ],
+  "size": 18,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 3,
+  "path": "l0{position:relative;overflow:auto;width:119px;height:85px;margin:4px 12px 13px 4px;} > v1{width:40px;} > t4{display:block;font-size:10px;line-height:20px;width:190px;position:absolute;left:8px;top:26px;} > t6{margin:1px 5px 2px 6px;} > t8{display:inline-flex;width:28px;height:30px;} > t13{display:inline;position:fixed;}\"abcd\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "rnd|no window",
+  "id": "rnd-1257",
+  "n": "t15",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 10,
+  "P": 10,
+  "H": 8,
+  "q": "m7",
+  "rC": [
+   42,
+   42,
+   264,
+   12
+  ],
+  "rH": [
+   51.25,
+   10.25,
+   396,
+   36
+  ],
+  "size": 18,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "l0{position:static;overflow:auto;width:193px;height:103px;} > v1{height:40px;} > l3{position:relative;overflow:auto;width:170px;height:69px;} > v4{height:40px;} > m7{position:fixed;left:7px;top:30px;width:232px;height:100px;border:solid red;border-width:2px 3px 6px 0px;} > v8{width:33px;height:147px;transform:scale(1.5);display:contents;} > t15{display:block;font-size:10px;line-height:12px;width:264px;margin:10px -1px 13px 13px;position:absolute;left:22px;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t8",
+   "t6",
+   "t4",
+   "v1"
+  ],
+  "g": "rnd|window",
+  "id": "rnd-866",
+  "n": "t13",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 30,
+  "P": 30,
+  "H": 26,
+  "q": "-",
+  "rC": [
+   156,
+   30,
+   24,
+   20
+  ],
+  "rH": [
+   576,
+   30,
+   24,
+   20
+  ],
+  "size": 18,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 3,
+  "path": "l0{position:relative;overflow:auto;width:119px;height:85px;margin:4px 12px 13px 4px;} > v1{width:40px;} > t4{display:block;font-size:10px;line-height:20px;width:190px;position:absolute;left:8px;top:26px;} > t6{margin:1px 5px 2px 6px;} > t8{display:inline-flex;width:28px;height:30px;} > t13{display:inline;position:fixed;}\"abcd\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "rnd|window",
+  "id": "rnd-1257",
+  "n": "t15",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 10,
+  "P": 10,
+  "H": 8,
+  "q": "m7",
+  "rC": [
+   42,
+   42,
+   264,
+   12
+  ],
+  "rH": [
+   51.25,
+   10.25,
+   396,
+   36
+  ],
+  "size": 18,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "l0{position:static;overflow:auto;width:193px;height:103px;} > v1{height:40px;} > l3{position:relative;overflow:auto;width:170px;height:69px;} > v4{height:40px;} > m7{position:fixed;left:7px;top:30px;width:232px;height:100px;border:solid red;border-width:2px 3px 6px 0px;} > v8{width:33px;height:147px;transform:scale(1.5);display:contents;} > t15{display:block;font-size:10px;line-height:12px;width:264px;margin:10px -1px 13px 13px;position:absolute;left:22px;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t5",
+   "t4",
+   "t3",
+   "v1",
+   "l0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1867",
+  "n": "t7",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 67,
+  "P": 67,
+  "H": 56,
+  "q": "-",
+  "rC": [
+   67,
+   27,
+   63,
+   12
+  ],
+  "rH": [
+   67,
+   32,
+   108,
+   10
+  ],
+  "size": 18,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;height:275px;} body{margin:3px 12px 8px 2px;padding:1px 1px 6px 6px;} #root{margin:6px 14px 3px 3px;padding:3px 6px 4px 2px;min-height:100%;position:absolute;}",
+  "dpr": 1,
+  "path": "l0{position:static;overflow:auto;width:65px;height:62px;} > v1{height:40px;} > t3{display:block;font-size:10px;line-height:20px;width:180px;border:solid red;border-width:4px 0px 5px 3px;padding:4px 7px 3px 9px;position:absolute;left:20px;top:9px;} > t4{} > t5{border:solid red;border-width:0px 1px 3px 6px;} > t7{display:inline;width:63px;height:12px;position:fixed;}\"abcdefgh abcdef ab\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t12",
+   "t11",
+   "v7"
+  ],
+  "g": "page: page|no window",
+  "id": "page-2638",
+  "n": "t13",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 27,
+  "P": 27,
+  "H": 8,
+  "q": "-",
+  "rC": [
+   27,
+   189,
+   46,
+   24
+  ],
+  "rH": [
+   27,
+   146,
+   66,
+   10
+  ],
+  "size": 18,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:6px 2px 4px 4px;} body{margin:0;padding:4px 7px 2px 3px;} #root{margin:13px 3px 6px 10px;border:solid red;border-width:3px 3px 3px 0px;padding:4px 1px 1px 2px;display:block;}",
+  "dpr": 1,
+  "path": "l6{position:relative;overflow:auto;width:144px;height:84px;border:solid red;border-width:3px 4px 6px 5px;} > v7{height:40px;} > t11{display:block;font-size:10px;line-height:12px;width:146px;height:64px;padding:0px 2px 7px 0px;position:absolute;} > t12{display:block;width:23px;padding:9px 2px 6px 3px;} > t13{display:inline-flex;width:46px;position:fixed;}\"abcdefg abc\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t6",
+   "t4",
+   "t2"
+  ],
+  "g": "page: page|no window",
+  "id": "page-2656",
+  "n": "t7",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 21,
+  "P": 21,
+  "H": 5,
+  "q": "-",
+  "rC": [
+   21.1875,
+   32.984375,
+   53,
+   12
+  ],
+  "rH": [
+   21.1875,
+   37.884376525878906,
+   53,
+   12
+  ],
+  "size": 18,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:3.7px 8.6px 6px 0.9px;width:201px;} body{margin:0.6px 7.6px 6.1px 4.2px;padding:5.4px 8.9px 8.2px 3px;height:598px;position:absolute;left:9px;top:8px;} #root{margin:0;position:relative;}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:288.4px;height:46.5px;border:solid red;border-width:5.4px 2.9px 3.6px 1.1px;position:sticky;left:4px;} > t2{margin:-1.5px 3.8px 0px 14px;} > t4{margin:5.6px 11.5px 4.9px 5.9px;} > t6{display:inline-flex;width:53px;height:24px;border:solid red;border-width:1.7px 5.7px 5.9px 4.3px;} > t7{display:inline-block;width:53px;position:fixed;}\"abcde\"",
+  "k": "A paragraph placed it, offsetParent null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t5",
+   "t4",
+   "t3",
+   "v1",
+   "l0"
+  ],
+  "g": "page: page|window",
+  "id": "page-1867",
+  "n": "t7",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 67,
+  "P": 67,
+  "H": 56,
+  "q": "-",
+  "rC": [
+   67,
+   27,
+   63,
+   12
+  ],
+  "rH": [
+   67,
+   32,
+   108,
+   10
+  ],
+  "size": 18,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;height:275px;} body{margin:3px 12px 8px 2px;padding:1px 1px 6px 6px;} #root{margin:6px 14px 3px 3px;padding:3px 6px 4px 2px;min-height:100%;position:absolute;}",
+  "dpr": 1,
+  "path": "l0{position:static;overflow:auto;width:65px;height:62px;} > v1{height:40px;} > t3{display:block;font-size:10px;line-height:20px;width:180px;border:solid red;border-width:4px 0px 5px 3px;padding:4px 7px 3px 9px;position:absolute;left:20px;top:9px;} > t4{} > t5{border:solid red;border-width:0px 1px 3px 6px;} > t7{display:inline;width:63px;height:12px;position:fixed;}\"abcdefgh abcdef ab\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t12",
+   "t11",
+   "v7"
+  ],
+  "g": "page: page|window",
+  "id": "page-2638",
+  "n": "t13",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 27,
+  "P": 27,
+  "H": 8,
+  "q": "-",
+  "rC": [
+   27,
+   189,
+   46,
+   24
+  ],
+  "rH": [
+   27,
+   146,
+   66,
+   10
+  ],
+  "size": 18,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:6px 2px 4px 4px;} body{margin:0;padding:4px 7px 2px 3px;} #root{margin:13px 3px 6px 10px;border:solid red;border-width:3px 3px 3px 0px;padding:4px 1px 1px 2px;display:block;}",
+  "dpr": 1,
+  "path": "l6{position:relative;overflow:auto;width:144px;height:84px;border:solid red;border-width:3px 4px 6px 5px;} > v7{height:40px;} > t11{display:block;font-size:10px;line-height:12px;width:146px;height:64px;padding:0px 2px 7px 0px;position:absolute;} > t12{display:block;width:23px;padding:9px 2px 6px 3px;} > t13{display:inline-flex;width:46px;position:fixed;}\"abcdefg abc\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t6",
+   "t4",
+   "t2"
+  ],
+  "g": "page: page|window",
+  "id": "page-2656",
+  "n": "t7",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 21,
+  "P": 21,
+  "H": 5,
+  "q": "-",
+  "rC": [
+   21.1875,
+   32.984375,
+   53,
+   12
+  ],
+  "rH": [
+   21.1875,
+   37.884376525878906,
+   53,
+   12
+  ],
+  "size": 18,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:3.7px 8.6px 6px 0.9px;width:201px;} body{margin:0.6px 7.6px 6.1px 4.2px;padding:5.4px 8.9px 8.2px 3px;height:598px;position:absolute;left:9px;top:8px;} #root{margin:0;position:relative;}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:288.4px;height:46.5px;border:solid red;border-width:5.4px 2.9px 3.6px 1.1px;position:sticky;left:4px;} > t2{margin:-1.5px 3.8px 0px 14px;} > t4{margin:5.6px 11.5px 4.9px 5.9px;} > t6{display:inline-flex;width:53px;height:24px;border:solid red;border-width:1.7px 5.7px 5.9px 4.3px;} > t7{display:inline-block;width:53px;position:fixed;}\"abcde\"",
+  "k": "A paragraph placed it, offsetParent null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "span|no window",
+  "id": "span-720",
+  "n": "t15",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 90,
+  "P": 90,
+  "H": 83,
+  "q": "-",
+  "rC": [
+   90,
+   43,
+   6,
+   12
+  ],
+  "rH": [
+   90,
+   44,
+   6,
+   10
+  ],
+  "size": 18,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "v7{width:15px;height:39px;border:solid red;border-width:7px 4px 4px 7px;position:fixed;overflow:auto;} > v8{width:90px;height:129px;padding:9px 1px 5px 7px;position:sticky;top:5px;flex-direction:row;} > t9{display:block;font-size:10px;line-height:12px;width:153px;height:65px;padding:1px 7px 8px 7px;position:absolute;left:40px;top:-6px;} > t15{display:inline-flex;position:fixed;}\"a\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "span|window",
+  "id": "span-720",
+  "n": "t15",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 90,
+  "P": 90,
+  "H": 83,
+  "q": "-",
+  "rC": [
+   90,
+   43,
+   6,
+   12
+  ],
+  "rH": [
+   90,
+   44,
+   6,
+   10
+  ],
+  "size": 18,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "v7{width:15px;height:39px;border:solid red;border-width:7px 4px 4px 7px;position:fixed;overflow:auto;} > v8{width:90px;height:129px;padding:9px 1px 5px 7px;position:sticky;top:5px;flex-direction:row;} > t9{display:block;font-size:10px;line-height:12px;width:153px;height:65px;padding:1px 7px 8px 7px;position:absolute;left:40px;top:-6px;} > t15{display:inline-flex;position:fixed;}\"a\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t5"
+  ],
+  "g": "rnd|no window",
+  "id": "rnd-2357",
+  "n": "t18",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 254,
+  "P": 254,
+  "H": 42,
+  "q": "-",
+  "rC": [
+   254,
+   459,
+   90,
+   20
+  ],
+  "rH": [
+   254,
+   532,
+   90,
+   10
+  ],
+  "size": 19,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "v0{width:121px;height:24px;border:solid red;border-width:3px 2px 6px 2px;padding:2px 3px 5px 0px;margin:9px 11px 3px 13px;overflow:hidden;direction:rtl;} > v1{width:92px;height:106px;position:absolute;right:16px;bottom:32px;} > t5{display:block;font-size:10px;line-height:20px;width:132px;border:solid red;border-width:7px 6px 6px 6px;position:absolute;left:6px;top:27px;} > t18{margin:-1px 0px 5px 2px;position:fixed;}\"abcdef abcdef a\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t5"
+  ],
+  "g": "rnd|window",
+  "id": "rnd-2357",
+  "n": "t18",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 254,
+  "P": 254,
+  "H": 42,
+  "q": "-",
+  "rC": [
+   254,
+   459,
+   90,
+   20
+  ],
+  "rH": [
+   254,
+   532,
+   90,
+   10
+  ],
+  "size": 19,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "v0{width:121px;height:24px;border:solid red;border-width:3px 2px 6px 2px;padding:2px 3px 5px 0px;margin:9px 11px 3px 13px;overflow:hidden;direction:rtl;} > v1{width:92px;height:106px;position:absolute;right:16px;bottom:32px;} > t5{display:block;font-size:10px;line-height:20px;width:132px;border:solid red;border-width:7px 6px 6px 6px;position:absolute;left:6px;top:27px;} > t18{margin:-1px 0px 5px 2px;position:fixed;}\"abcdef abcdef a\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "ownOnly",
+  "own": true,
+  "par": true,
+  "around": false,
+  "who": [
+   "t3",
+   "t2",
+   "t1"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1473",
+  "n": "t4",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 20,
+  "P": 20,
+  "H": 5,
+  "q": "-",
+  "rC": [
+   20,
+   32,
+   162,
+   20
+  ],
+  "rH": [
+   20,
+   32,
+   162,
+   20
+  ],
+  "size": 19,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:5px 10px 4px 8px;padding:3px 4px 5px 6px;} #root{margin:12px 5px 4px 1px;border:solid red;border-width:3px 2px 3px 3px;padding:9px 2px 3px 2px;height:100%;position:relative;}",
+  "dpr": 2,
+  "path": "t1{display:block;font-size:10px;line-height:20px;width:299px;} > t2{} > t3{display:inline-flex;} > t4{position:fixed;}\"abcd abcdefgh a abcde abcde\"",
+  "k": "A paragraph placed it, offsetParent null"
+ },
+ {
+  "s": "ownOnly",
+  "own": true,
+  "par": true,
+  "around": false,
+  "who": [
+   "t3",
+   "t2",
+   "t1"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1473",
+  "n": "t4",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 32,
+  "P": 32,
+  "H": 12,
+  "q": "-",
+  "rC": [
+   20,
+   32,
+   162,
+   20
+  ],
+  "rH": [
+   20,
+   32,
+   162,
+   20
+  ],
+  "size": 19,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:5px 10px 4px 8px;padding:3px 4px 5px 6px;} #root{margin:12px 5px 4px 1px;border:solid red;border-width:3px 2px 3px 3px;padding:9px 2px 3px 2px;height:100%;position:relative;}",
+  "dpr": 2,
+  "path": "t1{display:block;font-size:10px;line-height:20px;width:299px;} > t2{} > t3{display:inline-flex;} > t4{position:fixed;}\"abcd abcdefgh a abcde abcde\"",
+  "k": "A paragraph placed it, offsetParent null"
+ },
+ {
+  "s": "ownOnly",
+  "own": true,
+  "par": true,
+  "around": false,
+  "who": [
+   "t3",
+   "t2",
+   "t1"
+  ],
+  "g": "page: page|window",
+  "id": "page-1473",
+  "n": "t4",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 20,
+  "P": 20,
+  "H": 5,
+  "q": "-",
+  "rC": [
+   20,
+   32,
+   162,
+   20
+  ],
+  "rH": [
+   20,
+   32,
+   162,
+   20
+  ],
+  "size": 19,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:5px 10px 4px 8px;padding:3px 4px 5px 6px;} #root{margin:12px 5px 4px 1px;border:solid red;border-width:3px 2px 3px 3px;padding:9px 2px 3px 2px;height:100%;position:relative;}",
+  "dpr": 2,
+  "path": "t1{display:block;font-size:10px;line-height:20px;width:299px;} > t2{} > t3{display:inline-flex;} > t4{position:fixed;}\"abcd abcdefgh a abcde abcde\"",
+  "k": "A paragraph placed it, offsetParent null"
+ },
+ {
+  "s": "ownOnly",
+  "own": true,
+  "par": true,
+  "around": false,
+  "who": [
+   "t3",
+   "t2",
+   "t1"
+  ],
+  "g": "page: page|window",
+  "id": "page-1473",
+  "n": "t4",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 32,
+  "P": 32,
+  "H": 12,
+  "q": "-",
+  "rC": [
+   20,
+   32,
+   162,
+   20
+  ],
+  "rH": [
+   20,
+   32,
+   162,
+   20
+  ],
+  "size": 19,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:5px 10px 4px 8px;padding:3px 4px 5px 6px;} #root{margin:12px 5px 4px 1px;border:solid red;border-width:3px 2px 3px 3px;padding:9px 2px 3px 2px;height:100%;position:relative;}",
+  "dpr": 2,
+  "path": "t1{display:block;font-size:10px;line-height:20px;width:299px;} > t2{} > t3{display:inline-flex;} > t4{position:fixed;}\"abcd abcdefgh a abcde abcde\"",
+  "k": "A paragraph placed it, offsetParent null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|no window",
+  "id": "page-971",
+  "n": "t17",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 571,
+  "P": 571,
+  "H": 567,
+  "q": "#root",
+  "rC": [
+   70.6875,
+   549.375,
+   42,
+   12
+  ],
+  "rH": [
+   34.6875,
+   545.3875122070312,
+   40,
+   22
+  ],
+  "size": 20,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:0.6px 0.8px 2.4px 1px;} body{margin:0;padding:2px 1.4px 2.7px 2.8px;height:662px;backdrop-filter:blur(2px);} #root{margin:0;border:solid red;border-width:2.6px 6px 0px 4.4px;padding:8.8px 8.8px 6.9px 9px;height:608px;backdrop-filter:blur(2px);}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:20px;width:48px;height:27px;border:solid red;border-width:6.9px 4.5px 5.7px 4.6px;margin:4.8px 9.7px -0.6px 9.9px;} > t17{border:solid red;border-width:1.7px 2.4px 0.2px 4.6px;position:relative;left:4px;top:3px;}\"abcdef\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4",
+   "t2",
+   "t0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1450",
+  "n": "t6",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 28,
+  "P": 28,
+  "H": 16,
+  "q": "#root",
+  "rC": [
+   208.95237731933594,
+   41.761905670166016,
+   63.9523811340332,
+   49.904762268066406
+  ],
+  "rH": [
+   200,
+   27.761905670166016,
+   197,
+   13.904762268066406
+  ],
+  "size": 20,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0px 2px 10px 10px;padding:9px 0px 1px 6px;transform:translate(1px,2px);} #root{margin:3px 10px 0px 7px;padding:5px 9px 1px 2px;position:relative;backdrop-filter:blur(2px);}",
+  "dpr": 2.625,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:278px;padding:7px 8px 3px 5px;text-align:right;} > t2{border:solid red;border-width:3px 4px 0px 7px;} > t4{display:inline-block;width:65px;height:24px;padding:6px 1px 1px 0px;} > t6{padding:3px 3px 1px 8px;}\"abcdefg abcd abcdefg abcdef abc\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1450",
+  "n": "t17",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 79,
+  "P": 79,
+  "H": 67,
+  "q": "#root",
+  "rC": [
+   88.76190948486328,
+   92.76190948486328,
+   158.4761962890625,
+   9.904762268066406
+  ],
+  "rH": [
+   127,
+   78.76190185546875,
+   156,
+   9.904762268066406
+  ],
+  "size": 20,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0px 2px 10px 10px;padding:9px 0px 1px 6px;transform:translate(1px,2px);} #root{margin:3px 10px 0px 7px;padding:5px 9px 1px 2px;position:relative;backdrop-filter:blur(2px);}",
+  "dpr": 2.625,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:278px;padding:7px 8px 3px 5px;text-align:right;} > t17{}\"abc ab ab abcdefg abcdefgh\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1450",
+  "n": "t18",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 79,
+  "P": 79,
+  "H": 67,
+  "q": "#root",
+  "rC": [
+   164.6666717529297,
+   92.76190948486328,
+   131.3333282470703,
+   21.904762268066406
+  ],
+  "rH": [
+   129,
+   78.76190185546875,
+   166,
+   21.90475845336914
+  ],
+  "size": 20,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0px 2px 10px 10px;padding:9px 0px 1px 6px;transform:translate(1px,2px);} #root{margin:3px 10px 0px 7px;padding:5px 9px 1px 2px;position:relative;backdrop-filter:blur(2px);}",
+  "dpr": 2.625,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:278px;padding:7px 8px 3px 5px;text-align:right;} > t18{display:inline;}\"ab abcde a abcd abcdefg\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1450",
+  "n": "t19",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 90,
+  "P": 90,
+  "H": 78,
+  "q": "#root",
+  "rC": [
+   250,
+   104,
+   46,
+   24
+  ],
+  "rH": [
+   249,
+   90,
+   46,
+   12
+  ],
+  "size": 20,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0px 2px 10px 10px;padding:9px 0px 1px 6px;transform:translate(1px,2px);} #root{margin:3px 10px 0px 7px;padding:5px 9px 1px 2px;position:relative;backdrop-filter:blur(2px);}",
+  "dpr": 2.625,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:278px;padding:7px 8px 3px 5px;text-align:right;} > t19{display:inline-flex;width:46px;}\"abc abc abcdefgh\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|window",
+  "id": "page-971",
+  "n": "t17",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 571,
+  "P": 571,
+  "H": 567,
+  "q": "#root",
+  "rC": [
+   70.6875,
+   549.375,
+   42,
+   12
+  ],
+  "rH": [
+   34.6875,
+   545.3875122070312,
+   40,
+   22
+  ],
+  "size": 20,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:0.6px 0.8px 2.4px 1px;} body{margin:0;padding:2px 1.4px 2.7px 2.8px;height:662px;backdrop-filter:blur(2px);} #root{margin:0;border:solid red;border-width:2.6px 6px 0px 4.4px;padding:8.8px 8.8px 6.9px 9px;height:608px;backdrop-filter:blur(2px);}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:20px;width:48px;height:27px;border:solid red;border-width:6.9px 4.5px 5.7px 4.6px;margin:4.8px 9.7px -0.6px 9.9px;} > t17{border:solid red;border-width:1.7px 2.4px 0.2px 4.6px;position:relative;left:4px;top:3px;}\"abcdef\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4",
+   "t2",
+   "t0"
+  ],
+  "g": "page: page|window",
+  "id": "page-1450",
+  "n": "t6",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 28,
+  "P": 28,
+  "H": 16,
+  "q": "#root",
+  "rC": [
+   208.95237731933594,
+   41.761905670166016,
+   63.9523811340332,
+   49.904762268066406
+  ],
+  "rH": [
+   200,
+   27.761905670166016,
+   197,
+   13.904762268066406
+  ],
+  "size": 20,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0px 2px 10px 10px;padding:9px 0px 1px 6px;transform:translate(1px,2px);} #root{margin:3px 10px 0px 7px;padding:5px 9px 1px 2px;position:relative;backdrop-filter:blur(2px);}",
+  "dpr": 2.625,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:278px;padding:7px 8px 3px 5px;text-align:right;} > t2{border:solid red;border-width:3px 4px 0px 7px;} > t4{display:inline-block;width:65px;height:24px;padding:6px 1px 1px 0px;} > t6{padding:3px 3px 1px 8px;}\"abcdefg abcd abcdefg abcdef abc\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t0"
+  ],
+  "g": "page: page|window",
+  "id": "page-1450",
+  "n": "t17",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 79,
+  "P": 79,
+  "H": 67,
+  "q": "#root",
+  "rC": [
+   88.76190948486328,
+   92.76190948486328,
+   158.4761962890625,
+   9.904762268066406
+  ],
+  "rH": [
+   127,
+   78.76190185546875,
+   156,
+   9.904762268066406
+  ],
+  "size": 20,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0px 2px 10px 10px;padding:9px 0px 1px 6px;transform:translate(1px,2px);} #root{margin:3px 10px 0px 7px;padding:5px 9px 1px 2px;position:relative;backdrop-filter:blur(2px);}",
+  "dpr": 2.625,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:278px;padding:7px 8px 3px 5px;text-align:right;} > t17{}\"abc ab ab abcdefg abcdefgh\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t0"
+  ],
+  "g": "page: page|window",
+  "id": "page-1450",
+  "n": "t18",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 79,
+  "P": 79,
+  "H": 67,
+  "q": "#root",
+  "rC": [
+   164.6666717529297,
+   92.76190948486328,
+   131.3333282470703,
+   21.904762268066406
+  ],
+  "rH": [
+   129,
+   78.76190185546875,
+   166,
+   21.90475845336914
+  ],
+  "size": 20,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0px 2px 10px 10px;padding:9px 0px 1px 6px;transform:translate(1px,2px);} #root{margin:3px 10px 0px 7px;padding:5px 9px 1px 2px;position:relative;backdrop-filter:blur(2px);}",
+  "dpr": 2.625,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:278px;padding:7px 8px 3px 5px;text-align:right;} > t18{display:inline;}\"ab abcde a abcd abcdefg\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t0"
+  ],
+  "g": "page: page|window",
+  "id": "page-1450",
+  "n": "t19",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 90,
+  "P": 90,
+  "H": 78,
+  "q": "#root",
+  "rC": [
+   250,
+   104,
+   46,
+   24
+  ],
+  "rH": [
+   249,
+   90,
+   46,
+   12
+  ],
+  "size": 20,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:0px 2px 10px 10px;padding:9px 0px 1px 6px;transform:translate(1px,2px);} #root{margin:3px 10px 0px 7px;padding:5px 9px 1px 2px;position:relative;backdrop-filter:blur(2px);}",
+  "dpr": 2.625,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:278px;padding:7px 8px 3px 5px;text-align:right;} > t19{display:inline-flex;width:46px;}\"abc abc abcdefgh\"",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "v3",
+   "l2",
+   "v1"
+  ],
+  "g": "page: page|no window",
+  "id": "page-840",
+  "n": "t8",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 26,
+  "P": 26,
+  "H": 22,
+  "q": "m5",
+  "rC": [
+   63,
+   33,
+   214,
+   12
+  ],
+  "rH": [
+   63,
+   33,
+   214,
+   24
+  ],
+  "size": 21,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:5px 0px 4px 9px;} body{margin:5px 9px 9px 2px;border:solid red;border-width:3px 0px 4px 6px;position:relative;} #root{margin:0;border:solid red;border-width:5px 5px 1px 5px;padding:3px 3px 5px 9px;position:relative;transform:scale(1.2);}",
+  "dpr": 1,
+  "path": "v0{width:12px;height:69px;position:fixed;right:25px;bottom:15px;display:contents;} > v1{width:139px;height:73px;position:relative;left:27px;top:25px;backdrop-filter:blur(3px);} > l2{position:relative;overflow:auto;width:215px;height:80px;margin:10px 12px 10px 3px;} > v3{height:40px;} > m5{position:fixed;left:19px;top:3px;width:113px;height:209px;border:solid red;border-width:4px 6px 5px 0px;} > v6{width:33px;height:65px;position:sticky;top:0;overflow:hidden;display:contents;} > t8{display:block;font-size:10px;line-height:12px;width:214px;margin:11px -4px 5px 11px;position:absolute;left:33px;top:15px;direction:rtl;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1944",
+  "n": "t2",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 42,
+  "P": 42,
+  "H": 20,
+  "q": "#root",
+  "rC": [
+   65,
+   9,
+   36,
+   12
+  ],
+  "rH": [
+   42,
+   13,
+   36,
+   12
+  ],
+  "size": 21,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:5px 1px 12px 0px;height:100%;} body{margin:9px 14px 3px 12px;height:100%;backdrop-filter:blur(2px);display:flex;} #root{margin:1px 4px 13px 7px;border:solid red;border-width:6px 3px 2px 3px;padding:0px 8px 6px 6px;min-height:100%;transform:translate(1px,2px);}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:93px;} > t2{display:inline-flex;width:36px;height:12px;border:solid red;border-width:3px 7px 5px 7px;margin:3px 6px -1px 14px;position:relative;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "v3",
+   "l2",
+   "v1"
+  ],
+  "g": "page: page|window",
+  "id": "page-840",
+  "n": "t8",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 26,
+  "P": 26,
+  "H": 22,
+  "q": "m5",
+  "rC": [
+   63,
+   33,
+   214,
+   12
+  ],
+  "rH": [
+   63,
+   33,
+   214,
+   24
+  ],
+  "size": 21,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;padding:5px 0px 4px 9px;} body{margin:5px 9px 9px 2px;border:solid red;border-width:3px 0px 4px 6px;position:relative;} #root{margin:0;border:solid red;border-width:5px 5px 1px 5px;padding:3px 3px 5px 9px;position:relative;transform:scale(1.2);}",
+  "dpr": 1,
+  "path": "v0{width:12px;height:69px;position:fixed;right:25px;bottom:15px;display:contents;} > v1{width:139px;height:73px;position:relative;left:27px;top:25px;backdrop-filter:blur(3px);} > l2{position:relative;overflow:auto;width:215px;height:80px;margin:10px 12px 10px 3px;} > v3{height:40px;} > m5{position:fixed;left:19px;top:3px;width:113px;height:209px;border:solid red;border-width:4px 6px 5px 0px;} > v6{width:33px;height:65px;position:sticky;top:0;overflow:hidden;display:contents;} > t8{display:block;font-size:10px;line-height:12px;width:214px;margin:11px -4px 5px 11px;position:absolute;left:33px;top:15px;direction:rtl;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t0"
+  ],
+  "g": "page: page|window",
+  "id": "page-1944",
+  "n": "t2",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 42,
+  "P": 42,
+  "H": 20,
+  "q": "#root",
+  "rC": [
+   65,
+   9,
+   36,
+   12
+  ],
+  "rH": [
+   42,
+   13,
+   36,
+   12
+  ],
+  "size": 21,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:5px 1px 12px 0px;height:100%;} body{margin:9px 14px 3px 12px;height:100%;backdrop-filter:blur(2px);display:flex;} #root{margin:1px 4px 13px 7px;border:solid red;border-width:6px 3px 2px 3px;padding:0px 8px 6px 6px;min-height:100%;transform:translate(1px,2px);}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:12px;width:93px;} > t2{display:inline-flex;width:36px;height:12px;border:solid red;border-width:3px 7px 5px 7px;margin:3px 6px -1px 14px;position:relative;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t1",
+   "v0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-986",
+  "n": "t3",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 47,
+  "P": 47,
+  "H": 10,
+  "q": "#root",
+  "rC": [
+   -6.363095283508301,
+   47.7023811340332,
+   276.0535888671875,
+   102.70238494873047
+  ],
+  "rH": [
+   -7.267856597900391,
+   6.654766082763672,
+   276.0535583496094,
+   167.79762268066406
+  ],
+  "size": 22,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:3.1px 11.3px 0.6px 10.5px;border:solid red;border-width:5.4px 0.6px 1.5px 4.3px;padding:0.7px 6.9px 5.9px 7.5px;transform:translate(1px,2px);} #root{margin:8.8px 2px 6.6px 14px;border:solid red;border-width:5.8px 0.3px 1.7px 4.7px;padding:8.6px 2.4px 8.9px 5.9px;position:fixed;left:3px;top:5px;}",
+  "dpr": 2.625,
+  "path": "v0{width:155.6px;height:95.3px;overflow:auto;flex-direction:column-reverse;} > t1{display:block;font-size:10px;line-height:20px;width:285.2px;border:solid red;border-width:4.7px 4.9px 0.3px 4.8px;} > t3{display:inline;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "clean",
+  "own": true,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|no window",
+  "id": "page-2642",
+  "n": "v3",
+  "tag": "view",
+  "m": "offsetLeft",
+  "C": 20,
+  "P": 20,
+  "H": 16,
+  "q": "v1",
+  "rC": [
+   30,
+   29,
+   166,
+   108
+  ],
+  "rH": [
+   30,
+   29,
+   166,
+   108
+  ],
+  "size": 22,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;min-height:100%;} body{margin:0px 2px 10px 1px;border:solid red;border-width:4px 5px 3px 1px;} #root{margin:0;padding:6px 2px 9px 4px;height:100%;backdrop-filter:blur(2px);}",
+  "dpr": 1,
+  "path": "v0{width:10px;height:124px;} > v1{width:25px;height:102px;border:solid red;border-width:1px 7px 4px 4px;position:relative;} > v2{width:151px;height:37px;padding:6px 0px 3px 2px;position:sticky;top:5px;display:contents;} > v3{width:166px;height:108px;border:solid red;border-width:4px 7px 4px 4px;position:absolute;left:20px;top:18px;direction:rtl;flex-direction:row;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "clean",
+  "own": true,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|no window",
+  "id": "page-2642",
+  "n": "v3",
+  "tag": "view",
+  "m": "offsetTop",
+  "C": 18,
+  "P": 18,
+  "H": 17,
+  "q": "v1",
+  "rC": [
+   30,
+   29,
+   166,
+   108
+  ],
+  "rH": [
+   30,
+   29,
+   166,
+   108
+  ],
+  "size": 22,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;min-height:100%;} body{margin:0px 2px 10px 1px;border:solid red;border-width:4px 5px 3px 1px;} #root{margin:0;padding:6px 2px 9px 4px;height:100%;backdrop-filter:blur(2px);}",
+  "dpr": 1,
+  "path": "v0{width:10px;height:124px;} > v1{width:25px;height:102px;border:solid red;border-width:1px 7px 4px 4px;position:relative;} > v2{width:151px;height:37px;padding:6px 0px 3px 2px;position:sticky;top:5px;display:contents;} > v3{width:166px;height:108px;border:solid red;border-width:4px 7px 4px 4px;position:absolute;left:20px;top:18px;direction:rtl;flex-direction:row;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t1",
+   "v0"
+  ],
+  "g": "page: page|window",
+  "id": "page-986",
+  "n": "t3",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 47,
+  "P": 47,
+  "H": 10,
+  "q": "#root",
+  "rC": [
+   -6.363095283508301,
+   47.7023811340332,
+   276.0535888671875,
+   102.70238494873047
+  ],
+  "rH": [
+   -7.267856597900391,
+   6.654766082763672,
+   276.0535583496094,
+   167.79762268066406
+  ],
+  "size": 22,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;} body{margin:3.1px 11.3px 0.6px 10.5px;border:solid red;border-width:5.4px 0.6px 1.5px 4.3px;padding:0.7px 6.9px 5.9px 7.5px;transform:translate(1px,2px);} #root{margin:8.8px 2px 6.6px 14px;border:solid red;border-width:5.8px 0.3px 1.7px 4.7px;padding:8.6px 2.4px 8.9px 5.9px;position:fixed;left:3px;top:5px;}",
+  "dpr": 2.625,
+  "path": "v0{width:155.6px;height:95.3px;overflow:auto;flex-direction:column-reverse;} > t1{display:block;font-size:10px;line-height:20px;width:285.2px;border:solid red;border-width:4.7px 4.9px 0.3px 4.8px;} > t3{display:inline;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "clean",
+  "own": true,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|window",
+  "id": "page-2642",
+  "n": "v3",
+  "tag": "view",
+  "m": "offsetLeft",
+  "C": 20,
+  "P": 20,
+  "H": 16,
+  "q": "v1",
+  "rC": [
+   30,
+   29,
+   166,
+   108
+  ],
+  "rH": [
+   30,
+   29,
+   166,
+   108
+  ],
+  "size": 22,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;min-height:100%;} body{margin:0px 2px 10px 1px;border:solid red;border-width:4px 5px 3px 1px;} #root{margin:0;padding:6px 2px 9px 4px;height:100%;backdrop-filter:blur(2px);}",
+  "dpr": 1,
+  "path": "v0{width:10px;height:124px;} > v1{width:25px;height:102px;border:solid red;border-width:1px 7px 4px 4px;position:relative;} > v2{width:151px;height:37px;padding:6px 0px 3px 2px;position:sticky;top:5px;display:contents;} > v3{width:166px;height:108px;border:solid red;border-width:4px 7px 4px 4px;position:absolute;left:20px;top:18px;direction:rtl;flex-direction:row;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "clean",
+  "own": true,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|window",
+  "id": "page-2642",
+  "n": "v3",
+  "tag": "view",
+  "m": "offsetTop",
+  "C": 18,
+  "P": 18,
+  "H": 17,
+  "q": "v1",
+  "rC": [
+   30,
+   29,
+   166,
+   108
+  ],
+  "rH": [
+   30,
+   29,
+   166,
+   108
+  ],
+  "size": 22,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;min-height:100%;} body{margin:0px 2px 10px 1px;border:solid red;border-width:4px 5px 3px 1px;} #root{margin:0;padding:6px 2px 9px 4px;height:100%;backdrop-filter:blur(2px);}",
+  "dpr": 1,
+  "path": "v0{width:10px;height:124px;} > v1{width:25px;height:102px;border:solid red;border-width:1px 7px 4px 4px;position:relative;} > v2{width:151px;height:37px;padding:6px 0px 3px 2px;position:sticky;top:5px;display:contents;} > v3{width:166px;height:108px;border:solid red;border-width:4px 7px 4px 4px;position:absolute;left:20px;top:18px;direction:rtl;flex-direction:row;}",
+  "k": "B placed from a positioned contents"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|no window",
+  "id": "page-1338",
+  "n": "v9",
+  "tag": "view",
+  "m": "offsetTop",
+  "C": 112,
+  "P": 112,
+  "H": 94,
+  "q": "#root",
+  "rC": [
+   41,
+   130,
+   133,
+   19
+  ],
+  "rH": [
+   41,
+   112,
+   133,
+   19
+  ],
+  "size": 24,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:3px 1px 4px 4px;padding:6px 6px 1px 6px;height:617px;} body{margin:0;border:solid red;border-width:6px 4px 3px 2px;} #root{margin:3px 3px 3px 11px;border:solid red;border-width:0px 3px 6px 5px;width:259px;position:absolute;}",
+  "dpr": 3,
+  "path": "v9{width:133px;height:19px;margin:2px 14px 0px 13px;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "v9"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1338",
+  "n": "t10",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 112,
+  "P": 112,
+  "H": 94,
+  "q": "#root",
+  "rC": [
+   41,
+   130,
+   230,
+   56
+  ],
+  "rH": [
+   41,
+   112,
+   230,
+   120
+  ],
+  "size": 24,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:3px 1px 4px 4px;padding:6px 6px 1px 6px;height:617px;} body{margin:0;border:solid red;border-width:6px 4px 3px 2px;} #root{margin:3px 3px 3px 11px;border:solid red;border-width:0px 3px 6px 5px;width:259px;position:absolute;}",
+  "dpr": 3,
+  "path": "v9{width:133px;height:19px;margin:2px 14px 0px 13px;} > t10{display:block;font-size:10px;line-height:12px;width:230px;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": true,
+  "who": [],
+  "g": "page: page|window",
+  "id": "page-1338",
+  "n": "v9",
+  "tag": "view",
+  "m": "offsetTop",
+  "C": 112,
+  "P": 112,
+  "H": 94,
+  "q": "#root",
+  "rC": [
+   41,
+   130,
+   133,
+   19
+  ],
+  "rH": [
+   41,
+   112,
+   133,
+   19
+  ],
+  "size": 24,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:3px 1px 4px 4px;padding:6px 6px 1px 6px;height:617px;} body{margin:0;border:solid red;border-width:6px 4px 3px 2px;} #root{margin:3px 3px 3px 11px;border:solid red;border-width:0px 3px 6px 5px;width:259px;position:absolute;}",
+  "dpr": 3,
+  "path": "v9{width:133px;height:19px;margin:2px 14px 0px 13px;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "v9"
+  ],
+  "g": "page: page|window",
+  "id": "page-1338",
+  "n": "t10",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 112,
+  "P": 112,
+  "H": 94,
+  "q": "#root",
+  "rC": [
+   41,
+   130,
+   230,
+   56
+  ],
+  "rH": [
+   41,
+   112,
+   230,
+   120
+  ],
+  "size": 24,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:3px 1px 4px 4px;padding:6px 6px 1px 6px;height:617px;} body{margin:0;border:solid red;border-width:6px 4px 3px 2px;} #root{margin:3px 3px 3px 11px;border:solid red;border-width:0px 3px 6px 5px;width:259px;position:absolute;}",
+  "dpr": 3,
+  "path": "v9{width:133px;height:19px;margin:2px 14px 0px 13px;} > t10{display:block;font-size:10px;line-height:12px;width:230px;}",
+  "k": "other in the flow"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4",
+   "t2",
+   "t0"
+  ],
+  "g": "span|no window",
+  "id": "span-1552",
+  "n": "t6",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 20,
+  "P": 20,
+  "H": 32,
+  "q": "-",
+  "rC": [
+   17,
+   20,
+   246,
+   20
+  ],
+  "rH": [
+   2,
+   20,
+   252,
+   30
+  ],
+  "size": 24,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:20px;width:158px;margin:-4px 6px 10px -3px;position:relative;left:-7px;top:-8px;} > t2{display:inline-block;padding:0px 6px 4px 7px;position:absolute;left:5px;top:7px;} > t4{display:block;} > t6{margin:12px 4px -2px 8px;position:fixed;left:9px;top:8px;}",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4",
+   "t2",
+   "t0"
+  ],
+  "g": "span|window",
+  "id": "span-1552",
+  "n": "t6",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 20,
+  "P": 20,
+  "H": 32,
+  "q": "-",
+  "rC": [
+   17,
+   20,
+   246,
+   20
+  ],
+  "rH": [
+   2,
+   20,
+   252,
+   30
+  ],
+  "size": 24,
+  "page": "html,body,#root{height:100%} body{margin:0} #root{display:flex;flex-direction:column;box-sizing:border-box}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:20px;width:158px;margin:-4px 6px 10px -3px;position:relative;left:-7px;top:-8px;} > t2{display:inline-block;padding:0px 6px 4px 7px;position:absolute;left:5px;top:7px;} > t4{display:block;} > t6{margin:12px 4px -2px 8px;position:fixed;left:9px;top:8px;}",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t8",
+   "t6",
+   "t5",
+   "t1"
+  ],
+  "g": "page: page|no window",
+  "id": "page-2205",
+  "n": "t11",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 21,
+  "P": 21,
+  "H": 7,
+  "q": "-",
+  "rC": [
+   21,
+   116,
+   54,
+   12
+  ],
+  "rH": [
+   21,
+   129,
+   24,
+   34
+  ],
+  "size": 25,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:3px 9px 13px 6px;border:solid red;border-width:3px 3px 2px 4px;height:100%;} body{margin:1px 9px 11px 4px;padding:5px 7px 8px 2px;height:100%;position:absolute;} #root{margin:0;border:solid red;border-width:3px 2px 0px 6px;padding:8px 0px 5px 4px;min-height:100%;}",
+  "dpr": 1,
+  "path": "v0{width:132px;height:43px;position:absolute;left:-9px;top:35px;} > t1{display:block;font-size:10px;line-height:12px;width:148px;padding:7px 8px 2px 5px;margin:7px 13px 8px 11px;} > t5{display:inline-block;width:22px;} > t6{} > t8{display:inline;width:34px;height:12px;border:solid red;border-width:1px 1px 7px 0px;margin:12px -3px 10px 12px;} > t11{display:inline-flex;position:fixed;}\"ab abc ab\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": false,
+  "around": false,
+  "who": [
+   "t10",
+   "t9",
+   "t3"
+  ],
+  "g": "page: page|no window",
+  "id": "page-2211",
+  "n": "t12",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 145,
+  "P": 145,
+  "H": 138,
+  "q": "t3",
+  "rC": [
+   43.296875,
+   157.484375,
+   48,
+   30
+  ],
+  "rH": [
+   47.484375,
+   144.875,
+   60,
+   30
+  ],
+  "size": 25,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;min-height:100%;} body{margin:0;border:solid red;border-width:0.4px 1.7px 1.5px 1.2px;padding:2.8px 5.8px 2.7px 9px;height:657px;position:absolute;} #root{margin:2.8px 6.3px 9px 8px;border:solid red;border-width:5.7px 5.1px 0.1px 3.5px;height:453px;backdrop-filter:blur(2px);}",
+  "dpr": 1,
+  "path": "v1{width:48.6px;height:147.5px;margin:13.3px 13.4px 12.7px 7.2px;position:relative;left:5.1px;top:24.4px;} > v2{width:28.5px;height:143.2px;position:relative;left:25.9px;top:38.4px;} > t3{display:block;font-size:10px;line-height:20px;width:50.5px;position:fixed;left:22.3px;top:0.9px;} > t5{display:contents;width:65px;padding:7.4px 0.5px 5.4px 4.2px;position:fixed;} > t9{} > t10{} > t12{}\"abcdefgh abcdef\"",
+  "k": "D in the flow, a positioned contents out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t8",
+   "t6",
+   "t5",
+   "t1"
+  ],
+  "g": "page: page|window",
+  "id": "page-2205",
+  "n": "t11",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 21,
+  "P": 21,
+  "H": 7,
+  "q": "-",
+  "rC": [
+   21,
+   116,
+   54,
+   12
+  ],
+  "rH": [
+   21,
+   129,
+   24,
+   34
+  ],
+  "size": 25,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:3px 9px 13px 6px;border:solid red;border-width:3px 3px 2px 4px;height:100%;} body{margin:1px 9px 11px 4px;padding:5px 7px 8px 2px;height:100%;position:absolute;} #root{margin:0;border:solid red;border-width:3px 2px 0px 6px;padding:8px 0px 5px 4px;min-height:100%;}",
+  "dpr": 1,
+  "path": "v0{width:132px;height:43px;position:absolute;left:-9px;top:35px;} > t1{display:block;font-size:10px;line-height:12px;width:148px;padding:7px 8px 2px 5px;margin:7px 13px 8px 11px;} > t5{display:inline-block;width:22px;} > t6{} > t8{display:inline;width:34px;height:12px;border:solid red;border-width:1px 1px 7px 0px;margin:12px -3px 10px 12px;} > t11{display:inline-flex;position:fixed;}\"ab abc ab\"",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": false,
+  "around": false,
+  "who": [
+   "t10",
+   "t9",
+   "t3"
+  ],
+  "g": "page: page|window",
+  "id": "page-2211",
+  "n": "t12",
+  "tag": "text",
+  "m": "offsetTop",
+  "C": 145,
+  "P": 145,
+  "H": 138,
+  "q": "t3",
+  "rC": [
+   43.296875,
+   157.484375,
+   48,
+   30
+  ],
+  "rH": [
+   47.484375,
+   144.875,
+   60,
+   30
+  ],
+  "size": 25,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;min-height:100%;} body{margin:0;border:solid red;border-width:0.4px 1.7px 1.5px 1.2px;padding:2.8px 5.8px 2.7px 9px;height:657px;position:absolute;} #root{margin:2.8px 6.3px 9px 8px;border:solid red;border-width:5.7px 5.1px 0.1px 3.5px;height:453px;backdrop-filter:blur(2px);}",
+  "dpr": 1,
+  "path": "v1{width:48.6px;height:147.5px;margin:13.3px 13.4px 12.7px 7.2px;position:relative;left:5.1px;top:24.4px;} > v2{width:28.5px;height:143.2px;position:relative;left:25.9px;top:38.4px;} > t3{display:block;font-size:10px;line-height:20px;width:50.5px;position:fixed;left:22.3px;top:0.9px;} > t5{display:contents;width:65px;padding:7.4px 0.5px 5.4px 4.2px;position:fixed;} > t9{} > t10{} > t12{}\"abcdefgh abcdef\"",
+  "k": "D in the flow, a positioned contents out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4",
+   "t0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1437",
+  "n": "t12",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 9,
+  "P": 9,
+  "H": -1,
+  "q": "#root",
+  "rC": [
+   19,
+   29,
+   284,
+   80
+  ],
+  "rH": [
+   9,
+   208,
+   228,
+   350
+  ],
+  "size": 26,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:10px 2px 14px 5px;} body{margin:7px 12px 8px 1px;padding:4px 3px 9px 4px;height:264px;} #root{margin:0;padding:8px 9px 3px 1px;height:268px;backdrop-filter:blur(2px);}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:20px;width:161px;margin:6px 4px 11px -2px;} > t4{display:inline-block;width:22px;position:relative;} > t12{position:fixed;left:9px;top:8px;}",
+  "k": "A2 paragraph placed it, offsetParent not null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t12",
+   "t4",
+   "t0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1437",
+  "n": "t14",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 9,
+  "P": 9,
+  "H": -1,
+  "q": "#root",
+  "rC": [
+   19,
+   29,
+   222,
+   20
+  ],
+  "rH": [
+   9,
+   308,
+   48,
+   210
+  ],
+  "size": 26,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:10px 2px 14px 5px;} body{margin:7px 12px 8px 1px;padding:4px 3px 9px 4px;height:264px;} #root{margin:0;padding:8px 9px 3px 1px;height:268px;backdrop-filter:blur(2px);}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:20px;width:161px;margin:6px 4px 11px -2px;} > t4{display:inline-block;width:22px;position:relative;} > t12{position:fixed;left:9px;top:8px;} > t14{position:fixed;left:9px;top:8px;}",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4",
+   "t0"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1437",
+  "n": "t22",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 9,
+  "P": 9,
+  "H": -1,
+  "q": "#root",
+  "rC": [
+   19,
+   29,
+   162,
+   20
+  ],
+  "rH": [
+   9,
+   568,
+   48,
+   90
+  ],
+  "size": 26,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:10px 2px 14px 5px;} body{margin:7px 12px 8px 1px;padding:4px 3px 9px 4px;height:264px;} #root{margin:0;padding:8px 9px 3px 1px;height:268px;backdrop-filter:blur(2px);}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:20px;width:161px;margin:6px 4px 11px -2px;} > t4{display:inline-block;width:22px;position:relative;} > t22{display:block;position:fixed;left:9px;top:8px;}\"abcdef abcdefgh abc ab abcd\"",
+  "k": "A2 paragraph placed it, offsetParent not null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4",
+   "t0"
+  ],
+  "g": "page: page|window",
+  "id": "page-1437",
+  "n": "t12",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 9,
+  "P": 9,
+  "H": -1,
+  "q": "#root",
+  "rC": [
+   19,
+   29,
+   284,
+   80
+  ],
+  "rH": [
+   9,
+   208,
+   228,
+   350
+  ],
+  "size": 26,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:10px 2px 14px 5px;} body{margin:7px 12px 8px 1px;padding:4px 3px 9px 4px;height:264px;} #root{margin:0;padding:8px 9px 3px 1px;height:268px;backdrop-filter:blur(2px);}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:20px;width:161px;margin:6px 4px 11px -2px;} > t4{display:inline-block;width:22px;position:relative;} > t12{position:fixed;left:9px;top:8px;}",
+  "k": "A2 paragraph placed it, offsetParent not null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t12",
+   "t4",
+   "t0"
+  ],
+  "g": "page: page|window",
+  "id": "page-1437",
+  "n": "t14",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 9,
+  "P": 9,
+  "H": -1,
+  "q": "#root",
+  "rC": [
+   19,
+   29,
+   222,
+   20
+  ],
+  "rH": [
+   9,
+   308,
+   48,
+   210
+  ],
+  "size": 26,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:10px 2px 14px 5px;} body{margin:7px 12px 8px 1px;padding:4px 3px 9px 4px;height:264px;} #root{margin:0;padding:8px 9px 3px 1px;height:268px;backdrop-filter:blur(2px);}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:20px;width:161px;margin:6px 4px 11px -2px;} > t4{display:inline-block;width:22px;position:relative;} > t12{position:fixed;left:9px;top:8px;} > t14{position:fixed;left:9px;top:8px;}",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t4",
+   "t0"
+  ],
+  "g": "page: page|window",
+  "id": "page-1437",
+  "n": "t22",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 9,
+  "P": 9,
+  "H": -1,
+  "q": "#root",
+  "rC": [
+   19,
+   29,
+   162,
+   20
+  ],
+  "rH": [
+   9,
+   568,
+   48,
+   90
+  ],
+  "size": 26,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:10px 2px 14px 5px;} body{margin:7px 12px 8px 1px;padding:4px 3px 9px 4px;height:264px;} #root{margin:0;padding:8px 9px 3px 1px;height:268px;backdrop-filter:blur(2px);}",
+  "dpr": 1,
+  "path": "t0{display:block;font-size:10px;line-height:20px;width:161px;margin:6px 4px 11px -2px;} > t4{display:inline-block;width:22px;position:relative;} > t22{display:block;position:fixed;left:9px;top:8px;}\"abcdef abcdefgh abc ab abcd\"",
+  "k": "A2 paragraph placed it, offsetParent not null"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t14",
+   "v7",
+   "l6",
+   "v5",
+   "v3"
+  ],
+  "g": "page: page|no window",
+  "id": "page-1534",
+  "n": "t15",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 24,
+  "P": 24,
+  "H": 3,
+  "q": "-",
+  "rC": [
+   24,
+   47,
+   274,
+   30
+  ],
+  "rH": [
+   24,
+   128,
+   144,
+   29
+  ],
+  "size": 31,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:4px 4px 2px 2px;height:100%;} body{margin:11px 3px 2px 13px;border:solid red;border-width:0px 3px 5px 1px;padding:0px 9px 8px 6px;width:245px;position:absolute;left:9px;top:8px;} #root{margin:7px 14px 14px 12px;border:solid red;border-width:2px 2px 2px 5px;padding:5px 7px 2px 0px;height:100%;position:fixed;left:3px;top:5px;}",
+  "dpr": 1,
+  "path": "l0{position:relative;overflow:auto;width:178px;height:60px;border:solid red;border-width:1px 5px 0px 1px;margin:13px 17px 19px 1px;} > v3{height:40px;} > v5{width:157px;height:115px;} > l6{position:static;overflow:auto;width:102px;height:109px;border:solid red;border-width:6px 3px 0px 2px;} > v7{height:40px;} > t14{display:block;font-size:10px;line-height:12px;width:181px;position:absolute;top:14px;} > t15{position:fixed;}",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ },
+ {
+  "s": "elsewhere",
+  "own": false,
+  "par": true,
+  "around": false,
+  "who": [
+   "t14",
+   "v7",
+   "l6",
+   "v5",
+   "v3"
+  ],
+  "g": "page: page|window",
+  "id": "page-1534",
+  "n": "t15",
+  "tag": "text",
+  "m": "offsetLeft",
+  "C": 24,
+  "P": 24,
+  "H": 3,
+  "q": "-",
+  "rC": [
+   24,
+   47,
+   274,
+   30
+  ],
+  "rH": [
+   24,
+   128,
+   144,
+   29
+  ],
+  "size": 31,
+  "page": "html,body,#root{box-sizing:border-box} #root{display:flex;flex-direction:column} html{margin:0;border:solid red;border-width:4px 4px 2px 2px;height:100%;} body{margin:11px 3px 2px 13px;border:solid red;border-width:0px 3px 5px 1px;padding:0px 9px 8px 6px;width:245px;position:absolute;left:9px;top:8px;} #root{margin:7px 14px 14px 12px;border:solid red;border-width:2px 2px 2px 5px;padding:5px 7px 2px 0px;height:100%;position:fixed;left:3px;top:5px;}",
+  "dpr": 1,
+  "path": "l0{position:relative;overflow:auto;width:178px;height:60px;border:solid red;border-width:1px 5px 0px 1px;margin:13px 17px 19px 1px;} > v3{height:40px;} > v5{width:157px;height:115px;} > l6{position:static;overflow:auto;width:102px;height:109px;border:solid red;border-width:6px 3px 0px 2px;} > v7{height:40px;} > t14{display:block;font-size:10px;line-height:12px;width:181px;position:absolute;top:14px;} > t15{position:fixed;}",
+  "k": "C paragraph placed it, a box out of the flow on the way"
+ }
+]

@@ -1,0 +1,3 @@
+// node strip.mjs: <file>S.json = the pages with a positioned display: contents, without what gives it a position or makes it hold others
+import{readFileSync as r,writeFileSync as w}from'fs';const re=/(^|;)(position|left|top|right|bottom|transform|backdrop-filter|filter|perspective):[^;]*/g,cl=x=>/display:contents/.test(x.s)&&/position:(?!static)|transform:(?!none)|filter:(?!none)|perspective:/.test(x.s);
+for(const f of'author dir rnd page span mini aim'.split(' ')){const o=JSON.parse(r(f+'.json')).filter(c=>c.nodes.some(cl));for(const c of o)for(const n of c.nodes)if(/display:contents/.test(n.s))n.s=n.s.replace(re,'');if(o.length)w(f+'S.json',JSON.stringify(o));console.log(f,o.length)}

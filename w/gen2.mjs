@@ -1,0 +1,22 @@
+import { writeFileSync } from 'node:fs';
+const V=(n,p,s,tag='view',o={})=>({n,p,s:s+(tag==='run'?'':';box-sizing:border-box;flex-shrink:0'),tag,...o});
+const BASE='#root{display:flex;flex-direction:column;box-sizing:border-box}',PLAIN=`html,body,#root{height:100%} body{margin:0} ${BASE}`,REL=`html,body{height:100%} body{margin:0} #root{height:200px;margin:12px 0 0 15px;position:relative} ${BASE}`,BREL=`html{height:100%} body{height:200px;margin:12px 0 0 15px;position:relative} #root{height:100%} ${BASE}`;
+const mini=[],P='display:block;width:120px;height:20px;font-size:10px;line-height:10px;';
+for(const[pk,page]of[['plain',PLAIN],['rootRel',REL],['bodyRel',BREL]])for(const[ck,cs]of[['static','margin:20px 0 0 30px'],['rel','margin:20px 0 0 30px;position:relative'],['abs','position:absolute;left:30px;top:20px'],['turned','margin:20px 0 0 30px;transform:translate(0px,0px)']])for(const[pp,ps]of[['flow',''],['abs','position:absolute;left:40px;top:6px;'],['fixed','position:fixed;left:40px;top:6px;'],['rel','position:relative;left:3px;']])for(const[sk,ss]of[['none',null],['inline',''],['flex','display:inline-flex;width:50px;height:10px'],['block','display:inline-block;width:50px;height:10px']])
+ {const nodes=[V('c','root',`width:200px;height:60px;${cs}`),V('p','c',P+ps,'text')];let at='p';if(ss!==null){nodes.push(V('s','p',ss,'text'));at='s'}
+ for(const[k,s]of[['auto','position:fixed'],['inset','position:fixed;left:9px;top:8px'],['absAuto','position:absolute']])mini.push({id:`M-${pk}-${ck}-${pp}-${sk}-${k}`,page,kind:'fixed in a text',nodes:[...nodes,V('t',at,s,'text',{t:'abc'})],scroll:[]});}
+for(const[hk,hs]of[['border','border:solid red;border-width:1px 7px 4px 4px;'],['plain',''],['pad','padding:5px 0 0 6px;'],['turned','border:3px solid red;transform:translate(1px,1px);position:static;']])for(const pos of['relative','absolute','fixed','sticky','static'])for(const fx of['','transform:translate(1px,1px);'])for(const[k,s]of[['abs','position:absolute;left:20px;top:18px'],['absAuto','position:absolute'],['absEnd','position:absolute;right:5px;bottom:6px'],['fixed','position:fixed;left:20px;top:18px'],['flow','']])
+ mini.push({id:`C-${hk}-${pos}${fx?'-fx':''}-${k}`,page:PLAIN,kind:'display: contents',scroll:[],nodes:[V('h','root',`margin:11px 0 0 13px;width:150px;height:90px;position:relative;${hs}`),V('k','h',`display:contents;position:${pos};${fx}`),V('b','k',`width:30px;height:20px;${s}`)]});
+writeFileSync('mini.json',JSON.stringify(mini));
+let seed=17330777;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/2**32},Q=p=>rnd()<p,pick=a=>a[Math.floor(rnd()*a.length)],int=(a,b)=>a+Math.floor(rnd()*(b-a+1));const out=[];
+for(let i=0;i<4000;i++){const nodes=[];let at='root',id=0;const four=(a,b)=>[0,0,0,0].map(()=>int(a,b)+'px').join(' '),put=(tag,s,o)=>{const n=tag[0]+id++;nodes.push(V(n,at,s,tag,o));return n};
+ const deco=()=>(Q(.5)?`border:solid red;border-width:${four(0,6)};`:'')+(Q(.4)?`padding:${four(0,6)};`:'')+(Q(.4)?`margin:${four(0,12)};`:'');const at2=()=>Q(.7)?`left:${int(0,30)}px;top:${int(0,30)}px;`:'';
+ const pos=()=>{const r=rnd();return r<.35?'':r<.6?'position:relative;'+at2():r<.85?'position:absolute;'+at2():'position:fixed;'+at2()};
+ for(let d=int(1,4);d--;)at=put('view',`width:${int(120,240)}px;height:${int(60,160)}px;`+deco()+pos()+(Q(.15)?'display:contents;':'')+(Q(.12)?pick(['transform:translate(3px,2px);','backdrop-filter:blur(2px);']):''));
+ if(Q(.3))put('view',`width:30px;height:20px;`+pos());
+ const p=at=put('text',`display:block;width:110px;height:30px;font-size:10px;line-height:10px;`+deco()+pos());
+ for(let d=int(0,2);d--;)at=put('text',pick(['','','display:inline-flex;width:60px;height:10px;','display:inline-block;width:60px;height:10px;'])+(Q(.3)?'position:relative;left:3px;':''));
+ put('text',pick(['position:fixed;','position:fixed;','position:absolute;','','position:fixed;'+at2(),'position:absolute;'+at2()]),{t:pick(['a','abc','abcdef'])});
+ const box=()=>(Q(.5)?`margin:${four(0,12)};`:'margin:0;')+(Q(.4)?`border:solid red;border-width:${four(0,5)};`:'')+(Q(.4)?'position:relative;':'')+(Q(.1)?'transform:translate(1px,2px);':'');
+ const styled=Q(.5);out.push({id:'aim-'+i,kind:styled?'styled page':'plain page',page:styled?`html,body,#root{box-sizing:border-box} html{height:100%} ${BASE} body{height:420px;${box()}} #root{height:380px;${box()}}`:PLAIN,nodes,scroll:[]});}
+writeFileSync('aim.json',JSON.stringify(out));console.log(mini.length,out.length);
