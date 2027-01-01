@@ -39,6 +39,8 @@ export interface BuildFinding {
   subject?: string;
   message: string;
   firstCommit?: boolean;
+  /** Refused when the renderer read the file: it has each place, and no comment allows one. `nameLine`: of the tag's name. */
+  renderer?: { nameLine: number };
   [key: string]: any;
 }
 
@@ -55,6 +57,10 @@ export interface CssSource {
   css: string;
   /** An object in the `style` of a component. */
   component?: true;
+  /** `css` is written for the check, from the style at this place. */
+  column?: number;
+  /** The texts a compiler made `css` from, each from its first character. */
+  written?: { line: number; column: number; css: string }[];
 }
 
 export interface SourcePos {
@@ -225,6 +231,56 @@ function collectPreviewInlineStyles(preview: any): { file: string; line: number;
   return out;
 }
 
+// What the compiler adds to a scoped `<style>` or takes out of it. Everything else it keeps in its order.
+const SCOPED_EDITS =
+  /\.?\btsrx-[a-z0-9]+-?|\/\* \((?:unused|empty)\) |:global\b|:(?:is|where)(?=\()|-global-|[\s/*()\\&;,]/g;
+
+/** The characters that a stylesheet has before and after the compiler scopes it, and the offset of each. */
+export function unscoped(css: string): { text: string; at: number[] } {
+  const at: number[] = [];
+  let text = '',
+    from = 0;
+  const keep = (end: number) => {
+    text += css.slice(from, end);
+    for (; from < end; from++) at.push(from);
+  };
+  for (const edit of css.matchAll(SCOPED_EDITS)) {
+    keep(edit.index);
+    from = edit.index + edit[0].length;
+  }
+  keep(css.length);
+  return { text, at };
+}
+
+const offsetOf = (css: string, line: number, column: number): number =>
+  css.split('\n', line - 1).reduce((sum, text) => sum + text.length + 1, column - 1);
+
+/** The place in the app's file of a line of `source.css` and a column that counts bytes, as the linter does. */
+function placeInFile(source: CssSource, line: number, byte: number): { line: number; column: number } {
+  if (source.column !== undefined) return { line: source.line, column: source.column };
+  const before = Buffer.from(source.css.split('\n', line)[line - 1] ?? '').subarray(0, byte - 1);
+  const column = before.toString('utf8').length + 1;
+  if (!source.written) return { line: source.line + line - 1, column };
+  const offset = offsetOf(source.css, line, column);
+  const kept = unscoped(source.css).at;
+  // The place itself can be a character that `unscoped` leaves out. Then it is counted back from the next one.
+  let index = kept.findIndex((at) => at >= offset);
+  if (index < 0) index = kept.length - 1;
+  const skipped = source.css.slice(offset, kept[index]);
+  for (const block of source.written) {
+    const { at } = unscoped(block.css);
+    if (index >= at.length) {
+      index -= at.length;
+      continue;
+    }
+    const start = at[index] - (block.css.slice(0, at[index]).endsWith(skipped) ? skipped.length : 0);
+    const lines = block.css.slice(0, start).split('\n');
+    const last = lines.at(-1)!.length;
+    return { line: block.line + lines.length - 1, column: lines.length > 1 ? last + 1 : block.column + last };
+  }
+  return { line: source.line, column: 1 };
+}
+
 /** The native CSS gate (fail closed): every stylesheet and baked inline CSS-text declaration goes
  *  through bake-css-lint, resolved as every Rust tool is (BAKE_CSS_LINT, the toolchain package,
  *  or cargo in a source checkout). It is never skipped: without it unsupported CSS would reach
@@ -241,14 +297,18 @@ export function lintCSS({ sources, target, androidMinSdk, preview }: any): any[]
   if (!allSources.length) return [];
   // No native platform on a web build. The linter's portable mode checks shared rules.
   const input = {
-    sources: allSources,
+    // Two sources can be in one file. The linter names the one it means by its number.
+    sources: allSources.map(({ css }, i) => ({ file: String(i), line: 1, css })),
     target: target === 'web' ? undefined : target,
     ...(androidMinSdk !== undefined && { androidMinSdk }),
   };
   const out = execTool(nativeTool('bake-css-lint'), [], { input: JSON.stringify(input) });
   const diags: any[] = JSON.parse(out);
-  const ofComponents = new Set(allSources.filter((s) => s.component).map((s) => `${s.file}:${s.line}`));
-  for (const d of diags) if (ofComponents.has(`${d.file}:${d.line}`)) d.message = componentStyleMessage(d.message);
+  for (const d of diags) {
+    const source: CssSource = allSources[Number(d.file)];
+    Object.assign(d, placeInFile(source, d.line, d.column), { file: source.file });
+    if (source.component) d.message = componentStyleMessage(d.message);
+  }
   if (!previewStyles.length) return diags;
   return diags.filter((d) => d.file !== PREVIEW_SHEET_FILE && d.id !== 'css-line-clamp-overflow');
 }
@@ -598,12 +658,20 @@ export function failClosed(errors: BuildFinding[], root: string): BuildFinding[]
   const keep: BuildFinding[] = [],
     seen = new Set<string>(),
     subjects = new Set<string>();
+  const place = (d: BuildFinding) => `${d.file}:${d.line}:${d.id}`;
+  const places = (d: BuildFinding, nameLine = d.line) => [
+    place(d),
+    ...(d.id?.startsWith('element-') ? [`${d.file}:${nameLine}:<${d.subject}>`] : []),
+  ];
+  const refused = new Set(errors.flatMap((d) => (d.renderer ? places(d, d.renderer.nameLine) : [])));
   for (const d of errors) {
     if (d.firstCommit) continue;
+    // A later check finds the same tag again, some under another id or without its column.
+    if (!d.renderer && places(d).some((p) => refused.has(p))) continue;
     subjects.add(`${d.id}:${d.subject}`.toLowerCase());
     // A comment allows a global where it is read too, when the finding stands at a use in another place.
-    if (d.id && [d, d.readAt].some((at) => at && allowed(text(at.file), at.line, d.id!))) continue;
-    const k = `${d.file}:${d.line}:${d.id}:${d.message}`;
+    if (!d.renderer && d.id && [d, d.readAt].some((at) => at && allowed(text(at.file), at.line, d.id!))) continue;
+    const k = `${place(d)}:${d.renderer ? d.column : ''}:${d.message}`;
     if (!seen.has(k)) {
       seen.add(k);
       keep.push(d);
