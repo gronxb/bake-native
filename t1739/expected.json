@@ -1,0 +1,385 @@
+{
+ "checkbox own state: returns": {
+  "bits": 1,
+  "checked": true,
+  "shown": true,
+  "events": "click,parent click,input,change",
+  "sent": 3,
+  "calls": "attr commit",
+  "errors": []
+ },
+ "checkbox own state: prevents": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": []
+ },
+ "checkbox own state: throws": {
+  "bits": 1,
+  "checked": true,
+  "shown": true,
+  "events": "click,parent click,input,change",
+  "sent": 3,
+  "calls": "attr commit",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "checkbox own state: prevents+throws": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "checkbox own state: throws, parent prevents": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "checkbox own state: parent prevents+throws": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "checkbox controlled: returns": {
+  "bits": 1,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click,input,change",
+  "sent": 3,
+  "calls": "attr commit",
+  "errors": []
+ },
+ "checkbox controlled: prevents": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": []
+ },
+ "checkbox controlled: throws": {
+  "bits": 1,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click,input,change",
+  "sent": 3,
+  "calls": "attr commit",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "checkbox controlled: prevents+throws": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "checkbox controlled: throws, parent prevents": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "checkbox controlled: parent prevents+throws": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "radio own state: returns": {
+  "bits": 1,
+  "checked": true,
+  "shown": true,
+  "events": "click,parent click,input,change",
+  "sent": 3,
+  "calls": "attr commit",
+  "errors": []
+ },
+ "radio own state: prevents": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": []
+ },
+ "radio own state: throws": {
+  "bits": 1,
+  "checked": true,
+  "shown": true,
+  "events": "click,parent click,input,change",
+  "sent": 3,
+  "calls": "attr commit",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "radio own state: prevents+throws": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "radio own state: throws, parent prevents": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "radio own state: parent prevents+throws": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "radio controlled: returns": {
+  "bits": 1,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click,input,change",
+  "sent": 3,
+  "calls": "attr commit",
+  "errors": []
+ },
+ "radio controlled: prevents": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": []
+ },
+ "radio controlled: throws": {
+  "bits": 1,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click,input,change",
+  "sent": 3,
+  "calls": "attr commit",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "radio controlled: prevents+throws": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "radio controlled: throws, parent prevents": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "radio controlled: parent prevents+throws": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "label -> checkbox: returns": {
+  "bits": 1,
+  "checked": true,
+  "shown": true,
+  "events": "click,parent click,input,change",
+  "sent": 1,
+  "calls": "attr attr commit",
+  "errors": []
+ },
+ "label -> checkbox: prevents": {
+  "bits": 1,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": []
+ },
+ "label -> checkbox: throws": {
+  "bits": 1,
+  "checked": true,
+  "shown": true,
+  "events": "click,parent click,input,change",
+  "sent": 1,
+  "calls": "attr attr commit",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "label -> checkbox: prevents+throws": {
+  "bits": 1,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "label-throws -> checkbox: returns": {
+  "bits": 1,
+  "checked": true,
+  "shown": true,
+  "events": "click,click,parent click,input,change",
+  "sent": 1,
+  "calls": "attr attr commit",
+  "errors": []
+ },
+ "label-throws -> checkbox: prevents": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click",
+  "sent": 1,
+  "calls": "-",
+  "errors": []
+ },
+ "label-throws -> checkbox: throws": {
+  "bits": 1,
+  "checked": true,
+  "shown": true,
+  "events": "click,click,parent click,input,change",
+  "sent": 1,
+  "calls": "attr attr commit",
+  "errors": [
+   "Uncaught Error: boom +stack",
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "label-throws -> checkbox: prevents+throws": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "keydown: prevents": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "keydown",
+  "sent": 1,
+  "calls": "-",
+  "errors": []
+ },
+ "keydown: prevents+throws": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "keydown",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "extra: child and parent throw": {
+  "bits": 1,
+  "checked": true,
+  "shown": true,
+  "events": "click,parent click,input,change",
+  "sent": 3,
+  "calls": "attr commit",
+  "errors": [
+   "Uncaught Error: boom +stack",
+   "Uncaught Error: boom +stack"
+  ]
+ },
+ "extra: prevents+throws a string": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught text"
+  ]
+ },
+ "extra: prevents+throws a value without text": {
+  "bits": 3,
+  "checked": false,
+  "shown": false,
+  "events": "click,parent click",
+  "sent": 1,
+  "calls": "-",
+  "errors": [
+   "Uncaught [object Object]"
+  ]
+ }
+}
