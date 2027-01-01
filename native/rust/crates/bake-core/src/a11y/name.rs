@@ -302,7 +302,7 @@ pub(super) unsafe fn label_element_name(node: *const Node, page_labels: &mut Opt
             None => is_ancestor(label) && first_labelable_descendant(label) == node,
         };
         if names_node {
-            collect_text(label, node, if is_in_hidden(label) { Texts::InHidden } else { Texts::Shown }, false, &mut NameText::new(&mut out));
+            collect_text(label, node, if false && is_in_hidden(label) { Texts::InHidden } else { Texts::Shown }, false, &mut NameText::new(&mut out));
         }
     }
     out
