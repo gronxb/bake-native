@@ -165,6 +165,15 @@ fn cutting_a_long_run_of_flags_is_linear_work() {
     }
 }
 
+/// Where the word `start..end` is cut for a line that no soft break ends.
+#[cfg(test)]
+fn cut_word(layout: &crate::TextLayout, start: usize, end: usize, may: impl Fn(usize) -> bool, mut fits: impl FnMut(usize) -> bool) -> usize {
+    use crate::line_search::{Floor, LineSearch};
+    let (text, cuts) = (layout.utf16(), || layout.word_cuts(&may));
+    let floor = || Floor::new(text.len(), |_| (0.0, 0.0));
+    LineSearch::new(text, f64::INFINITY, &floor).line(start, &[end], Some(&cuts), |end, cut| cut && fits(end))
+}
+
 #[test]
 fn a_word_is_cut_where_random_access_finds_the_boundary() {
     for sample in ["🇰🇷🇯🇵🇦🇧", "🇦🇧🇨 x🇩🇪 🇫🇬", "a\u{301}bc👩‍🚀🇦🇧🇨d"] {
@@ -188,7 +197,7 @@ fn a_word_is_cut_where_random_access_finds_the_boundary() {
                     }
                     let expected = cuts.iter().rfind(|&&i| i <= widest).or(cuts.first()).copied().unwrap_or(end);
                     let mut asked = vec![];
-                    let found = layout.cut_word(start, end, may, |i| {
+                    let found = cut_word(&layout, start, end, may, |i| {
                         asked.push(i);
                         i <= widest
                     });
@@ -211,7 +220,7 @@ fn many_cuts_of_a_long_text_look_at_each_letter_once() {
                     looks.set(looks.get() + 1);
                     true
                 };
-                start = layout.cut_word(start, length, may, |i| i <= start + 8);
+                start = cut_word(&layout, start, length, may, |i| i <= start + 8);
                 cuts += 1;
             }
             // One more look at each cut, in a debug build.
