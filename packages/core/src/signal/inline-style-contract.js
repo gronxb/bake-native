@@ -119,7 +119,8 @@ export const ENUM_TABLES = nullMap({
   cursor: nullMap({ auto: 0, default: 0, pointer: 1, text: 2, 'not-allowed': 3 }),
   objectFit: nullMap({ cover: 0, contain: 1, fill: 2, stretch: 2, none: 3, 'scale-down': 4 }),
   fontStyle: nullMap({ normal: 0, italic: 1 }),
-  textAlign: nullMap({ auto: 0, left: 0, start: 0, center: 1, right: 2, end: 2, justify: 3 }),
+  // `right` is no integer, for apps in the stores: their core cuts it to 2, which they know. They read 4 as `start`.
+  textAlign: nullMap({ auto: 0, left: 4, start: 0, center: 1, right: 2.5, end: 2, justify: 3 }),
   textTransform: nullMap({ none: 0, uppercase: 1, lowercase: 2, capitalize: 3 }),
   whiteSpace: nullMap({ normal: 0, nowrap: 1, pre: 2, 'pre-wrap': 3, 'pre-line': 4 }),
   wordBreak: nullMap({ normal: 0, 'break-all': 1, 'keep-all': 2 }),

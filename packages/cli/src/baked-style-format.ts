@@ -90,7 +90,7 @@ const ENUM_VALUE_NAMES: Record<string, readonly string[]> = {
   cursor: ['auto', 'pointer', 'text', 'not-allowed'],
   objectFit: ['cover', 'contain', 'fill', 'none', 'scale-down'],
   fontStyle: ['normal', 'italic'],
-  textAlign: ['left', 'center', 'right', 'justify'],
+  textAlign: ['start', 'center', 'end', 'justify', 'left'],
   textTransform: ['none', 'uppercase', 'lowercase', 'capitalize'],
   whiteSpace: ['normal', 'nowrap', 'pre', 'pre-wrap', 'pre-line'],
   wordBreak: ['normal', 'break-all', 'keep-all'],
@@ -126,6 +126,8 @@ export function formatStyleValue(entry: Pick<BakedStyleEntry, 'name' | 'unit' | 
   if (COLOR_STYLE_KEYS.has(entry.name) && entry.unit === UNIT_POINT) {
     return formatArgbHex(entry.value);
   }
+  // The one number of an enum that is no integer (`ENUM_TABLES.textAlign` of `@bake-native/core`).
+  if (entry.name === 'textAlign' && entry.unit === UNIT_POINT && entry.value === 2.5) return 'right';
   const enumTable = ENUM_VALUE_NAMES[entry.name];
   if (enumTable && entry.unit === UNIT_POINT && Number.isInteger(entry.value) && enumTable[entry.value]) {
     return enumTable[entry.value];
