@@ -90,6 +90,9 @@ impl DocCore {
         let after = children.len() - index;
         self.note_child_change(parent, index, after);
         (*parent).children.insert(index, child);
+        if (*child).holds_transform || (*child).computed.has_transform {
+            note_in_ancestors(child);
+        }
 
         self.layout_state.invalidate();
         mark_dirty(child, DIRTY_INHERIT | DIRTY_LAYOUT);

@@ -119,6 +119,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
             // 4. Walk tree to apply frames, visuals, transforms, text, custom views, controls,
             //    sticky constraints, a11y, background images, handlers, and bottom-up attachments.
+            self.page_holds = self.page_holds_now();
             self.apply_tree(
                 root,
                 true,
@@ -127,6 +128,10 @@ impl<H: NativeHostConfig> Doc<H> {
                 Frame { x: 0.0, y: 0.0, w, h },
                 &mut stats,
             );
+            self.settle_page_holds(&mut stats);
+            self.animated_transforms.clear();
+            // This layout has asked for the end of the page, and each way without a layout asks at once.
+            debug_assert!(!self.transform_changed);
             // After `apply_tree`: the views have their new heights.
             if let Some(field) = field {
                 self.keep_in_view(field);
@@ -140,6 +145,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 Frame { x: 0.0, y: 0.0, w, h },
                 &mut stats,
             );
+            self.limit_moved_page(&mut stats);
         }
 
         self.settle_scroll_wishes();
