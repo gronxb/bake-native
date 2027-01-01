@@ -33,10 +33,10 @@ pub(super) struct PageBoxes {
     hidden: bool,
     /// Whether the height of `html` comes from its content.
     grows: bool,
-    /// Whether `body` cuts off what runs out of it, sideways and below (`overflow` that the window did not take).
+    /// Whether `body` cuts off what runs out of it, sideways and below (`overflow` that the window did not take). One that
+    /// would scroll sideways by itself, as no host does, and cuts below, cuts sideways too.
     cuts: (bool, bool),
-    /// Whether `body` scrolls by itself, sideways and down, as no host does. What is in it moves the page instead, except
-    /// what is fixed in it.
+    /// Whether `body` scrolls by itself, sideways and down. What is in it moves the page instead, except what is fixed in it.
     scrolls: (bool, bool),
     /// Whether `body` cuts or one of the three is `position: fixed`. On nearly every page nothing asks further.
     limits: bool,
@@ -133,8 +133,9 @@ impl TaffyLayout {
         }
         page.hidden = styles.iter().any(|style| style.display == DISPLAY_NONE);
         page.grows = styles[0].height == Dim::Auto;
-        page.cuts = (body && styles[1].overflow_x == 1, body && styles[1].overflow_y == 1);
-        page.scrolls = (body && styles[1].overflow_x == 2, body && styles[1].overflow_y == 2);
+        let (x, y) = (styles[1].overflow_x, styles[1].overflow_y);
+        page.cuts = (body && (x == 1 || x == 2 && y == 1), body && y == 1);
+        page.scrolls = (body && x == 2, body && y == 2);
         page.limits = page.cuts != (false, false) || styles.iter().any(|style| style.position == POSITION_FIXED);
         self.page = Some(page);
         changed
@@ -225,18 +226,25 @@ impl TaffyLayout {
         })
     }
 
-    /// How far to the right the boxes of the page itself make it scroll.
-    pub(crate) fn page_boxes_right(&self) -> f32 {
-        let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return 0. };
-        (0..=page.holder).filter(|&i| i != 1 || page.body).fold(0., |right, i| {
+    /// Whether the window places the children of the page that are placed from `from`, and no box of the page.
+    pub(crate) fn page_holds_none(&self, from: PlacedFrom) -> bool {
+        self.page.as_ref().is_none_or(|page| self.page_box_of(page, from, page.holder + 1).is_none())
+    }
+
+    /// How far to the right the boxes of the page itself make it scroll, and where the lowest of them ends. One without an
+    /// area does not count.
+    pub(crate) fn page_boxes_end(&self) -> (f32, f32) {
+        let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return (0., 0.) };
+        (0..=page.holder).filter(|&i| i != 1 || page.body).fold((0., 0.), |end: (f32, f32), i| {
             let from = self.placed_from(page, i);
             let (in_body, on_window) = self.page_chain(page, from, i);
-            let (end, bottom) = self.page_box_end(page, i);
-            let area = self.tree.layout(page.ids[i]).is_ok_and(|l| l.size.width > 0. && l.size.height > 0.);
-            if on_window || !area || bottom <= 0. {
-                return right;
+            let has_area = self.tree.layout(page.ids[i]).is_ok_and(|l| l.size.width > 0. && l.size.height > 0.);
+            if on_window || !has_area {
+                return end;
             }
-            right.max(if in_body { end.min(self.body_cut(page, from).0) } else { end })
+            let (right, down) = self.page_box_end(page, i);
+            let cut = if in_body { self.body_cut(page, from) } else { (f32::INFINITY, f32::INFINITY) };
+            (end.0.max(right.min(cut.0)), end.1.max(down.min(cut.1)))
         })
     }
 

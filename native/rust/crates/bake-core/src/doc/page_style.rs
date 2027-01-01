@@ -3,7 +3,7 @@
 //! paint themselves are up to three generated boxes, the first children of the root node.
 use super::*;
 use crate::css_bridge::{PageLooks, page_box_style, page_looks};
-use crate::events::transformed_end;
+use crate::events::transformed_right;
 use crate::layout::{PageStyles, PlacedFrom, page_holder};
 use crate::node::GeneratedKind;
 use crate::style::StyleSpecified;
@@ -17,6 +17,18 @@ pub(super) struct PageStyle {
     /// Whether the window took an `overflow-x` that does not scroll.
     holds_sideways: bool,
     looks: PageLooks,
+}
+
+/// How far the children of the page reach to the right and down, by what each is placed from: [`PlacedFrom`] in its order.
+#[derive(Default)]
+struct PageExtent {
+    /// How far one can take the page.
+    reach: [(f32, f32); 3],
+    /// Whether the window places it, and no box of the page holds it.
+    alone: [bool; 3],
+    /// The end of what the page holds, and of what the window places.
+    held: (f32, f32),
+    alone_end: (f32, f32),
 }
 
 /// The three boxes. Without a stylesheet each fills the one around it, or is as high as its content in a root that
@@ -87,35 +99,47 @@ impl DocCore {
         if self.root.is_null() || !wraps && self.layout.page_on_window() {
             return (0., 0.);
         }
-        let mut reach = [PlacedFrom::Flow, PlacedFrom::Absolute, PlacedFrom::Fixed].map(|from| self.layout.page_reach(from));
+        let kinds = [PlacedFrom::Flow, PlacedFrom::Absolute, PlacedFrom::Fixed];
+        let mut extent = PageExtent { reach: kinds.map(|from| self.layout.page_reach(from)), ..PageExtent::default() };
         if wraps {
-            reach = [(f32::INFINITY, f32::INFINITY), (f32::INFINITY, f32::INFINITY), (0., 0.)];
+            extent.reach = [(f32::INFINITY, f32::INFINITY), (f32::INFINITY, f32::INFINITY), (0., 0.)];
+        } else {
+            extent.alone = kinds.map(|from| self.layout.page_holds_none(from));
         }
-        let mut end = (self.layout.page_boxes_right(), 0f32);
-        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], (0., 0.), &reach, &mut end);
-        if self.page_style.as_ref().is_some_and(|page| page.holds_sideways) {
-            end.0 = 0.;
-        }
-        (end.0, self.layout.page_end(end.1, self.viewport_h))
+        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], (0., 0.), &mut extent);
+        let (boxes, PageExtent { held, alone_end, .. }) = (self.layout.page_boxes_end(), extent);
+        // Nothing scrolls to what ends above the page or to the left of it. That goes for all that the page holds as one.
+        // A page that reads from right to left scrolls to the left.
+        let is_below = wraps || held.1.max(boxes.1) > 0.;
+        let is_beside = wraps || self.reads_from_right() || held.0.max(boxes.0) > 0.;
+        let holds_sideways = self.page_style.as_ref().is_some_and(|page| page.holds_sideways);
+        let right = if is_below { held.0.max(boxes.0) } else { 0. };
+        let down = if is_beside { held.1 } else { 0. };
+        let right = if holds_sideways { 0. } else { right.max(alone_end.0) };
+        (right, self.layout.page_end(down.max(alone_end.1), self.viewport_h))
     }
 
-    /// Takes `end` as far as each child of the page reaches. `from`: where their parent starts. `reach`: how far one can
-    /// take it, by what it is placed from.
-    unsafe fn extend_page(&self, children: &[*mut Node], from: (f32, f32), reach: &[(f32, f32); 3], end: &mut (f32, f32)) {
+    unsafe fn reads_from_right(&self) -> bool {
+        (*self.root).computed.inherited.direction == 1
+    }
+
+    /// Takes `extent` as far as each child of the page reaches. `from`: where their parent starts.
+    unsafe fn extend_page(&self, children: &[*mut Node], from: (f32, f32), extent: &mut PageExtent) {
         for &c in children {
             if c.is_null() || (*c).removed || (*c).computed.is_hidden() {
                 continue;
             }
             if (*c).computed.display == DISPLAY_CONTENTS {
                 let f = (*c).applied.frame.unwrap_or_default();
-                self.extend_page(&(*c).children, (from.0 + f.x, from.1 + f.y), reach, end);
+                self.extend_page(&(*c).children, (from.0 + f.x, from.1 + f.y), extent);
                 continue;
             }
-            let reach = match (*c).computed.position {
-                POSITION_ABSOLUTE => reach[1],
-                POSITION_FIXED => reach[2],
-                _ => reach[0],
+            let kind = match (*c).computed.position {
+                POSITION_ABSOLUTE => 1,
+                POSITION_FIXED => 2,
+                _ => 0,
             };
+            let reach = extent.reach[kind];
             if reach == (0., 0.) {
                 continue;
             }
@@ -125,13 +149,20 @@ impl DocCore {
                 let f = self.layout.frame((*c).layout_id);
                 Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
             });
-            let f = Frame { x: from.0 + f.x, y: from.1 + f.y, ..f };
-            end.1 = end.1.max(reach.1.min(f.y + f.h));
-            // No page scrolls up to what lies above it, or sideways to a box without an area.
-            let (right, bottom) = transformed_end(&*c, f);
-            if bottom > 0. && (f.w > 0. && f.h > 0. || !(*c).children.is_empty()) {
-                end.0 = end.0.max(reach.0.min(right));
+            // A box without an area has nothing to scroll to, but what is in it can have.
+            if !self.wraps_content && !(f.w > 0. && f.h > 0.) && (*c).children.is_empty() {
+                continue;
             }
+            let f = Frame { x: from.0 + f.x, y: from.1 + f.y, ..f };
+            let (right, down) = (reach.0.min(transformed_right(&*c, f)), reach.1.min(f.y + f.h));
+            let end = if !extent.alone[kind] {
+                &mut extent.held
+            } else if down > 0. && (right > 0. || self.reads_from_right()) {
+                &mut extent.alone_end
+            } else {
+                continue;
+            };
+            *end = (end.0.max(right), end.1.max(down));
         }
     }
 
