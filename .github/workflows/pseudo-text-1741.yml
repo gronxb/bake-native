@@ -1,0 +1,43 @@
+# Checks the repair of a text beside a pseudo-element against its parent. It is on this branch only.
+name: Text beside a pseudo-element
+on:
+  push:
+    branches: ['keep/1741-quick*']
+permissions:
+  contents: read
+env:
+  BASE: 883f12d4746eb8bd3d02bc9e919cc67646c55875
+  RED: d01d6de0fdf130f9ddf9c391ef5527ad563ca674
+  CHANGE: eba7b75c109a5c34b9c6664e354d3f83379e0893
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../red "$RED"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head red par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The new test without the repair
+        run: |
+          cd red/native/rust; set +e
+          cargo test --locked -p bake-core --features url-ffi --test pseudo_elements 2>&1 | tee "$RUNNER_TEMP/red.log"
+          grep -q 'a_text_beside_a_pseudo_element_is_the_same_on_the_element_and_in_a_child ... FAILED' "$RUNNER_TEMP/red.log"
+      - name: The same test with it
+        if: ${{ !cancelled() }}
+        run: cd head/native/rust && cargo test --locked -p bake-core --features url-ffi --test pseudo_elements
+      - name: Each difference, and a name by aria-labelledby on the parent
+        if: ${{ !cancelled() }}
+        run: |
+          cp tools/probe/rv_name.rs par/native/rust/crates/bake-core/tests/
+          (cd par/native/rust && cargo test --locked -p bake-core --features url-ffi --test rv_name -- --nocapture 2>&1 | grep 'NAME\|^error\|test result' -A6)
+          cp tools/probe/rv_all.rs head/native/rust/crates/bake-core/tests/
+          cd head/native/rust && cargo test --locked -p bake-core --features url-ffi --test rv_all -- --nocapture 2>&1 | grep 'DIFF\|^error\|test result' -A3 | cut -c1-1500 | head -200
