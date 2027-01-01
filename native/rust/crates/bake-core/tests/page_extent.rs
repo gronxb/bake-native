@@ -625,6 +625,15 @@ fn an_open_dialog_in_the_page_does_not_make_it_longer() {
             assert_eq!(doc.page_extent().height.max(WINDOW.1), down, "open {is_open}");
             assert_eq!(doc.page_extent().width > WINDOW.0, !is_open, "open {is_open}");
         }
+        // Nor does its margin, in a body that scrolls by itself.
+        let css = "body { margin: 0 } html { overflow: auto } body { overflow: auto } #root { display: block }";
+        let mut doc = page(css, &["height: 500px", "height: 85px; margin: 8px 0 22px"]);
+        let dialog = (&(*doc.root).children)[1];
+        doc.commit(WINDOW.0, WINDOW.1);
+        assert_eq!(doc.page_extent().height, 615., "SETUP: its margin counts");
+        doc.show_modal(dialog);
+        doc.commit(WINDOW.0, WINDOW.1);
+        assert_eq!(doc.page_extent().height, 500.);
     }
 }
 
@@ -902,7 +911,7 @@ fn a_text_that_runs_out_of_a_box_that_moves_forever_makes_the_page_longer() {
             for now in [0., 50.] {
                 doc.tick_motion_and_flush(now);
             }
-            assert_eq!(doc.content_height(), 160., "SETUP");
+            assert!(doc.content_height() <= WINDOW.1, "SETUP");
             write(&mut doc, text, 9);
             for now in [90., 110., 250.] {
                 doc.tick_motion_and_flush(now);

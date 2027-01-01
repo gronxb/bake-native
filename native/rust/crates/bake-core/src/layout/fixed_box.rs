@@ -162,7 +162,8 @@ impl TaffyLayout {
     /// the next box around it that scrolls, or of what that box holds without it. Below 0 when any content has to be
     /// measured. `lower`: how much lower
     /// transforms draw the box in the page. The box itself is room in any case.
-    /// `drawn_end`: where the page ends after the transforms, in device pixels. Infinite: where the layout says.
+    /// `drawn_end`: where the page ends after the transforms, in device pixels. Infinite: where the layout says. Below 0:
+    /// nobody knows, so only the box itself is room.
     pub(crate) fn room_inside(&self, id: LayoutNodeId, lower: f32, drawn_end: f32) -> f32 {
         let box_room = || self.tree.layout(id).map_or(-1.0, |l| l.size.height - l.border.top - l.border.bottom - l.padding.top);
         let room = self.device_room(id, drawn_end).map_or(-1.0, |room| {
@@ -195,12 +196,13 @@ impl TaffyLayout {
             if is_page || self.scrolls(outer) {
                 // When the old content ran out, what the box holds can end where that one did.
                 let held = if fitted { l.scrollable_overflow_rect.bottom() } else { 0.0 };
+                let held = if is_page { held.min(drawn_end) } else { held };
                 // What a scroll box holds never ends above its own end, and a page with a height of its own counts only
                 // what ends below the window. A page as high as its content ends with all that runs out of it, see
                 // [`Self::page_end`]. The boxes that hang on the window are not in what the window holds.
                 let own_end = l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height;
                 let end = if is_page && !self.page_fills(outer) { held } else { held.max(own_end) };
-                let end = if is_page { end.min(drawn_end) } else { end };
+                let end = if is_page && drawn_end < 0.0 { drawn_end } else { end };
                 return Some(end - (start - l.border.top));
             }
             inner = outer;

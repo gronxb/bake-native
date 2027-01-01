@@ -126,11 +126,15 @@ impl TaffyLayout {
         })
     }
 
-    /// The boxes in the flow of box `id`.
+    /// The boxes in the flow of box `id`. Not an open dialog, which lies above the page.
     fn in_flow(&self, id: LayoutNodeId) -> impl DoubleEndedIterator<Item = (&taffy::Layout, &Style, LayoutNodeId)> {
         let children = self.tree.children(id).unwrap_or_default().into_iter();
-        children.filter_map(|id| Some((self.tree.layout(id).ok()?, self.tree.style(id).ok()?, id))).filter(|(_, style, _)| {
-            style.display != Display::None && !matches!(style.position, Position::Absolute | Position::Fixed)
+        let is_open = |id| {
+            let node = self.node_context(id);
+            node.is_some_and(|node| unsafe { (*node).element_state.intersects(crate::events::TOP_LAYER_STATES) })
+        };
+        children.filter_map(|id| Some((self.tree.layout(id).ok()?, self.tree.style(id).ok()?, id))).filter(move |&(_, style, id)| {
+            style.display != Display::None && !matches!(style.position, Position::Absolute | Position::Fixed) && !is_open(id)
         })
     }
 
