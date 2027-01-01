@@ -60,6 +60,7 @@ impl BakeDesktopHost {
             decoded_image_notified: HashMap::new(),
             early_images: Vec::new(),
             media_cache: SharedMediaCache::default(),
+            measured_fonts: bake_text::TextSystem::generation(),
             text_edits: HashMap::new(),
             focused_value_on_entry: None,
             a11y_tracker: A11yLiveTracker::default(),

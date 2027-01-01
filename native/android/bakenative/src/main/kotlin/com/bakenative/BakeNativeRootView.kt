@@ -90,6 +90,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             post = { Handler(Looper.getMainLooper()).post(it) },
             tell = { synchronized(roots) { roots.keys.toList() }.forEach { it.layOutWithNewFonts() } },
         )
+
+        /** The `@font-face` rules are those of the bundle that opened last, for every open page. */
+        internal fun changeBundleFonts(change: () -> Unit) { fontNotice.after(change) }
         internal val memoryTrim = BakeMemoryTrim<BakeNativeRootView>(
             soon = { Handler(Looper.getMainLooper()).post(it) },
             nextFrame = { step -> Choreographer.getInstance().postFrameCallback { step.run() } },
@@ -341,6 +344,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         onUnhandledFallback = { hostActivity()?.finishAfterTransition() },
     )
     internal var screenStack: BakeScreenStack? = null
+    /** The fonts that the document is measured with ([BakeTextLines.fontGeneration]). */
+    internal var measuredFonts = BakeTextLines.fontGeneration
 
     init {
         if (!skipNativeInitForTest) ensureLibsLoaded()

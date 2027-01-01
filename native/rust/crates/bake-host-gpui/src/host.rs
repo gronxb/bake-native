@@ -100,6 +100,8 @@ pub struct BakeDesktopHost {
     /// What became of images while there was no runtime to hear it.
     early_images: Vec<handle::ImageEvent>,
     media_cache: SharedMediaCache,
+    /// The fonts of the process that this document is measured with (`TextSystem::generation`).
+    measured_fonts: u64,
     text_edits: HashMap<u64, TextEditState>,
     focused_value_on_entry: text_commit::CommittedValue,
     a11y_tracker: A11yLiveTracker,

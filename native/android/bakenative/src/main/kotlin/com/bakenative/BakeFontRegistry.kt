@@ -158,13 +158,16 @@ internal object BakeFontRegistry {
 
     @Synchronized
     fun replaceManifestFontFaces(rules: List<BakeFontFaceRule>) {
+        // Each context has assets of its own for the same package.
+        val otherRules = rules.map { it.copy(assets = null) } != manifestRules.map { it.copy(assets = null) }
         manifestRules.clear()
         manifestRules.addAll(rules)
         dropTypefacesWithAnOldDefaultFont()
-        typefaces.checkAll(rules.mapNotNull { it.file })
+        val otherFiles = typefaces.checkAll(rules.mapNotNull { it.file })
         BakeFontBytes.dropMissingFiles()
         BakeFontCoverages.dropMissingFiles()
-        BakeTextLines.fontsChanged()
+        // The same bundle can open again, in a second view or after a restart. Then the open pages have the fonts already.
+        if (otherRules || otherFiles) BakeTextLines.fontsChanged()
     }
 
     /** A typeface holds the default font it was made with. */
