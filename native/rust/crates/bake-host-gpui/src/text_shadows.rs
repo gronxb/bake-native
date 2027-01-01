@@ -85,13 +85,13 @@ impl TextShadows {
     pub fn get(
         &mut self,
         text: ShadowedText,
-        shadows: &[CssShadow],
+        shadows: impl Iterator<Item = CssShadow> + Clone,
         scale: f32,
         mask: impl FnOnce() -> Option<TextMask>,
     ) -> Option<TextShadow> {
         let key = Key {
             text,
-            shadows: shadows.iter().map(bits).collect(),
+            shadows: shadows.clone().map(|shadow| bits(&shadow)).collect(),
             scale_bits: scale.to_bits(),
         };
         let kept = self
@@ -103,8 +103,9 @@ impl TextShadows {
                     size,
                     offset,
                 } = mask()?;
+                let shadows: SmallVec<[CssShadow; 1]> = shadows.collect();
                 let (pixels, x, y) =
-                    crate::effects::raster_text_shadows(&alpha, size[0], size[1], shadows, scale)?;
+                    crate::effects::raster_text_shadows(&alpha, size[0], size[1], &shadows, scale)?;
                 Some(Kept {
                     size: [pixels.width(), pixels.height()],
                     picture: self.pictures.make(pixels),
@@ -180,7 +181,7 @@ mod tests {
             shadows.forget_unused();
             pictures.next_frame(|_| panic!("the last frame showed all of them"));
             for (text, shadow, scale) in &cases {
-                let shadow = shadows.get(line(text), std::slice::from_ref(shadow), *scale, || {
+                let shadow = shadows.get(line(text), std::iter::once(*shadow), *scale, || {
                     drawn += 1;
                     Some(TextMask {
                         alpha: vec![255; 4],

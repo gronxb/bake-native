@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.text.TextPaint
 import java.nio.ByteBuffer
+import kotlin.math.roundToInt
 
 /** Box shadows, outlines and complex gradients rasterized by bake_core::paint_effects. */
 internal class BakeEffectsOverlay {
@@ -76,11 +77,22 @@ internal data class BakeTextShadow(
     val dyPx: Float,
     val blurPx: Float,
     val colorArgb: Int,
-)
+    /** The share of the text color's alpha for a shadow without a color of its own, or below 0. Then [colorArgb] is not used. */
+    val textAlpha: Float = -1f,
+) {
+    val followsText: Boolean get() = textAlpha >= 0f
+
+    fun colorOn(textArgb: Int): Int {
+        if (!followsText) return colorArgb
+        val alpha = (((textArgb ushr 24) and 0xFF) * textAlpha).roundToInt().coerceIn(0, 255)
+        return (alpha shl 24) or (textArgb and 0x00FF_FFFF)
+    }
+}
 
 /**
  * Parses semicolon-delimited `dxDp,dyDp,blurDp,colorArgb` text-shadow layers emitted by
- * `bake-host-android` into device-pixel [BakeTextShadow] records.
+ * `bake-host-android` into device-pixel [BakeTextShadow] records. In place of `colorArgb`, `c1` is the color of the
+ * text and `c0.5` that color with half of its alpha.
  */
 internal fun parseBakeTextShadows(spec: String, density: Float): List<BakeTextShadow> {
     if (spec.isEmpty()) return emptyList()
@@ -96,7 +108,8 @@ internal fun parseBakeTextShadows(spec: String, density: Float): List<BakeTextSh
                 val dx = fields[0].toFloatOrNull()
                 val dy = fields[1].toFloatOrNull()
                 val blur = fields[2].toFloatOrNull()
-                val argb = fields[3].toLongOrNull()?.toInt()
+                val textAlpha = if (fields[3].startsWith('c')) fields[3].substring(1).toFloatOrNull() else null
+                val argb = if (textAlpha != null) 0 else fields[3].toLongOrNull()?.toInt()
                 if (dx != null && dy != null && blur != null && argb != null) {
                     out.add(
                         BakeTextShadow(
@@ -104,6 +117,7 @@ internal fun parseBakeTextShadows(spec: String, density: Float): List<BakeTextSh
                             dyPx = dy * density,
                             blurPx = (blur.coerceAtLeast(0f)) * density,
                             colorArgb = argb,
+                            textAlpha = textAlpha ?: -1f,
                         ),
                     )
                 }
@@ -130,9 +144,9 @@ internal inline fun drawBakeTextShadows(
     shadowPaint.shader = null
     for (i in shadows.size - 1 downTo 0) {
         val s = shadows[i]
-        val alpha = (s.colorArgb ushr 24) and 0xFF
-        if (alpha == 0) continue
-        shadowPaint.color = s.colorArgb
+        val argb = s.colorOn(basePaint.color)
+        if ((argb ushr 24) == 0) continue
+        shadowPaint.color = argb
         val sigma = s.blurPx * 0.5f
         shadowPaint.maskFilter = if (sigma > 0.05f) {
             BlurMaskFilter(sigma, BlurMaskFilter.Blur.NORMAL)

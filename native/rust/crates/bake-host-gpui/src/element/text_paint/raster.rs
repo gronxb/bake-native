@@ -103,7 +103,7 @@ pub(super) fn paint_custom_face_text(
             rtl: p.rtl,
             font_variant_numeric: p.font_variant_numeric,
         };
-        for shadow in p.rec.css_effects.text_shadow.iter().rev() {
+        for shadow in p.shadows().rev() {
             let shadow_mask_argb = if shadow.blur > 0.0 {
                 p.color_argb
             } else {
@@ -120,7 +120,7 @@ pub(super) fn paint_custom_face_text(
             let shadow = svg_cache
                 .borrow_mut()
                 .text_shadows
-                .get(text, std::slice::from_ref(shadow), scale, || {
+                .get(text, std::iter::once(shadow), scale, || {
                     // macOS makes the edges of a shadow as strong as those of white letters.
                     let ink = if cfg!(target_os = "macos") { 0xFFFF_FFFF } else { shadow_mask_argb };
                     let line = raster_line(0xFFFF_FFFF, ink)?;

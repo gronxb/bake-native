@@ -138,6 +138,11 @@ impl<'a> TextPaintParams<'a> {
         placed.then(|| fragments.iter().map(|fragment| self.fragment(fragment)))
     }
 
+    /// The shadows of this piece, the first one on top. A layer without a color has the color of the piece.
+    pub(crate) fn shadows(&self) -> impl DoubleEndedIterator<Item = bake_css::CssShadow> + Clone + '_ {
+        bake_core::text_extras::text_shadows(&self.rec.css_effects.text_shadow, self.color_argb)
+    }
+
     /// The rule for the lines of a text without pieces.
     pub(crate) fn line_rule(&self) -> LineRule {
         LineRule {

@@ -45,7 +45,7 @@ fn paint(cache: &mut SvgImageCache, default_font: Option<&str>, drawn: &mut [usi
     assert!(line.is_some());
     let color = bake_css::Rgba { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
     let shadow = bake_css::CssShadow { x: 1.0, y: 1.0, blur: 4.0, spread: 0.0, color, inset: false };
-    let shadow = cache.text_shadows.get(ShadowedText::Line(title()), &[shadow], 1.0, || {
+    let shadow = cache.text_shadows.get(ShadowedText::Line(title()), std::iter::once(shadow), 1.0, || {
         drawn[1] += 1;
         Some(TextMask { alpha: vec![255; 4], size: [2, 2], offset: [0.0, 0.0] })
     });
