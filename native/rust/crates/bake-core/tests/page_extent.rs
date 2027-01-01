@@ -1632,7 +1632,7 @@ fn a_box_of_the_page_without_a_height_counts_with_the_one_that_it_places() {
     const LEFT: &str = "position: absolute; top: 95px; left: -255px; width: 183px; height: 369px";
     const FLOW: &str = "margin-left: -255px; width: 183px; height: 369px; flex-shrink: 0";
     const BODY: &str = "body { height: 90dvh; position: absolute; top: 36px }";
-    let cases: [(&str, &str, &str, f32, f32); 16] = [
+    let cases: [(&str, &str, &str, f32, f32); 17] = [
         ("html { transform: translateX(0) }", BODY, LEFT, 0., 340.),
         ("html { transform: translateX(0) }", BODY, FLOW, 0., 245.),
         ("html { transform: translateX(0) }", "body { height: 0; position: absolute; top: 36px }", LEFT, 0., 340.),
@@ -1642,6 +1642,8 @@ fn a_box_of_the_page_without_a_height_counts_with_the_one_that_it_places() {
         ("html { position: absolute; width: 50px }", BODY, LEFT, 0., 340.),
         ("body { position: relative }", "#root { position: absolute; top: 5px }", FLOW, 0., 214.),
         ("body { position: relative; width: 0 }", "#root { position: absolute; top: 5px }", FLOW, 0., 214.),
+        // A `body` that cuts shows nothing of what it places.
+        ("html { display: flex; overflow: auto }", "body { height: 100%; position: relative; left: 33px; overflow: clip } #root { position: absolute }", "width: 134px; height: 132px", 0., 0.),
         // The window places them.
         ("", BODY, LEFT, 0., 0.),
         ("html { position: relative }", "body { height: 90dvh; position: fixed; top: 36px }", LEFT, 0., 0.),
@@ -1660,6 +1662,37 @@ fn a_box_of_the_page_without_a_height_counts_with_the_one_that_it_places() {
             doc.commit(WINDOW.0, WINDOW.1);
             let extent = doc.page_extent();
             assert_eq!(((extent.width - 280.).max(0.), (extent.height - 160.).max(0.)), (x, y), "{html} {body} {kid}");
+        }
+    }
+}
+
+/// `body` gives its `overflow` to the window and still is no smaller and no larger in a flex `html` than a box that scrolls
+/// (CSS Flexbox 1 §4.5). The end of a box at its lower right corner, in Chromium.
+#[test]
+fn a_body_that_gave_its_overflow_away_gets_as_small_in_a_flex_html() {
+    const ROW: &str = "html { display: flex }";
+    const COLUMN: &str = "html { display: flex; flex-direction: column; height: 100px }";
+    const WIDE: &str = "width: 600px; height: 50px; flex-shrink: 0";
+    const TALL: &str = "width: 50px; height: 400px; flex-shrink: 0";
+    for (html, body, kid, end) in [
+        (ROW, "overflow: auto", WIDE, (280., 50.)),
+        (ROW, "overflow: hidden", WIDE, (280., 50.)),
+        (ROW, "overflow: scroll", WIDE, (280., 50.)),
+        (ROW, "overflow: clip", WIDE, (600., 50.)),
+        (ROW, "overflow: visible", WIDE, (600., 50.)),
+        (ROW, "overflow: auto; min-width: 400px", WIDE, (400., 50.)),
+        ("html { display: flex; overflow: auto }", "overflow: clip", WIDE, (600., 50.)),
+        (COLUMN, "overflow: auto", TALL, (280., 100.)),
+        (COLUMN, "overflow: hidden", TALL, (280., 100.)),
+        (COLUMN, "overflow: clip", TALL, (280., 400.)),
+        (COLUMN, "overflow: visible", TALL, (280., 400.)),
+    ] {
+        unsafe {
+            let css = format!("{html} body {{ margin: 0; position: relative; {body} }}");
+            let mut doc = page(&css, &[kid, "position: absolute; bottom: 0; right: 0; width: 10px; height: 10px"]);
+            doc.commit(WINDOW.0, WINDOW.1);
+            let corner = bounding_client_rect((&(*doc.root).children)[1]);
+            assert_eq!((corner.x + corner.w, corner.y + corner.h), end, "{html} {body}");
         }
     }
 }
