@@ -216,7 +216,7 @@ extension BakeText {
   func drawCTLine(_ line: CTLine, at origin: CGPoint, letterSpacing: Float, color: UIColor, in ctx: CGContext) {
     func paint(_ drawGlyphs: () -> Void) {
       ctx.setFillColor(color.cgColor)
-      drawTextShadows(baseline: origin.y, fontSize: CGFloat(lastMeta?.font_size ?? 0), color: color, in: ctx, drawGlyphs)
+      drawTextShadows(baseline: origin.y, fontSize: CGFloat(lastMeta?.font_size ?? 0), in: ctx, drawGlyphs)
       drawGlyphs()
     }
     if abs(letterSpacing) <= 0.01 {

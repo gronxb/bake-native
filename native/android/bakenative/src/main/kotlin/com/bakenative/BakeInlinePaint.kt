@@ -314,7 +314,6 @@ internal inline fun <S> BakeText.applyRuns(runs: List<S>, write: BakeInlineRun.(
     if (!changed) return
     inlineCache.markTextDirty(hasInlinePaint)
     invalidate()
-    invalidateShadowInTextColor()
 }
 
 internal fun BakeText.ensureInlineBoxCache() {

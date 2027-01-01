@@ -3,11 +3,8 @@ import UIKit
 
 @MainActor
 extension BakeText {
-  /// Whether a shadow has the colour of the text, so that a new text colour changes what is drawn outside the box.
-  var hasShadowInTextColor: Bool { textShadows.contains { $0.textAlpha != nil } }
-
-  /// Paints the shadows of the glyphs that `drawGlyphs` draws. `color` is the colour of the text. The caller has set it,
-  /// and paints the text on top, once.
+  /// Paints the shadows of the glyphs that `drawGlyphs` draws. The caller has set the colour of the text, and paints the
+  /// text on top, once.
   ///
   /// Core Graphics draws a shadow only together with its glyphs, and makes it as strong as their colour. So the glyphs are
   /// drawn in black above everything that the context shows, and only their shadows fall into it.
@@ -15,9 +12,7 @@ extension BakeText {
   /// That needs the scale in which the context counts a shadow's offset. The context does not tell it. In the view's own
   /// drawing it is the scale of the layer. Under any other transform the glyphs stay in their place and in the colour of
   /// the text: the shadow can be too faint or misplaced there, but it is not lost.
-  func drawTextShadows(
-    baseline: CGFloat, fontSize: CGFloat, color: UIColor, in ctx: CGContext, _ drawGlyphs: () -> Void
-  ) {
+  func drawTextShadows(baseline: CGFloat, fontSize: CGFloat, in ctx: CGContext, _ drawGlyphs: () -> Void) {
     guard !textShadows.isEmpty else { return }
     let toDevice = ctx.ctm, scale = (overflowTextView ?? self).layer.contentsScale
     var lift: CGFloat = 0
@@ -32,18 +27,11 @@ extension BakeText {
     for shadow in textShadows.reversed() {
       ctx.setShadow(
         offset: CGSize(width: shadow.dx, height: shadow.dy + lift), blur: shadow.blur,
-        color: shadow.color(onText: color.cgColor)
+        color: bakeColor(shadow.argb).cgColor
       )
       drawGlyphs()
     }
     ctx.restoreGState()
-  }
-}
-
-extension BakeTextShadow {
-  func color(onText text: CGColor) -> CGColor? {
-    guard let textAlpha else { return bakeColor(argb).cgColor }
-    return textAlpha == 1 ? text : text.copy(alpha: text.alpha * textAlpha)
   }
 }
 #endif

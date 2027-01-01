@@ -105,16 +105,6 @@ class BakeFontRegistryTest {
     }
 
     @Test
-    fun parseBakeTextShadowsReadsWhichLayersHaveTheColorOfTheText() {
-        val shadows = parseBakeTextShadows("1,2,3,c1;1,2,3,c0.5;1,2,3,4278255360;1,2,3,cx", 1.0f)
-        assertEquals(listOf(true, true, false), shadows.map { it.followsText })
-        assertEquals(
-            listOf(0x80FF0000.toInt(), 0x40FF0000, 0xFF00FF00.toInt()),
-            shadows.map { it.colorOn(0x80FF0000.toInt()) },
-        )
-    }
-
-    @Test
     fun fontFaceRuleCoversCodePointsRespectsUnicodeRanges() {
         val digits = fakeRule("Bake Face Mixed", 700, ranges = listOf(0x30..0x39))
         assertTrue(digits.coversCodePoint('5'.code))

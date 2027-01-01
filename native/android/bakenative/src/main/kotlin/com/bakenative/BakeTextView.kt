@@ -47,7 +47,6 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     private var fontFamilyCsv: String = ""
     internal var fontSynthesis: Int = FONT_SYNTHESIS_ALL
     internal var textShadows: List<BakeTextShadow> = emptyList()
-    private var hasShadowInTextColor = false
     private var textShadowSpec: String = ""
     internal var fontVariantNumeric: Int = 0
     internal var underlineOffsetDp: Float = Float.NaN
@@ -215,7 +214,6 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         if (shadowChanged) {
             this.textShadowSpec = textShadowSpec
             this.textShadows = parseBakeTextShadows(textShadowSpec, density)
-            hasShadowInTextColor = textShadows.any { it.followsText }
         }
         if (numericChanged) {
             this.fontVariantNumeric = fontVariantNumeric
@@ -463,12 +461,6 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             directMeasuredWidthPx = -1
         }
         invalidate()
-        if (colorChanged) invalidateShadowInTextColor()
-    }
-
-    /** A shadow in the color of the text can lie outside the box, where only the parent draws again. */
-    internal fun invalidateShadowInTextColor() {
-        if (hasShadowInTextColor) (parent as? View)?.invalidate()
     }
 
     /**

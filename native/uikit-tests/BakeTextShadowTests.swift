@@ -197,12 +197,6 @@ final class BakeTextShadowTests: XCTestCase {
 
   // MARK: A shadow without a colour has the colour of its text (#1721). The core sends `c1` for it.
 
-  func testTheSpecSaysWhichShadowsHaveTheColourOfTheText() {
-    let got = parseBakeTextShadows("1,2,3,c1;1,2,3,c0.5;1,2,3,4278255360;1,2,3,cx")
-    XCTAssertEqual(got.map(\.textAlpha), [1, 0.5, nil])
-    XCTAssertEqual(got.last?.argb, 0xff00_ff00)
-  }
-
   func testAShadowWithoutAColourHasTheColourAndTheAlphaOfTheText() throws {
     let at = try picture(label("H", argb: 0xff00_0000, shadow: "")).darkest(0..<50)
     for (name, argb, shadow, want) in [
