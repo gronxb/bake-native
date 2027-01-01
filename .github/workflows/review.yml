@@ -1,0 +1,53 @@
+name: Review of the backdrop text comparison a
+on:
+  push:
+    branches: ['keep/review-1720-s1']
+permissions:
+  contents: read
+env: { NO_COLOR: 1, CI: 1 }
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: sudo mkdir -p /rv && sudo chown -R "$USER" /rv && mv probe/in /rv/in && rm -rf probe && mkdir -p /rv/t0 /rv/t1 /rv/t2 /rv/t3 /rv/log
+      - uses: actions/checkout@v4
+        with: { ref: 35f861e378517d9da8d6b3dcf43fd36890e2b442, fetch-depth: 3, clean: false, persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Browsers and folders
+        run: |
+          git rev-parse HEAD HEAD^{tree}; test "$(git rev-parse HEAD^)" = 0e0978fc42607457484710787093aaa4a3902461
+          git fetch -q --depth=1 origin main:refs/remotes/origin/main || true
+          (node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium && pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium && sudo apt-get install -y --no-install-recommends ffmpeg) > /rv/log/pw.log 2>&1 || { tail -20 /rv/log/pw.log; exit 1; }
+          for i in 1 2 3; do git worktree add -q --detach /rv/w$i HEAD; (cd /rv/w$i && pnpm install --frozen-lockfile --prefer-offline > /rv/log/i$i.log 2>&1 || tail /rv/log/i$i.log); done
+      - name: Rules, changeset and all tests of parity5 at the head
+        run: |
+          (cd /rv/w1 && pnpm typecheck > /rv/log/types.log 2>&1; echo "typecheck exit $?" >> /rv/log/types.log) & p=$!
+          node tools/check-changeset.ts --base 0e0978fc42607457484710787093aaa4a3902461; echo "changeset exit $?"
+          node tools/check-repo-rules.ts 2>&1 | tail -5; echo "rules exit ${PIPESTATUS[0]}"
+          TMPDIR=/rv/t0 pnpm exec vitest run tests/e2e/parity5 2>&1 | grep -v '^ *✓' | tail -40
+          wait $p; tail -4 /rv/log/types.log
+      - name: New tests on the files of the parent, merged files, touch everywhere
+        if: ${{ !cancelled() }}
+        run: |
+          T=tests/e2e/parity5; for f in web compare; do git show 0e0978fc42607457484710787093aaa4a3902461:$T/$f.ts > /rv/w1/$T/$f.ts; done
+          cp /rv/in/merged/* /rv/w2/$T/; cp /rv/in/merged/* /rv/w3/$T/; sed -i 's/hasTouch: o.touch === true/hasTouch: true/' /rv/w3/$T/web.ts; grep -n hasTouch /rv/w?/$T/web.ts
+          for i in 1 2 3; do (cd /rv/w$i; TMPDIR=/rv/t$i pnpm exec vitest run $T/web.test.ts $T/compare.test.ts > /rv/log/w$i.log 2>&1; echo "exit $?" >> /rv/log/w$i.log) & done; wait
+          for i in 1 2 3; do echo "== w$i (1 parent's files, 2 merged, 3 touch)"; grep -E '^ *×|Tests |^exit' /rv/log/w$i.log | cut -c1-170; done
+      - name: Cases, pages without a blur, random pages
+        if: ${{ !cancelled() }}
+        run: |
+          T=tests/e2e/parity5; git status --short; for f in web compare; do git show 0e0978fc42607457484710787093aaa4a3902461:$T/$f.ts > $T/$f.par.ts; done; cp /rv/in/*.ts $T/
+          TMPDIR=/rv/t0 node $T/cost.ts 2>&1 | tee /rv/log/cost.log
+          (TMPDIR=/rv/t1 node $T/abcd.ts > /rv/log/abcd.log 2>&1) & (N=240 TMPDIR=/rv/t2 node $T/plain.ts > /rv/log/plain.log 2>&1) & wait
+          cut -c1-330 /rv/log/abcd.log; cut -c1-200 /rv/log/plain.log
+          for i in 0 1 2 3; do (SEED=771203 N=1000 PART=$i/4 J=2 TIME=1700 TMPDIR=/rv/t$i node $T/rand.ts > /rv/log/rand$i.log 2>&1) & done; wait
+          grep -h '^RESULT\|^distinct' /rv/log/rand?.log; grep -h '^CASE' /rv/log/rand?.log | cut -d' ' -f2 | sort | uniq -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs, path: /rv/log }
