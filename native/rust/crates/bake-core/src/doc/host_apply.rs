@@ -107,6 +107,17 @@ impl<H: NativeHostConfig> Doc<H> {
         self.limit_scroll(root, false, false);
     }
 
+    /// Gives the host the transform of `node`. Whether it got one. Kept out of the walk over all boxes, which most leave at once.
+    #[inline(never)]
+    unsafe fn apply_new_transform(&mut self, node: *mut Node, layout_ran: bool) -> bool {
+        let old = (*node).applied.transform.unwrap_or_default();
+        let is_new = self.apply_view_transform(node, false);
+        if is_new && !layout_ran {
+            self.note_transform(node, old);
+        }
+        is_new
+    }
+
     unsafe fn apply_tree_inner(
         &mut self,
         node: *mut Node,

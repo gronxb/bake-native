@@ -162,17 +162,6 @@ impl DocCore {
         start
     }
 
-    /// Gives the host the transform of `node`. Whether it got one. Kept out of the walk over all boxes, which most leave at once.
-    #[inline(never)]
-    pub(super) unsafe fn apply_new_transform(&mut self, node: *mut Node, layout_ran: bool) -> bool {
-        let old = (*node).applied.transform.unwrap_or_default();
-        let is_new = self.apply_view_transform(node, false);
-        if is_new && !layout_ran {
-            self.note_transform(node, old);
-        }
-        is_new
-    }
-
     /// Call when `node` has another transform than `old` and no layout runs. Asks for the end of the page again at the end of
     /// the commit, if the box was or is at that end or past it. Most are not, so this looks only at the boxes around it.
     /// Of an animation only the end counts, not each frame.
