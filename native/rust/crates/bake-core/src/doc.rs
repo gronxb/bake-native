@@ -32,6 +32,7 @@ mod host_lift;
 mod interaction;
 pub(crate) mod inline_text;
 pub use inline_text::{PROBE_SLACK, PaintFragment, RunDirection, fit_piece};
+mod kept_text;
 mod keyboard;
 pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;
@@ -49,7 +50,10 @@ pub use overlays::HostOverlayEntry;
 mod page_appearance;
 pub use page_appearance::PageLook;
 mod page_background;
+mod page_flow;
+mod page_hold;
 mod page_style;
+pub use page_style::PageExtent;
 mod paint;
 mod display_list;
 mod pseudo;
@@ -237,6 +241,23 @@ pub struct DocCore {
     refresh_writes: Vec<refresh::RefreshWrite>,
     page_background: page_background::PageBackground,
     page_style: Option<page_style::PageStyle>,
+    page_flow: page_flow::PageFlow,
+    /// The boxes that the hosts hold in the window. None on nearly every page.
+    page_holds: Option<crate::layout::PageHolds>,
+    /// See `page_start`: the layout it is from, and the answer.
+    page_start: std::cell::Cell<(u64, f64)>,
+    /// A commit without a layout changed a transform, which can move the end of the page.
+    transform_changed: bool,
+    /// The boxes with a new transform in this commit that hold texts which no layout has measured (`kept_text.rs`).
+    moved_over_texts: Vec<*mut Node>,
+    /// Another number each time the page asks for its end. A node that an animation moved since has it too
+    /// (`Node::animated_in`).
+    transform_run: u32,
+    #[cfg(test)]
+    limits_asked: usize,
+    /// How many boxes the page has looked at for its end.
+    #[cfg(test)]
+    boxes_asked: std::cell::Cell<usize>,
     /// See `set_wraps_content`.
     wraps_content: bool,
     pub dpr: f32,
@@ -325,6 +346,16 @@ impl DocCore {
             refresh_writes: Vec::new(),
             page_background: Default::default(),
             page_style: None,
+            page_flow: Default::default(),
+            page_holds: None,
+            page_start: Default::default(),
+            transform_changed: false,
+            moved_over_texts: Vec::new(),
+            transform_run: 1,
+            #[cfg(test)]
+            limits_asked: 0,
+            #[cfg(test)]
+            boxes_asked: Default::default(),
             wraps_content: false,
             dpr: 1.0,
             dark_mode: false,
@@ -397,33 +428,6 @@ impl DocCore {
     pub fn register_custom_view(&mut self, name: &str) -> CustomViewTypeId {
         self.custom_views.register(name)
     }
-
-    pub unsafe fn content_height(&self) -> f32 {
-        if self.root.is_null() {
-            return 0.0;
-        }
-        let root = &*self.root;
-        let mut max_bottom = 0.0f32;
-        for &c in &root.children[page_boxes(root)..] {
-            if !c.is_null()
-                && !(*c).removed
-                && !(*c).computed.is_hidden()
-                && (*c).computed.position != POSITION_FIXED
-            {
-                let f = (*c)
-                    .applied
-                    .frame
-                    .unwrap_or_else(|| {
-                        let (x, y) = self.page_offset_of(c, false);
-                        let grid = self.layout.grid();
-                        let f = self.layout.frame((*c).layout_id);
-                        Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
-                    });
-                max_bottom = max_bottom.max(f.y + f.h);
-            }
-        }
-        self.layout.page_end(max_bottom, self.viewport_h)
-    }
 }
 
 /// Whether `n` is a flex container whose content is its own text (one anonymous flex item).
@@ -463,7 +467,7 @@ unsafe fn contains_node(node: *const Node, maybe: *const Node) -> bool {
     false
 }
 
-/// True when any non-root ancestor establishes a containing block for `position: fixed` descendants.
+/// True when an ancestor or a box of the page establishes a containing block for `position: fixed` descendants.
 pub(crate) unsafe fn has_fixed_cb_ancestor(node: *const Node) -> bool {
     if node.is_null()
         || (*node)
@@ -479,7 +483,21 @@ pub(crate) unsafe fn has_fixed_cb_ancestor(node: *const Node) -> bool {
         }
         cur = (*cur).parent;
     }
-    false
+    !cur.is_null() && (*cur).page_holds_fixed
+}
+
+/// 0 is no run: a node starts with it.
+fn next_run(run: u32) -> u32 {
+    run.wrapping_add(1).max(1)
+}
+
+/// Tells all around `node` that something in them has a transform. Once they know, this stops at the first one.
+unsafe fn note_in_ancestors(node: *const Node) {
+    let mut at = (*node).parent;
+    while !at.is_null() && !(*at).holds_transform {
+        (*at).holds_transform = true;
+        at = (*at).parent;
+    }
 }
 
 /// Convert Taffy's containing-block-relative frame for out-of-flow (`absolute`/`fixed`/`viewport`) boxes
