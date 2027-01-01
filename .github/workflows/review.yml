@@ -1,0 +1,45 @@
+name: Acceptance probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1733-a5']
+permissions:
+  contents: read
+env:
+  L: 339c5bf0fc58326fc625d83e0a252be6d2e3bdb1
+  P: 0c8de7a55fcfb64eadac49d3d4f4d327d27944fd
+jobs:
+  further:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 339c5bf0fc58326fc625d83e0a252be6d2e3bdb1, path: L, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 0c8de7a55fcfb64eadac49d3d4f4d327d27944fd, path: P, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits, the pages and the probes
+        run: |
+          test "$(git -C L rev-parse HEAD)" = "$L"; test "$(git -C L rev-parse HEAD^)" = "$P"; test "$(git -C P rev-parse HEAD)" = "$P"; for d in L P; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          sudo mkdir /acc1733; sudo chown "$USER" /acc1733; mkdir -p /acc1733/{t,in,log,out}; cp -r probes/probe /acc1733/h
+          mv L P /acc1733/t/; cp -r /acc1733/t/L /acc1733/t/M; cp -r /acc1733/t/P /acc1733/t/C; cd /acc1733
+          python3 h/prepare.py t LPMC; for t in L P M C; do echo "== $t"; git -C t/$t status --short; done
+          node h/gen.mjs in; (cd in && sha256sum -c ../h/pages.sha256)
+          node -e 'const fs=require("fs");for(const f of["modal","page","text"]){const a=JSON.parse(fs.readFileSync(`in/${f}.json`)).filter((_,i)=>i%6===0);fs.writeFileSync(`in/${f}S.json`,JSON.stringify(a))}'
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; nproc; df -h / | tail -1
+      - name: The further pages on both commits and with wrong changes
+        run: |
+          cd /acc1733; node h/gen2.mjs in; (cd in && sha256sum -c ../h/pages2.sha256); . h/lib.sh; f="-p bake-core --features url-ffi --test acc1733"
+          b probe-L L $f & x=$!; b probe-P P $f & y=$!; b probe-M M $f & z=$!; r=0; for i in $x $y $z; do wait $i || r=1; done; [ $r = 0 ]; bash h/run.sh exes; sha256sum $(cat exe-L exe-P exe-M)
+          for s in L P; do mkdir -p out/$s; F=hold OUT=/acc1733/out/$s IN=/acc1733/in $(cat exe-$s) dump > log/hold-$s.log 2>&1 & done; wait
+          for k in 0 7 10 12; do mkdir -p out/m$k; ACC_MUT=$k F=hold OUT=/acc1733/out/m$k IN=/acc1733/in $(cat exe-M) dump > log/hold-m$k.log 2>&1 & done; wait
+          for s in L P; do S=/acc1733/in/steps2.json $(cat exe-$s) steps --nocapture 2>&1 | grep -E "STEPS|DIFF" | sed "s/^/$s /" | cut -c1-400 & done; wait
+          ACC_MUT=7 S=/acc1733/in/steps2.json $(cat exe-M) steps --nocapture 2>&1 | grep -E "STEPS" | sed "s/^/table never cleared: /"
+          cmp out/L/hold.tsv out/m0/hold.tsv
+      - uses: actions/upload-artifact@v4
+        with: { name: values, path: /acc1733/out, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: /acc1733/log, retention-days: 7 }
