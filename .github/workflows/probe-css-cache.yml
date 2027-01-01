@@ -1,0 +1,55 @@
+name: probe CSS checker cache
+on:
+  push:
+    branches: [keep/css-checker-cache-a]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  # As on main, so that the second job finds what the first one saves. Only this branch can read it.
+  SAVE_CACHES: 'true'
+jobs:
+  miss:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target/tools
+          shared-key: ci-js-rules-tools
+          save-if: false
+      - run: echo "start $(date +%s)"
+      - uses: ./.github/actions/css-checker
+      - run: |
+          echo "end $(date +%s)"
+          sha256sum "$BAKE_CSS_LINT"; "$BAKE_CSS_LINT" --version
+          export GITHUB_OUTPUT=$RUNNER_TEMP/keys; node tools/ci-css-lint.ts key
+          echo '// x' >> native/rust/crates/bake-css/src/lib.rs; node tools/ci-css-lint.ts key; cat "$GITHUB_OUTPUT"
+  hit:
+    needs: miss
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target/tools
+          shared-key: ci-js-rules-tools
+          save-if: false
+      - run: echo "start $(date +%s)"
+      - uses: ./.github/actions/css-checker
+      - run: |
+          echo "end $(date +%s)"
+          sha256sum "$BAKE_CSS_LINT"; "$BAKE_CSS_LINT" --version
+          # A clean build of the same sources gives the same rules.
+          "$BAKE_CSS_LINT" --supported-features | sha256sum
+          node tools/ci-css-lint.ts build; "$BAKE_CSS_LINT" --supported-features | sha256sum; sha256sum "$BAKE_CSS_LINT"
