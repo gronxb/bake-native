@@ -201,23 +201,25 @@ impl DocCore {
     /// Call when `node` has another transform than `old` and no layout runs.
     pub(super) unsafe fn note_transform(&mut self, node: *mut Node, old: Transform2D) {
         if self.motion.is_transform_animated(node) {
-            self.note_animated_transform(node);
+            self.note_animated_transform(node, old);
         } else {
             self.note_resting_transform(node, old);
         }
     }
 
-    /// Call for each frame of an animation. The page asks for its end at the end of it.
+    /// Call for each frame of an animation. The page asks for its end at the end of it, if the box was there before the
+    /// first frame, where the page knows it, or is there after the last.
     #[inline]
-    pub(super) unsafe fn note_animated_transform(&mut self, node: *mut Node) {
+    pub(super) unsafe fn note_animated_transform(&mut self, node: *mut Node, old: Transform2D) {
         if !self.is_drawn_elsewhere(node) {
             (*node).animated_in = self.transform_run;
+            (*node).animated_from_end = self.reaches_page_end(node, [old, old]);
             note_in_ancestors(node);
             self.layout.forget_rooms();
         }
     }
 
-    /// Whether an animation has moved `node` since the last layout, and the page has not asked for its end since.
+    /// Whether an animation has moved `node` since the page last asked for its end.
     #[inline]
     pub(super) unsafe fn is_drawn_elsewhere(&self, node: *const Node) -> bool {
         (*node).animated_in == self.transform_run
@@ -226,17 +228,21 @@ impl DocCore {
     /// Asks for the end of the page again at the end of the commit, if the box was or is at that end or past it. Most are
     /// not, so this looks only at the boxes around it.
     pub(super) unsafe fn note_resting_transform(&mut self, node: *mut Node, old: Transform2D) {
-        if self.is_drawn_elsewhere(node) {
+        let was_elsewhere = self.is_drawn_elsewhere(node);
+        if was_elsewhere {
             (*node).animated_in = 0;
             self.layout.forget_rooms();
-            self.transform_changed = true;
         }
         note_in_ancestors(node);
         let new = (*node).computed.transform;
         if (Transform2D { tx: old.tx, ..new }) != old {
             self.layout.forget_rooms();
         }
-        self.transform_changed = self.transform_changed || new != old && self.reaches_page_end(node, [old, new]);
+        // The page never asked with the box where the last frame had it.
+        let from = if was_elsewhere { new } else { old };
+        self.transform_changed = self.transform_changed
+            || was_elsewhere && (*node).animated_from_end
+            || (was_elsewhere || new != old) && self.reaches_page_end(node, [from, new]);
     }
 
     /// How far `node` goes with what runs out of it, after the transforms in it.
@@ -353,7 +359,8 @@ impl DocCore {
         self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], around, in_flow);
         // A transform can still bring them into the page.
         if is_holder_gone && !wraps {
-            in_flow.held = in_flow.held.filter(|held| if from_right { held.left < self.viewport_w } else { held.right > 0. });
+            let is_beside = |held: &Sides| if from_right { held.left < self.viewport_w } else { held.right > 0. };
+            in_flow.held = in_flow.held.filter(|held| is_beside(held) && held.down > 0.);
         }
         for (kind, from) in [(1, PlacedFrom::Absolute), (2, PlacedFrom::Fixed)] {
             let mut nodes = self.placed_by_page(from).peekable();
@@ -415,7 +422,7 @@ impl DocCore {
         nodes.filter(move |&c| (*c).computed.position == position && (*c).page_box().is_none())
     }
 
-    unsafe fn reads_from_right(&self) -> bool {
+    pub(super) unsafe fn reads_from_right(&self) -> bool {
         (*self.root).computed.inherited.direction == 1
     }
 

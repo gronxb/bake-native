@@ -262,6 +262,42 @@ fn a_body_without_a_width_counts_when_something_in_it_lies_in_the_page() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// An absolute `body` or `#root` beside `html`, which is no containing block. It counts as one with all that runs out of it,
+/// and not at all if that lies above the page or before its start. The same in both directions. The numbers are of Chromium.
+#[test]
+fn a_page_box_beside_html_counts_as_one_with_what_runs_out_of_it() {
+    const SIZES: [&str; 4] = ["width: 500px; height: 50px", "width: 50px; height: 300px", "width: 50px; height: 0", "width: 0; height: 50px"];
+    const KIDS: [&str; 2] = ["width: 500px; height: 20px; flex-shrink: 0", "width: 20px; height: 300px; flex-shrink: 0"];
+    // For each size both children.
+    let cases = [
+        ("top: -400px", [(0., 0.), (0., 0.), (0., 0.), (0., 0.), (0., 0.), (0., 0.), (0., 0.), (0., 0.)]),
+        ("top: -40px", [(220., 0.), (220., 100.), (220., 100.), (0., 100.), (0., 0.), (0., 100.), (220., 0.), (0., 100.)]),
+        ("top: -50px", [(0., 0.), (220., 90.), (220., 90.), (0., 90.), (0., 0.), (0., 90.), (0., 0.), (0., 90.)]),
+        ("START: -90px", [(130., 0.), (130., 140.), (130., 140.), (0., 0.), (130., 0.), (0., 0.), (130., 0.), (0., 0.)]),
+        ("START: -40px", [(180., 0.), (180., 140.), (180., 140.), (0., 140.), (180., 0.), (0., 140.), (180., 0.), (0., 0.)]),
+    ];
+    let mut wrong = vec![];
+    for (direction, start) in [("ltr", "left"), ("rtl", "right")] {
+        for name in ["body", "#root"] {
+            for (at, ways) in cases {
+                for (i, way) in ways.into_iter().enumerate() {
+                    let css = format!("{name} {{ position: absolute; {}; {} }}", at.replace("START", start), SIZES[i / 2]);
+                    let got = unsafe {
+                        let mut doc = page(&format!("html {{ height: 100px; direction: {direction} }} body {{ margin: 0 }} {css}"), &[KIDS[i % 2]]);
+                        doc.commit(WINDOW.0, WINDOW.1);
+                        let extent = doc.page_extent();
+                        ((extent.width - WINDOW.0).max(0.), (extent.height - WINDOW.1).max(0.))
+                    };
+                    if got != way {
+                        wrong.push(format!("{direction} {css} | {}: Chromium {way:?}, core {got:?}", KIDS[i % 2]));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// A page with a child of the width of the window and one of 600px at its start, in both directions: how far the app
 /// scrolls it sideways, and whether a finger does. At first the other child is at the left edge of the window.
 #[test]

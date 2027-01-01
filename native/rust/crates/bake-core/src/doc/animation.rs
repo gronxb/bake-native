@@ -125,11 +125,12 @@ impl<H: NativeHostConfig> Doc<H> {
                 if (d & DIRTY_TRANSFORM) != 0 {
                     // Of an animation only the end counts for the page, not each frame. Where nothing ended, all still run.
                     let runs = completions.is_empty() || self.motion.is_transform_animated(node);
-                    let rests_from = if runs { None } else { Some((*node).applied.transform.unwrap_or_default()) };
+                    let old = (*node).applied.transform.unwrap_or_default();
                     if self.apply_view_transform(node, false) {
-                        match rests_from {
-                            None => self.note_animated_transform(node),
-                            Some(old) => self.note_resting_transform(node, old),
+                        if runs {
+                            self.note_animated_transform(node, old);
+                        } else {
+                            self.note_resting_transform(node, old);
                         }
                     }
                 }

@@ -360,39 +360,41 @@ impl TaffyLayout {
             let over = &l.scrollable_overflow_rect;
             let cuts = i == 1 && (page.cuts != (false, false) || page.scrolls_body());
             let mut spill = if cuts { (0., 0.) } else { (over.right() - over.left(), over.bottom() - over.top()) };
-            let mut reach = None;
-            if !cuts && i > 0 && (l.size.width <= 0. || l.size.height <= 0.) {
-                let (from, to) = self.way_sideways(page, i);
-                spill.0 = spill.0.max(to - from);
+            let has_area = l.size.width > 0. && l.size.height > 0.;
+            let from = self.placed_from(page, i);
+            let is_alone = i > 0 && from != PlacedFrom::Flow && self.page_box_of(page, from, i).is_none();
+            if is_alone || !has_area && !cuts && i > 0 {
+                let all = if cuts { self.page_box_sides(page, i) } else { self.with_all_in_it(page, i) };
+                spill.0 = if cuts { 0. } else { spill.0.max(all.right - all.left) };
                 let from_right = self.tree.style(page.ids[0]).is_ok_and(|style| style.direction == taffy::Direction::Rtl);
-                reach = Some(if from_right { self.frame(page.window).w - from } else { to });
+                let is_beside = if from_right { all.left < self.frame(page.window).w } else { all.right > 0. };
+                // Beside `html` it counts as one with all that runs out of it, and that can lie above or before the page.
+                if is_alone && !(is_beside && all.down > 0.) {
+                    // A `body` that scrolls by itself still scrolls what is in it.
+                    if !page.scrolls_body() || i != 1 {
+                        (is_body_gone, is_holder_gone) = (i == 1, i == page.holder);
+                    }
+                    continue;
+                }
             }
             if on_window && !scrolls_in_body || l.size.width.max(spill.0) <= 0. || l.size.height.max(spill.1) <= 0. {
                 continue;
             }
             let this = self.page_box_sides(page, i);
-            // Beside `html`, one without an area lies where all that runs out of it does, which can be before the page.
-            if reach.is_some_and(|reach| reach <= 0.) && self.page_box_of(page, self.placed_from(page, i), i).is_none() {
-                is_body_gone |= i == 1;
-                is_holder_gone |= i == page.holder;
-                continue;
-            }
             let part = &mut sides[usize::from(scrolls_in_body)];
             *part = part.join(if in_body && !scrolls_in_body { this.cut(self.body_cut(page)) } else { this });
         }
         (sides, is_holder_gone)
     }
 
-    /// From where to where box `i` of the page goes in the window with what runs out of it. To the left the layout passes
-    /// nothing on from a `#root` without a width.
-    fn way_sideways(&self, page: &PageBoxes, i: usize) -> (f32, f32) {
-        let (left, spread) = (self.page_box_sides(page, i).left, self.spread(page.ids[i]));
-        let own = (left + spread.left, left + spread.right);
+    /// Where box `i` of the page lies in the window with all that runs out of it. To the left the layout passes nothing on
+    /// from a `#root` without a width.
+    fn with_all_in_it(&self, page: &PageBoxes, i: usize) -> Sides {
+        let (at, spread) = (self.page_box_sides(page, i), self.spread(page.ids[i]));
+        let top = at.down - self.tree.layout(page.ids[i]).map_or(0., |l| self.grid.css(l.size.height));
+        let own = Sides { left: at.left + spread.left, right: at.left + spread.right, down: top + spread.down };
         let inner = (i + 1..=page.holder).find(|&k| self.page_box_of(page, self.placed_from(page, k), k) == Some(i));
-        inner.map_or(own, |k| {
-            let inner = self.way_sideways(page, k);
-            (own.0.min(inner.0), own.1.max(inner.1))
-        })
+        inner.map_or(own, |k| own.join(self.with_all_in_it(page, k)))
     }
 
     /// Where `html` ends with its margin.

@@ -133,7 +133,6 @@ impl<H: NativeHostConfig> Doc<H> {
                 self.limit_scroll(root, true, false);
             }
             self.settle_page_holds(&mut stats);
-            self.transform_run = next_run(self.transform_run);
             // After `apply_tree`: the views have their new heights.
             if let Some(field) = field {
                 self.keep_in_view(field);

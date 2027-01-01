@@ -245,7 +245,8 @@ pub struct DocCore {
     page_start: std::cell::Cell<(u64, f64)>,
     /// A commit without a layout changed a transform, which can move the end of the page.
     transform_changed: bool,
-    /// Another number after each layout. A node that an animation moved since has it too (`Node::animated_in`).
+    /// Another number each time the page asks for its end. A node that an animation moved since has it too
+    /// (`Node::animated_in`).
     transform_run: u32,
     #[cfg(test)]
     limits_asked: usize,
@@ -472,12 +473,12 @@ pub(crate) unsafe fn has_fixed_cb_ancestor(node: *const Node) -> bool {
     !cur.is_null() && (*cur).page_holds_fixed
 }
 
-/// Tells all around `node` that something in them has a transform. Once they know, this stops at the first one.
 /// 0 is no run: a node starts with it.
 fn next_run(run: u32) -> u32 {
     run.wrapping_add(1).max(1)
 }
 
+/// Tells all around `node` that something in them has a transform. Once they know, this stops at the first one.
 unsafe fn note_in_ancestors(node: *const Node) {
     let mut at = (*node).parent;
     while !at.is_null() && !(*at).holds_transform {

@@ -42,6 +42,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let new = if (*node).is_root {
             // The hosts scroll the page over this extent.
             let PageExtent { width, height, .. } = self.page_extent();
+            self.transform_run = next_run(self.transform_run);
             if height != self.page_height && !(*node).view.is_null() {
                 self.page_height = height;
                 self.host.set_page_height(H::view_from_raw((*node).view), height);
@@ -236,6 +237,51 @@ mod tests {
                     doc.commit(390., 844.);
                 }
                 assert_eq!((doc.limits_asked - asked, doc.layout_runs - runs), (2 * asks, 0), "{direction}, {size}, {to}");
+            }
+        }
+    }
+
+    /// An animation that starts and ends inside the page asks for no end, in no frame. Those that end in one frame past the
+    /// end of the page ask once together.
+    #[test]
+    fn the_end_of_an_animation_asks_only_when_it_can_change_the_page() {
+        unsafe {
+            // `first`: where the boxes are without an animation. `to`: where it leaves them. `each`: every box ends in a frame of its own.
+            for (first, to, fill, each, asks) in [
+                ("0", "200px", "forwards", false, 0),
+                ("0", "200px", "forwards", true, 0),
+                ("0", "200px", "none", true, 0),
+                ("0", "1200px", "none", true, 0),
+                ("0", "1200px", "forwards", false, 1),
+                ("0", "1200px", "forwards", true, 4),
+                ("1200px", "0", "forwards", false, 1),
+            ] {
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                doc.load_stylesheet(&format!("body {{ margin: 0 }} @keyframes go {{ from {{ transform: translateY(10px) }} to {{ transform: translateY({to}) }} }}"));
+                let boxes: Vec<_> = (0..4)
+                    .map(|_| {
+                        let node = doc.create_node(Tag::View);
+                        doc.set_attr(node, "style", Some(&format!("width: 50px; height: 50px; transform: translateY({first})")));
+                        doc.insert_node(doc.root, node, null_mut());
+                        node
+                    })
+                    .collect();
+                doc.commit(390., 844.);
+                for (i, &node) in boxes.iter().enumerate() {
+                    let time = if each { 100 * (i + 1) } else { 100 };
+                    doc.set_attr(
+                        node,
+                        "style",
+                        Some(&format!("width: 50px; height: 50px; transform: translateY({first}); animation: go {time}ms linear {fill}")),
+                    );
+                }
+                doc.commit(390., 844.);
+                doc.tick_motion_and_flush(0.);
+                let (asked, runs) = (doc.limits_asked, doc.layout_runs);
+                for now in 1..=10 {
+                    doc.tick_motion_and_flush(f64::from(now) * 50.);
+                }
+                assert_eq!((doc.limits_asked - asked, doc.layout_runs - runs), (asks, 0), "{first} to {to}, {fill}, each {each}");
             }
         }
     }

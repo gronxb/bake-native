@@ -124,9 +124,6 @@ impl<H: NativeHostConfig> Doc<H> {
         // One that stays where an animation had it is not new, and the page has not asked for its end yet.
         if !layout_ran && (is_new || self.is_drawn_elsewhere(node)) {
             self.note_transform(node, old);
-        } else if layout_ran && is_new && self.motion.is_transform_animated(node) {
-            // The first frame of an animation comes after the page has asked for its end, so that asks again when it is over.
-            (*node).animated_in = next_run(self.transform_run);
         }
         is_new
     }
@@ -351,6 +348,7 @@ impl<H: NativeHostConfig> Doc<H> {
             self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats);
         }
 
+        let asked_with = (*node).computed.transform;
         if !self.motion.animations.is_empty() && (layout_ran || dirty & DIRTY_STYLE != 0) {
             self.motion.apply_initial_paint(&mut *node);
             dirty |= (*node).dirty;
@@ -389,6 +387,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
             }
         }
+
+        // The page has asked for its start before this box had a size or the first frame of its animation.
+        self.transform_changed |= layout_ran && asked_with != (*node).computed.transform && self.reads_from_right();
 
         // Compute scrollport-relative frame for sticky constraints & child traversal (RC-12)
         let my_in_scroll = if window_modal {
@@ -524,8 +525,6 @@ impl<H: NativeHostConfig> Doc<H> {
                     || (*node).computed.transform_origin_px_y != 0.)))
                 && self.apply_new_transform(node, layout_ran)
             {
-                // The page has asked for its start before this box had a size.
-                self.transform_changed |= layout_ran && transform_resolved_post_layout;
                 stats.host_calls += 1;
             }
 
