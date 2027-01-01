@@ -120,7 +120,7 @@ fn a_centred_line_starts_on_a_layout_unit_of_the_device() {
         let px = |units: i32| f64::from(units) / 64.0 / scale;
         let text = TextStyle { scale, ..style() };
         let block = BlockStyle { text, text_align: TextAlign::Center, ..Default::default() };
-        let items = vec![InlineItem::Atomic { parent: None, vertical_align: VerticalAlign::Baseline }];
+        let items = vec![InlineItem::Atomic { parent: None, vertical_align: VerticalAlign::Baseline, breaks: [true; 2] }];
         let p = InlineParagraph::new(Arc::new(FixedBackend), items, Vec::new(), block);
         for (room, width, x) in rows {
             let atomic = AtomicMetrics { width: px(width), height: 10.0, baseline: 10.0 };

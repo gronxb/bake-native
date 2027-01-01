@@ -103,7 +103,7 @@ fn paragraph_with(
         push(&mut items, &rest[..at], None, whole);
         rest = &rest[at..];
         if let Some(after) = rest.strip_prefix('#') {
-            items.push(InlineItem::Atomic { parent: None, vertical_align: VerticalAlign::Baseline });
+            items.push(InlineItem::Atomic { parent: None, vertical_align: VerticalAlign::Baseline, breaks: [true; 2] });
             rest = after;
         } else if let Some(after) = rest.strip_prefix("<br>") {
             items.push(InlineItem::Break { parent: None });

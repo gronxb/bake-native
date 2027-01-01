@@ -465,7 +465,7 @@ impl Builder {
                 inner.position();
                 let geometry = geometry::atomic(&c.computed, &self.boxes[index], self.state.basis, &inner.layout);
                 let item = self.items.len();
-                self.items.push(InlineItem::Atomic { parent, vertical_align });
+                self.items.push(InlineItem::Atomic { parent, vertical_align, breaks: [true; 2] });
                 self.state.relative_basis |= inner.relative_basis;
                 let first = self.state.runs.len();
                 for f in &mut inner.paint {
@@ -558,6 +558,13 @@ unsafe fn prepare(
         if let InlineItem::Text { text, .. } = &mut b.items[r.item] {
             text.clone_from(&r.text);
         }
+    }
+    if !b.state.atoms.is_empty() {
+        let wraps = |inside: Option<usize>| match inside {
+            Some(i) => !matches!((*b.state.boxes[i].0).computed.inherited.white_space, 1 | 2),
+            None => block.white_space.wraps(),
+        };
+        InlineItem::mark_breaks(&mut b.items, |i| b.boxes[i].parent, wraps);
     }
     let mut start = 0;
     let mut offset = 0;
