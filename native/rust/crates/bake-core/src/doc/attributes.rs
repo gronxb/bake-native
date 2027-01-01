@@ -36,7 +36,9 @@ impl DocCore {
         if name.eq_ignore_ascii_case("id") {
             let next = value.map(|s| s.to_owned());
             if (*node).id != next {
+                self.references.ask(node);
                 (*node).id = next;
+                self.references.ask(node);
                 self.labels_dirty = true;
                 self.layout_state.invalidate();
                 mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
@@ -48,6 +50,11 @@ impl DocCore {
             return;
         }
         if name.eq_ignore_ascii_case("for") || name.eq_ignore_ascii_case("htmlFor") {
+            self.labels_dirty = true;
+            self.has_for |= value.is_some();
+        }
+        // An `<input type="hidden">` has no label, so a label around it names the next control.
+        if name.eq_ignore_ascii_case("type") {
             self.labels_dirty = true;
         }
         if name.eq_ignore_ascii_case("tabindex") {
@@ -63,6 +70,8 @@ impl DocCore {
             let next = value.and_then(AxRole::from_aria_role);
             let prev = (*node).a11y.role_override;
             if prev != next {
+                // A text with a press handler is a label until it has a role.
+                self.labels_dirty |= (*node).kind == Tag::Text && (*node).handlers & HANDLER_PRESS != 0;
                 (*node).a11y.role_override = next;
                 mark_dirty(node, DIRTY_A11Y);
                 if prev == Some(AxRole::Banner) || next == Some(AxRole::Banner) {
@@ -103,13 +112,17 @@ impl DocCore {
         } else if name.eq_ignore_ascii_case("aria-errormessage") {
             let next: Option<Box<str>> = value.filter(|s| !s.is_empty()).map(|s| s.into());
             if (*node).a11y.error_message != next {
+                self.references.forget(node);
                 (*node).a11y.error_message = next;
+                self.references.add(node);
                 mark_dirty(node, DIRTY_A11Y);
             }
         } else if name.eq_ignore_ascii_case("aria-labelledby") {
             let next: Option<Box<str>> = value.filter(|s| !s.is_empty()).map(|s| s.into());
             if (*node).a11y.labelled_by != next {
+                self.references.forget(node);
                 (*node).a11y.labelled_by = next;
+                self.references.add(node);
                 mark_dirty(node, DIRTY_A11Y);
             }
         } else if name.eq_ignore_ascii_case("aria-label")
@@ -149,6 +162,7 @@ impl DocCore {
                 (*node).a11y.hidden = next;
                 mark_dirty(node, DIRTY_A11Y);
                 self.rename_outer(node);
+                self.references.ask_inside(node);
             }
         } else if name.eq_ignore_ascii_case("aria-disabled") {
             let dis = resolve_disabled((*node).get_attr("disabled"), value);
