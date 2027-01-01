@@ -3,6 +3,7 @@ use super::presentation::{extract_svg_root_attr, parse_presentational_dim};
 use super::*;
 use crate::node::{GeneratedKind, RunFont};
 use crate::text_extras::inherited_font_synthesis;
+use bake_text::TextAlign;
 
 /// Whether a text in a line, or the line itself, can have got another box: a name has a space around each box that is no
 /// part of a line. What the app declares counts too, because a text without a `display` computes to the same value as
@@ -309,12 +310,17 @@ impl DocCore {
             let new_child_clamp = line_clamp::node_child_clamp_context(&*node, &new_computed, parent_clamp);
             let clamp_changed = new_computed.number_of_lines != old_computed.number_of_lines
                 || new_computed.text_overflow != old_computed.text_overflow;
-            let text_align_changed = new_computed.inherited.text_align != old_inherited.text_align
-                || new_computed.inherited.white_space != old_inherited.white_space
-                || prev_css.as_deref().map(|c| c.text_align)
-                    != (*node).css_computed.as_deref().map(|c| c.text_align);
-            let parent_align_changed =
-                text_align_changed || new_computed.inherited.direction != old_inherited.direction;
+            let white_space_changed = new_computed.inherited.white_space != old_inherited.white_space;
+            // Where the core puts a paragraph. A text that the host places is sent again for its number alone.
+            let side = |i: &InheritedStyle, css: Option<&bake_css::ComputedStyle>| {
+                i.paragraph_side(|| css.or_else(|| inline_text::inherited_css(&*node)).map_or(TextAlign::Start, |c| c.text_align.into()))
+            };
+            let text_align_changed = white_space_changed
+                || side(&new_computed.inherited, (*node).css_computed.as_deref())
+                    != side(&old_inherited, prev_css.as_deref())
+                    && !inline_text::flows_in_a_line(&*node, new_computed.display);
+            // A child that takes `text-align` is restyled itself.
+            let children_move = white_space_changed || new_computed.inherited.direction != old_inherited.direction;
             if new_computed != (*node).computed || css_diff.grid || text_align_changed {
                 let layout_changed =
                     new_computed.layout_differs(&(*node).computed) || css_diff.grid || text_align_changed;
@@ -341,7 +347,7 @@ impl DocCore {
                 let list_columns_changed = (*node).effective_view_kind() == VIEW_KIND_LIST
                     && (new_computed.list_flags != old_computed.list_flags
                         || new_computed.column_gap.or(new_computed.gap) != old_computed.column_gap.or(old_computed.gap));
-                if parent_align_changed || new_computed.display != old_computed.display || list_columns_changed {
+                if children_move || new_computed.display != old_computed.display || list_columns_changed {
                     mark_layout_children_dirty(node);
                     if has_items(new_computed.display) != has_items(old_computed.display) {
                         restyle_items(node);
@@ -353,9 +359,8 @@ impl DocCore {
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;
             }
-            // The core tells which cursor shows, so a text with a new one is not sent again.
-            let text_inherited_changed = inherited_changed
-                && InheritedStyle { cursor: old_inherited.cursor, ..new_computed.inherited } != old_inherited;
+            let text_inherited_changed =
+                inherited_changed && new_computed.inherited.differs_beside_text_align(&old_inherited);
             if (*node).kind.is_text_host()
                 && (text_inherited_changed
                     || css_diff.font_family
