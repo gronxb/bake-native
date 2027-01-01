@@ -1,0 +1,117 @@
+# Not for main. The Rust and Kotlin tests of one commit: text-align in right-to-left text.
+# The setup steps are those of parity.yml. Nothing secret, nothing uploaded, no cache saved.
+name: Text align sides (Linux)
+
+on:
+  push:
+    branches: [keep/text-align-sides-linux-4]
+
+permissions:
+  contents: read
+
+env:
+  COMMIT: 38d4a9f81958bfe82d8b915ec7e811391ce66ab0
+  TREE: ed1afc94e16459c2bf3798f62619d8e7d5ca528d
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  # Without debug information the many test programs fit on the disk.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - name: The commit and the compiler
+        run: |
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+          rustc --version
+      - name: bake-core
+        working-directory: native/rust
+        run: cargo test --locked -p bake-core --features url-ffi --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/core.log"
+      - name: bake-css, bake-abi, bake-host-android, bake-wasm
+        if: ${{ !cancelled() }}
+        working-directory: native/rust
+        run: >-
+          cargo test --locked -p bake-css -p bake-abi -p bake-host-android -p bake-wasm --no-fail-fast 2>&1
+          | tee "$RUNNER_TEMP/others.log"
+      - name: Counts
+        if: ${{ !cancelled() }}
+        run: |
+          for part in core others; do
+            log="$RUNNER_TEMP/$part.log"
+            grep -E '^test .*FAILED$' "$log" || echo "$part: no red test"
+            awk -v part="$part" '/^test result:/ {
+              for (i = 2; i <= NF; i++) {
+                if ($i == "passed;") p += $(i - 1)
+                if ($i == "failed;") f += $(i - 1)
+                if ($i == "ignored;") g += $(i - 1)
+              } }
+              END { printf "COUNTS %s passed %d failed %d ignored %d\n", part, p, f, g; if (f || !p) exit 1 }' "$log"
+          done
+
+  compare:
+    name: Compare
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - name: The commit and the compiler
+        run: |
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+          rustc --version
+      - name: The same states and changes in the parent, the version before and this one
+        if: ${{ !cancelled() }}
+        run: |
+          git fetch -q --depth 1 origin 883f12d4746eb8bd3d02bc9e919cc67646c55875 dbe630cea9e6e30076445ab58e0293482e8ceae4 "$GITHUB_SHA"
+          tools="$RUNNER_TEMP/tools"; mkdir -p "$tools"
+          for f in sides_dump.rs compare.py; do git show "$GITHUB_SHA:keep-tools/$f" > "$tools/$f"; done
+          mkdir -p "$RUNNER_TEMP/trees/base" "$RUNNER_TEMP/trees/old"
+          git archive 883f12d4746eb8bd3d02bc9e919cc67646c55875 native/rust packages/core | tar -x -C "$RUNNER_TEMP/trees/base"
+          git archive dbe630cea9e6e30076445ab58e0293482e8ceae4 native/rust packages/core | tar -x -C "$RUNNER_TEMP/trees/old"
+          git archive HEAD native/rust packages/core | (mkdir -p "$RUNNER_TEMP/trees/new" && tar -x -C "$RUNNER_TEMP/trees/new")
+          for t in base old new; do cp "$tools/sides_dump.rs" "$RUNNER_TEMP/trees/$t/native/rust/crates/bake-core/tests/"; done
+          old=start=0,left=0,center=1,right=2,end=2,justify=3
+          new=start=0.25,left=0.5,center=1,right=2.5,end=2.25,justify=3
+          # One build folder for each tree: Cargo took one binary for all three when they shared one.
+          dump() {
+            (export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$1"; t="$1"; cd "$RUNNER_TEMP/trees/$t/native/rust"; shift
+            while [ $# -gt 0 ]; do
+              NUMS="$2" OUT="$tools/$t.$1" cargo test --locked -p bake-core --features url-ffi --test sides_dump 2>&1 | grep -E '^error|^test |panicked' || true
+              shift 2
+            done)
+          }
+          dump base oldw "$old" neww "$new" & dump old oldw "$old" & dump new oldw "$old" neww "$new" & wait
+          ls -l "$tools"; sha256sum "$tools"/*w
+          ! cmp -s "$tools/base.oldw" "$tools/new.oldw"
+          ! cmp -s "$tools/old.oldw" "$tools/new.oldw"
+          python3 "$tools/compare.py" "$tools"
+      - name: The new tests are red at the version before
+        if: ${{ !cancelled() }}
+        run: |
+          cp native/rust/crates/bake-core/tests/text_align_direction.rs "$RUNNER_TEMP/trees/old/native/rust/crates/bake-core/tests/"
+          cd "$RUNNER_TEMP/trees/old/native/rust"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target-old"
+          if cargo test --locked -p bake-core --features url-ffi --test text_align_direction > "$RUNNER_TEMP/red.log" 2>&1; then echo "not red"; exit 1; fi
+          grep -vE '^ *(Compiling|Downloaded)' "$RUNNER_TEMP/red.log" | cut -c1-260 | head -150
