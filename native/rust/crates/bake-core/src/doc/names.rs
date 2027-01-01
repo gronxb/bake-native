@@ -6,6 +6,8 @@ use crate::a11y::{named_by_another, named_by_content, names_another};
 thread_local! {
     /// How often the ancestors of a node were walked, and how many nodes were asked for a label.
     static WALKS: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) };
+    /// How many ancestors these walks passed.
+    static STEPS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 unsafe fn holds_label(n: *const Node) -> bool {
@@ -14,12 +16,43 @@ unsafe fn holds_label(n: *const Node) -> bool {
     names_another(&*n) || (*n).children.iter().any(|&c| !c.is_null() && holds_label(c))
 }
 
+/// Whom a walk over the ancestors still marks, besides labels. Each one marks all that the one before it marks.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+pub(super) enum Reach {
+    /// An element with a name of its own is in between.
+    Labels,
+    NamedByContent,
+    Nearest,
+}
+
+/// The ancestors that [`DocCore::rename_outer_once`] passed in this restyle. That an ancestor is dirty does not say
+/// this: it can be dirty for another cause, and then nobody further out is marked.
+pub(super) type Renamed = std::collections::HashMap<*const Node, Reach>;
+
 impl DocCore {
     /// The name that `inside` gives to the nodes around it changed. Marks each one that is named by its content,
     /// up to a node with a name of its own, which hides the change from those further out.
     ///
     /// Returns whether it marked one.
     pub(super) unsafe fn rename_outer(&mut self, inside: *const Node) -> bool {
+        self.rename_outer_until(inside, |_, _| false)
+    }
+
+    /// [`Self::rename_outer`] for a change in a restyle. Many nodes can change there at once, so it stops where an
+    /// earlier walk has marked everyone that this one would mark.
+    pub(super) unsafe fn rename_outer_once(&mut self, inside: *const Node) {
+        let mut renamed = std::mem::take(&mut self.renamed);
+        self.rename_outer_until(inside, |outer, reach| {
+            let done = renamed.get(&outer).is_some_and(|&earlier| earlier >= reach);
+            if !done {
+                renamed.insert(outer, reach);
+            }
+            done
+        });
+        self.renamed = renamed;
+    }
+
+    unsafe fn rename_outer_until(&mut self, inside: *const Node, mut done: impl FnMut(*const Node, Reach) -> bool) -> bool {
         #[cfg(test)]
         WALKS.set((WALKS.get().0 + 1, WALKS.get().1));
         let mut marked = false;
@@ -27,6 +60,12 @@ impl DocCore {
         let mut seen = true;
         let mut outer = (*inside).parent;
         while !outer.is_null() && !(*outer).is_root {
+            let reach = if !seen { Reach::Labels } else if found { Reach::NamedByContent } else { Reach::Nearest };
+            if done(outer, reach) {
+                break;
+            }
+            #[cfg(test)]
+            STEPS.set(STEPS.get() + 1);
             let n = &*outer;
             // A label also chooses its control by the nodes inside it, so nothing hides a change from it.
             if names_another(n) {
@@ -54,7 +93,12 @@ impl DocCore {
     /// `child` comes, goes, hides or shows. `deep`: it can hold a label that was not seen on its own. React builds
     /// a subtree bottom-up, so a label in a new one was seen when it came into its own parent.
     pub(super) unsafe fn rename_by_child(&mut self, child: *const Node, deep: bool) {
-        self.rename_outer(child);
+        // Only a restyle hides, shows or moves a pseudo-element, often many at once.
+        if (*child).is_generated() {
+            self.rename_outer_once(child);
+        } else {
+            self.rename_outer(child);
+        }
         self.labels_dirty = self.labels_dirty || if deep { holds_label(child) } else { names_another(&*child) };
     }
 
@@ -114,6 +158,121 @@ mod tests {
             assert_eq!(clear(1000, ""), ((1, 1000), false));
             assert_eq!(clear(1000, "for"), ((1, 1000), true), "a label among them is found");
             assert_eq!(clear(0, ""), ((0, 0), false));
+        }
+    }
+
+    /// `depth` boxes in each other, the outermost a button, and in the last one `many` texts with an `::after`.
+    unsafe fn deep(depth: usize, many: usize) -> (Box<Doc<MockHostConfig>>, *mut Node, *mut Node) {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.set_stylesheet("app.css", ".t::after { content: '*' } .words .t::after { content: '+' } .look .t::after { color: red; margin-left: 3px }");
+        let mut last = doc.root;
+        for _ in 0..depth {
+            let next = doc.create_node(Tag::View);
+            doc.insert_node(last, next, std::ptr::null_mut());
+            last = next;
+        }
+        for _ in 0..many {
+            let text = doc.create_node(Tag::Text);
+            doc.set_text(text, "a");
+            doc.set_class_list(text, "t");
+            doc.insert_node(last, text, std::ptr::null_mut());
+        }
+        let button = (&(*doc.root).children)[0];
+        doc.set_attr(button, "role", Some("button"));
+        doc.commit(320., 480.);
+        (doc, button, last)
+    }
+
+    unsafe fn name(node: *const Node) -> String {
+        (*node).applied.a11y.as_ref().unwrap().label.clone()
+    }
+
+    /// The walks and the steps of a commit after `outer` got `class`.
+    unsafe fn walked(doc: &mut Doc<MockHostConfig>, outer: *mut Node, class: &str) -> (u32, u32) {
+        doc.set_class_list(outer, class);
+        WALKS.set((0, 0));
+        STEPS.set(0);
+        doc.commit(320., 480.);
+        (WALKS.get().0, STEPS.get())
+    }
+
+    #[test]
+    fn many_pseudo_elements_with_new_words_walk_their_ancestors_once() {
+        unsafe {
+            for (depth, many) in [(10, 1), (50, 1), (10, 1000), (50, 1000)] {
+                let (mut doc, button, _) = deep(depth, many);
+                // Each text is a parent of its own, and all others are shared.
+                let (once, steps) = (many as u32, (many + depth) as u32);
+                assert_eq!(walked(&mut doc, button, "look"), (once, steps), "a margin can move it in the line: the restyle asks, its words do not");
+                for (class, sign) in [("words", "+"), ("", "*"), ("words", "+")] {
+                    assert_eq!(walked(&mut doc, button, class), (2 * once, steps), "{depth} deep, {many} texts");
+                    assert!(name(button).starts_with(&format!("a{sign}")) && name(button).matches(sign).count() == many);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_ancestor_that_is_dirty_for_another_cause_does_not_end_the_walk() {
+        unsafe {
+            let (mut doc, button, last) = deep(5, 2);
+            let middle = (&(*button).children)[0];
+            doc.set_attr(middle, "aria-selected", Some("true"));
+            assert!((*middle).dirty & DIRTY_A11Y != 0 && (*button).dirty & DIRTY_A11Y == 0, "SETUP");
+            walked(&mut doc, button, "words");
+            assert_eq!(name(button), "a+ a+");
+
+            // The first text is in an element with a name of its own, so the walk from it marks no button. The second is not.
+            let own = doc.create_node(Tag::View);
+            doc.set_attr(own, "aria-label", Some("own"));
+            doc.insert_node(last, own, (&(*last).children)[0]);
+            let first = (&(*last).children)[1];
+            doc.insert_node(own, first, std::ptr::null_mut());
+            doc.commit(320., 480.);
+            assert_eq!(name(button), "own a+");
+            walked(&mut doc, button, "");
+            assert_eq!(name(button), "own a*");
+        }
+    }
+
+    /// The first restyle hides the element with the focus, so the focus goes, and the same commit restyles again.
+    #[test]
+    fn words_that_change_again_in_the_second_restyle_of_a_commit_are_in_the_name() {
+        unsafe {
+            for (class, focused, want) in [("kept", true, "a+"), ("gone", false, "a-")] {
+                let (mut doc, button, last) = deep(3, 1);
+                doc.set_stylesheet("focus.css", ".gone .field { display: none } .gone .t::after { content: '-' }
+                    .gone:focus-within .t::after, .kept:focus-within .t::after { content: '+' }");
+                let field = doc.create_node(Tag::View);
+                doc.set_class_list(field, "field");
+                doc.insert_node(last, field, std::ptr::null_mut());
+                doc.focus_node(field, false);
+                doc.commit(320., 480.);
+                assert_eq!(name(button), "a*", "SETUP");
+                doc.host.calls.clear();
+                doc.set_class_list(button, class);
+                doc.commit(320., 480.);
+                assert_eq!(!doc.input.focused.is_null(), focused, "SETUP: {class}");
+                assert_eq!(name(button), want, "{class}");
+                let view = bake_host::MockViewId((*button).view as usize);
+                let told = |call: &&bake_host::HostCall| matches!(call, bake_host::HostCall::SetA11y { view: of, .. } if *of == view);
+                assert_eq!(doc.host.calls.iter().filter(told).count(), 1, "{class}: the host hears the last name only");
+            }
+        }
+    }
+
+    /// A node that is freed after a commit can leave its address to a new one. A restyle reads nothing of the one before it.
+    #[test]
+    fn an_address_from_an_earlier_restyle_does_not_end_a_walk() {
+        unsafe {
+            let (mut doc, button, last) = deep(3, 1);
+            walked(&mut doc, button, "words");
+            assert!(doc.renamed.contains_key(&button.cast_const()), "SETUP: the walk passed the button");
+            for node in [last, button] {
+                doc.renamed.insert(node, Reach::Nearest);
+            }
+            assert_eq!(walked(&mut doc, button, ""), (2, 4));
+            assert_eq!(name(button), "a*");
         }
     }
 
