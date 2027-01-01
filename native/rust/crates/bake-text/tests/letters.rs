@@ -1,8 +1,15 @@
 //! Where one letter ends (`cluster_boundary`), against the file of Unicode 17.0.0. Chromium 159.0.8154.6 has the same
 //! 2,619 marks: `Intl.Segmenter` was asked for "a" and each code point.
 
-use bake_text::{BlockStyle, FixedBackend, TextLayout, TextRun, WordBreak, cluster_boundary};
-use std::sync::Arc;
+use bake_text::inline::{InlineItem, InlineParagraph};
+use bake_text::{
+    BlockStyle, FixedBackend, FontMetrics, LineBox, LineWidth, OverflowWrap, PaintTarget, Paragraph, ShapeRun, Shaped, TextBackend,
+    TextLayout, TextRun, TextStyle, WordBreak, cluster_boundary,
+};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering::Relaxed},
+};
 
 const FACTS: &str = include_str!("../unicode/GraphemeBreakProperty-17.0.0.txt");
 
@@ -18,6 +25,55 @@ fn break_all_pairs_indicators_from_each_run_start() {
         let layout = TextLayout::new(Arc::new(FixedBackend), runs, style.clone());
         assert_eq!(layout.break_opportunities(), expected, "{text}");
     }
+}
+
+/// Counts how often layout asks the platform for a width.
+#[derive(Default)]
+struct Counting(AtomicUsize);
+
+impl TextBackend for Counting {
+    fn font_metrics(&self, style: &TextStyle) -> FontMetrics {
+        FixedBackend.font_metrics(style)
+    }
+    fn shape(&self, text: &[u16], runs: &[ShapeRun<'_>]) -> Shaped {
+        FixedBackend.shape(text, runs)
+    }
+    fn line_breaks(&self, text: &[u16]) -> Vec<usize> {
+        FixedBackend.line_breaks(text)
+    }
+    fn line_width(&self, _: &Paragraph, _: usize, _: usize) -> Option<LineWidth> {
+        self.0.fetch_add(1, Relaxed);
+        None
+    }
+    fn draw(&self, _: &Paragraph, _: &[LineBox], _: (f64, f64), _: PaintTarget) {}
+}
+
+/// The line ends of `parts` (`true`: nowrap) with `overflow-wrap: anywhere`, and how often the platform was asked for a width.
+fn widths_asked(parts: Vec<(String, bool)>, width: f64) -> (Vec<usize>, usize) {
+    let text = TextStyle { font_size: 10.0, ..Default::default() };
+    let block = BlockStyle { text: text.clone(), overflow_wrap: OverflowWrap::Anywhere, ..Default::default() };
+    let items = parts.into_iter().map(|(part, nowrap)| InlineItem::Text { text: part, style: text.clone(), parent: None, nowrap });
+    let backend = Arc::new(Counting::default());
+    let paragraph = InlineParagraph::new(backend.clone(), items.collect(), vec![], block);
+    backend.0.store(0, Relaxed);
+    let ends = paragraph.layout(Some(width), &[]).lines.iter().map(|line| line.end).collect();
+    (ends, backend.0.load(Relaxed))
+}
+
+/// A question is a call to the platform. Few cuts are allowed here: a search that also visits the others asks 148 and 346
+/// times.
+#[test]
+fn a_cut_beside_nowrap_text_asks_about_allowed_cuts_only() {
+    let (mut halves, mut left) = (vec![], 1024);
+    while left > 2 {
+        halves.extend([("a".repeat(left / 2 - 1), true), ("b".into(), false)]);
+        left -= left / 2;
+    }
+    halves.push(("c".repeat(left), true));
+    assert_eq!(widths_asked(halves, 1024.0 * 5.0 * 0.999), (vec![1022, 1024], 118));
+    let chips = (0..20).flat_map(|i| [("w".repeat(3 + i % 9), true), ("·".into(), false)]).collect();
+    let (ends, asked) = widths_asked(chips, 360.0);
+    assert_eq!((ends.len(), asked), (3, 313));
 }
 
 fn utf16(text: &str) -> Vec<u16> {

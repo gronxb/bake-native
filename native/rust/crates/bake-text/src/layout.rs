@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::backend::{FontMetrics, LineBox, PaintTarget, Paragraph, ShapeRun, TextBackend};
 use crate::counters::{LAYOUTS_CREATED, SHAPE_CALLS};
-use crate::letters::{base_before, char_at, cluster_boundaries, cluster_boundary, extends};
+use crate::letters::{base_before, char_at, cluster_boundaries, extends};
 use crate::line_cache::{Broken, LineCache};
 use crate::line_fit::{ceil_px, past_the_box};
 use crate::style::{BlockStyle, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, WordBreak};
@@ -28,6 +28,8 @@ pub struct TextLayout {
     /// lines fit its box as they are (a label, a price) never asks
     /// ([`crate::line_cache`], "Fits"), and the platform's line breaker is not run for it.
     breaks: OnceLock<Breaks>,
+    /// Where `overflow-wrap` may cut a word, found at the first cut ([`TextLayout::cut_word`]).
+    cuts: OnceLock<Box<[u32]>>,
     metrics: FontMetrics,
     line_height: f64,
     tabs: Vec<(usize, TabStop)>,
@@ -108,6 +110,7 @@ impl TextLayout {
             advances: shaped.advances,
             paragraph: shaped.paragraph,
             breaks: OnceLock::new(),
+            cuts: OnceLock::new(),
             metrics,
             line_height,
             tabs,
@@ -396,17 +399,24 @@ impl TextLayout {
     }
 
     /// Where `overflow-wrap` cuts the piece `start..end`: at the last grapheme boundary where `fits`, else at the first.
-    /// `end` when it cannot be cut. `may`: whether a line may end there at all.
+    /// `end` when it cannot be cut. `may`: whether a line may end there at all. It is asked at the first cut only, for the
+    /// whole text: each call on one layout must give the same answers.
     pub(crate) fn cut_word(&self, start: usize, end: usize, may: impl Fn(usize) -> bool, mut fits: impl FnMut(usize) -> bool) -> usize {
-        // Spaces hang at the end of a line: never cut before one.
-        let bounds: Vec<usize> =
-            (start + 1..end).filter(|&i| !hangs(self.text[i]) && may(i) && cluster_boundary(&self.text, &self.advances, i)).collect();
+        let cuts = self.cuts.get_or_init(|| {
+            // Spaces hang at the end of a line: never cut before one.
+            let cuts = cluster_boundaries(&self.text, &self.advances, 0, self.text.len()).filter(|&i| !hangs(self.text[i]) && may(i));
+            cuts.map(|i| i as u32).collect()
+        });
+        let bounds = &cuts[cuts.partition_point(|&i| i as usize <= start)..cuts.partition_point(|&i| (i as usize) < end)];
+        // `fits` can call the platform, so search the allowed cuts only. `partition_point` may ask more often.
         let (mut lo, mut hi) = (0, bounds.len());
         while lo < hi {
             let mid = (lo + hi) / 2;
-            if fits(bounds[mid]) { lo = mid + 1 } else { hi = mid }
+            if fits(bounds[mid] as usize) { lo = mid + 1 } else { hi = mid }
         }
-        bounds.get(lo.saturating_sub(1)).copied().unwrap_or(end)
+        let cut = bounds.get(lo.saturating_sub(1)).map_or(end, |&i| i as usize);
+        debug_assert!(cut == end || may(cut), "`may` changed between two cuts of one layout");
+        cut
     }
 
     /// Chromium's text truncation, left to right. `clamp` None (`text-overflow:
@@ -462,7 +472,7 @@ impl TextLayout {
         if self.piece_width(start, end) <= available {
             return end;
         }
-        let bounds: Vec<usize> = (start + 1..end).filter(|&i| cluster_boundary(&self.text, &self.advances, i)).collect();
+        let bounds: Vec<usize> = cluster_boundaries(&self.text, &self.advances, start, end).collect();
         let k = bounds.partition_point(|&e| self.piece_width(start, e) <= available);
         if k > 0 { bounds[k - 1] } else { bounds.first().copied().unwrap_or(end) }
     }
@@ -673,7 +683,7 @@ fn word_break(text: &[u16], advances: &[f64], mode: WordBreak, breaks: &mut Vec<
     match mode {
         WordBreak::Normal => {}
         WordBreak::BreakAll => {
-            for i in cluster_boundaries(text, advances) {
+            for i in cluster_boundaries(text, advances, 0, text.len()) {
                 let (prev, cur) = (base_before(text, i), char_at(text, i));
                 // A hyphen may also start the next line after a letter (Chromium's break-all).
                 let hyphen = cur == 0x2D && letter(prev);
