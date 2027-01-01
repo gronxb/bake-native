@@ -69,7 +69,7 @@ fn a_long_text_is_linear_work() {
     ] {
         let length = part.encode_utf16().count();
         for width in [1.0, 100.0, 300.0] {
-            let [small, large] = [4000, 8000].map(|units| work(&part.repeat(units / length), block, width));
+            let [small, large] = [12_000, 24_000].map(|units| work(&part.repeat(units / length), block, width));
             println!("{name}, {width} px: questions and letters {small:?}, twice the text {large:?}");
             for (small, large) in small.iter().zip(&large) {
                 // The first pass of `lines` also measures the whole text once.
@@ -186,10 +186,10 @@ fn text_much_narrower_than_its_advances_has_the_lines_of_the_plain_search() {
         (seed >> 8) as usize % end
     };
     let mut lines = 0;
-    for case in 0..400 {
+    for case in 0..200 {
         // Few kinds of parts make long runs of one kind.
         let kinds: Vec<&str> = (0..1 + below(4)).map(|_| PARTS[below(PARTS.len())]).collect();
-        let text: String = (0..20 + below(120)).map(|_| kinds[below(kinds.len())]).collect();
+        let text: String = (0..40 + below(220)).map(|_| kinds[below(kinds.len())]).collect();
         let cut = below(2) == 0;
         let block = block(if cut { OverflowWrap::Anywhere } else { OverflowWrap::Normal });
         let layout = TextLayout::new(Arc::new(Joining), vec![TextRun::new(text.as_str(), block.text.clone())], block.clone());
@@ -206,4 +206,49 @@ fn text_much_narrower_than_its_advances_has_the_lines_of_the_plain_search() {
         }
     }
     println!("{lines} lines");
+}
+
+/// Lines from just over half of their advances to all of them, by where they start and end. No font is so uneven.
+struct Uneven;
+
+impl TextBackend for Uneven {
+    fn font_metrics(&self, style: &TextStyle) -> FontMetrics {
+        FixedBackend.font_metrics(style)
+    }
+    fn shape(&self, text: &[u16], _: &[ShapeRun<'_>]) -> Shaped {
+        Shaped { advances: vec![7.0; text.len()], paragraph: Paragraph(Box::new(())) }
+    }
+    fn line_breaks(&self, text: &[u16]) -> Vec<usize> {
+        FixedBackend.line_breaks(text)
+    }
+    fn line_width(&self, _: &Paragraph, start: usize, end: usize) -> Option<LineWidth> {
+        let share = 0.52 + ((start * 7 + end * 13) % 31) as f64 / 65.0;
+        Some(LineWidth { typographic: (end - start) as f64 * 7.0 * share, trailing_whitespace: 0.0 })
+    }
+    fn draw(&self, _: &Paragraph, _: &[LineBox], _: (f64, f64), _: PaintTarget) {}
+}
+
+#[test]
+fn lines_half_as_wide_as_their_advances_are_those_of_the_plain_search() {
+    let mut seed = 1731_u32;
+    let mut below = |end: usize| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) as usize % end
+    };
+    for case in 0..60 {
+        // A long word and short ones after it: twice as many words are then not twice as wide.
+        let text: String = (0..400).map(|_| format!("{} ", "a".repeat(if below(4) == 0 { 8 + below(12) } else { 1 + below(3) }))).collect();
+        let block = block(OverflowWrap::Normal);
+        let layout = TextLayout::new(Arc::new(Uneven), vec![TextRun::new(text.as_str(), block.text.clone())], block.clone());
+        let item = InlineItem::Text { text: text.clone(), style: block.text.clone(), parent: None, nowrap: false };
+        let paragraph = InlineParagraph::with_levels(Arc::new(Uneven), vec![item], vec![], block.clone(), None);
+        for width in [40.0, 70.0 + below(60) as f64] {
+            let plain = plain_ends(&layout, width, false);
+            assert!(plain.len() > 100, "SETUP: {} lines are too few for the short way", plain.len());
+            let found: Vec<usize> = layout.lines(Some(width)).iter().map(|line| line.end).collect();
+            assert_eq!(found, plain, "case {case} in {width}");
+            let found: Vec<usize> = paragraph.layout(Some(width), &[]).lines.iter().map(|line| line.end).collect();
+            assert_eq!(found, plain, "case {case}, inline, in {width}");
+        }
+    }
 }
