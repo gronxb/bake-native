@@ -1,0 +1,20 @@
+no-unbroken-reset|bake-core/src/doc/restyle.rs|s/(if family \{\n\s*)\(\*c\)\.unbroken_from\.set\(f32::INFINITY\);/$1/
+no-font-layout|bake-core/src/doc/restyle.rs|s/self\.layout\.mark_dirty\(\(\*c\)\.layout_id\);//
+no-font-invalidate|bake-core/src/doc/restyle.rs|s/(self\.layout\.mark_dirty\(\(\*c\)\.layout_id\);\n\s*)self\.layout_state\.invalidate\(\);/$1/
+no-font-pass|bake-core/src/doc/restyle.rs|s/self\.pass_font_to_texts\(node, css_diff\.font_family\);//
+no-synthesis-pass|bake-core/src/doc/restyle.rs|s/if css_diff\.font_family \|\| css_diff\.font_synthesis \{\n(\s*self\.pass)/if css_diff.font_family {\n$1/
+no-display-mark|bake-core/src/doc/restyle.rs|s/if new_computed\.display != old_computed\.display\n\s*&& \(\*node\)\.parent/if false && (*node).parent/
+display-any-parent|bake-core/src/doc/restyle.rs|s/\.is_some_and\(\|parent\| parent\.kind\.is_text_host\(\)\)\n/.is_some()\n/
+flex-no-text|bake-core/src/doc/restyle.rs|s/if is_sent_text_run\(c\) \{ DIRTY_LAYOUT \| DIRTY_TEXT \} else \{ DIRTY_LAYOUT \}/DIRTY_LAYOUT/
+flex-all-text|bake-core/src/doc/restyle.rs|s/if is_sent_text_run\(c\) \{ DIRTY_LAYOUT \| DIRTY_TEXT \} else \{ DIRTY_LAYOUT \}/DIRTY_LAYOUT | DIRTY_TEXT/
+unsent-runs-too|bake-core/src/doc/restyle.rs|s/n\.applied\.text_meta\.is_some\(\) && is_text_run\(n\)/is_text_run(n)/
+first-compares|bake-core/src/doc/stylesheets.rs|s/if first \{ Texts::Send \} else \{ Texts::Compare \}/{ let _ = first; Texts::Compare }/
+around-compares|bake-core/src/doc/stylesheets.rs|s/self\.mark_all_dirty\(Texts::Send\)/self.mark_all_dirty(Texts::Compare)/
+ratio-compares|bake-core/src/doc/commit.rs|s/Texts::Send/Texts::Compare/
+area-sends|bake-core/src/doc/stylesheets.rs|s/self\.mark_all_dirty\(Texts::Compare\)/self.mark_all_dirty(Texts::Send)/
+height-sends|bake-core/src/doc/commit.rs|s/Texts::Compare/Texts::Send/
+no-text-marks|bake-core/src/doc/layout_pass.rs|s/u16 = DIRTY_TEXT \| DIRTY_CHILDREN;/u16 = DIRTY_CHILDREN;/
+no-child-marks|bake-core/src/doc/layout_pass.rs|s/u16 = DIRTY_TEXT \| DIRTY_CHILDREN;/u16 = DIRTY_TEXT;/
+no-nested-marks|bake-core/src/doc/layout_pass.rs|s/marks \|= paragraph_marks\(c\);/marks |= (*c).dirty;/
+no-joined|bake-core/src/doc/layout_pass.rs|s/\n\s*\|\| \(\*node\)\.paragraph\.as_ref\(\)\.is_some_and\(\|p\| p\.joined_word_is_stale\(node\)\);/;/
+paragraph-sends|bake-core/src/doc/layout_pass.rs|s/if other_text \{ DIRTY_TEXT \| DIRTY_LAYOUT \} else \{ DIRTY_LAYOUT \}/DIRTY_TEXT | DIRTY_LAYOUT/

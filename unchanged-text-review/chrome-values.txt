@@ -1,0 +1,8 @@
+Chromium 159.0.8154.6, headless, 320 x 480. Widths of the text in CSS px, before -> after the new class of the box.
+font-family serif -> monospace                     118.33 -> 168.03   the text follows
+font-synthesis -> none (with font-weight: 700)      48.89 ->  52.23   the text follows
+white-space normal -> pre, "  words in  a box  "   118.33 -> 143.33   the text follows
+white-space pre, display block -> flex              68.89 ->  68.89   the same width
+white-space normal, display block -> flex           48.89 ->  48.89   the same width
+white-space pre-line, display block -> flex         48.89 ->  48.89   the same width
+A text that changes while it is display: none, then shows: it is the new text.
