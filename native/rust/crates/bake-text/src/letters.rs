@@ -96,6 +96,35 @@ pub(crate) fn cluster_boundaries<'a>(text: &'a [u16], advances: &'a [f64], start
     })
 }
 
+/// Whether a letter ends between two characters. `between_flags`: the same between two regional indicators, where it is the
+/// whole answer. `between_others`: the same between two others that no rule holds together.
+#[inline]
+fn letters_apart(prev: u32, cur: u32, between_flags: impl FnOnce() -> bool, between_others: impl FnOnce() -> bool) -> bool {
+    if extends(cur) || prev == 0x200D || (prev == 0x0D && cur == 0x0A) {
+        return false;
+    }
+    if ri(prev) && ri(cur) { between_flags() } else { between_others() }
+}
+
+/// Where each letter of `text` ends, in bytes: [`cluster_boundary`] without advances, in one pass.
+pub fn cluster_ends(text: &str) -> Vec<usize> {
+    let mut ends = Vec::with_capacity(text.len() / 2);
+    // The regional indicators in a row before the character. Two of them are a flag.
+    let (mut prev, mut indicators) = (None, 0);
+    for (at, c) in text.char_indices() {
+        let c = c as u32;
+        if prev.is_some_and(|prev| letters_apart(prev, c, || indicators % 2 == 0, || true)) {
+            ends.push(at);
+        }
+        indicators = if ri(c) { indicators + 1 } else { 0 };
+        prev = Some(c);
+    }
+    if !text.is_empty() {
+        ends.push(text.len());
+    }
+    ends
+}
+
 fn boundary(text: &[u16], advances: &[f64], i: usize, between_flags: impl FnOnce() -> bool) -> bool {
     if i == 0 || i >= text.len() {
         return false;
@@ -105,15 +134,9 @@ fn boundary(text: &[u16], advances: &[f64], i: usize, between_flags: impl FnOnce
         return false;
     }
     let (prev, cur) = (char_before(text, i), char_at(text, i));
-    if extends(cur) || prev == 0x200D || (prev == 0x0D && cur == 0x0A) {
-        return false;
-    }
-    if ri(prev) && ri(cur) {
-        return between_flags();
-    }
     // A shaped cluster's later units carry no advance (a ligature, a conjunct); a zero-width
     // space is a boundary of its own.
-    advances.get(i).is_none_or(|&a| a != 0.0) || cur == 0x200B || prev == 0x200B
+    letters_apart(prev, cur, between_flags, || advances.get(i).is_none_or(|&a| a != 0.0) || cur == 0x200B || prev == 0x200B)
 }
 
 #[test]
@@ -135,6 +158,41 @@ fn forward_scan_matches_random_access_at_every_utf16_offset() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn a_flag_is_a_letter_also_where_its_first_half_has_no_advance() {
+    for sample in ["🇰🇷🇯🇵🇩🇪", "🇦🇩🇪🇩🇪", "x🇰🇷🇯🇵y🇩🇪🇫🇷🇪"] {
+        let text: Vec<_> = sample.encode_utf16().collect();
+        // The font has put the whole flag on its second half.
+        let mut advances = vec![0.0; text.len()];
+        let mut indicators = 0;
+        for i in (0..text.len()).filter(|&i| !(0xDC00..0xE000).contains(&text[i])) {
+            indicators = if ri(char_at(&text, i)) { indicators + 1 } else { 0 };
+            advances[i] = if indicators % 2 == 1 { 0.0 } else { 22.0 };
+        }
+        // A letter ends before the first flag of a run only when that flag has an advance there.
+        let flag_after_other = |i: usize| ri(char_at(&text, i)) && !ri(char_before(&text, i));
+        let offset = |byte: usize| sample[..byte].encode_utf16().count();
+        let expected: Vec<_> = cluster_ends(sample).into_iter().map(offset).filter(|&i| i < text.len() && !flag_after_other(i)).collect();
+        let found: Vec<_> = (0..=text.len()).filter(|&i| cluster_boundary(&text, &advances, i)).collect();
+        assert_eq!(found, expected, "{sample:?}");
+        let found: Vec<_> = cluster_boundaries(&text, &advances, 0, text.len()).collect();
+        assert_eq!(found, expected, "{sample:?}, in one pass");
+    }
+}
+
+#[test]
+fn the_ends_of_all_letters_are_the_boundaries_at_every_offset() {
+    for sample in [
+        "", "a", "안녕하세요 세계", "각\u{1100}\u{1161}\u{11A8}", "السَّلام", "e\u{301}x\u{301}", "a\r\nb\n\rc\r", "\r\n", "🇰🇷🇯🇵🇦", "🇦x🇧🇨🇩",
+        "🇦\u{301}🇧🇨", "\u{200D}🇦🇧\u{200D}🇨🇩", "👩‍🚀👍🏽a\u{200B}b\u{FE0F}", "\u{301}a", "क्षि",
+    ] {
+        let text: Vec<_> = sample.encode_utf16().collect();
+        let offset = |byte: usize| sample[..byte].encode_utf16().count();
+        let expected: Vec<_> = (1..=text.len()).filter(|&i| i == text.len() || cluster_boundary(&text, &[], i)).collect();
+        assert_eq!(cluster_ends(sample).into_iter().map(offset).collect::<Vec<_>>(), expected, "{sample:?}");
     }
 }
 
@@ -165,6 +223,15 @@ fn cutting_a_long_run_of_flags_is_linear_work() {
     }
 }
 
+/// Where the word `start..end` is cut for a line that no soft break ends.
+#[cfg(test)]
+fn cut_word(layout: &crate::TextLayout, start: usize, end: usize, may: impl Fn(usize) -> bool, mut fits: impl FnMut(usize) -> bool) -> usize {
+    use crate::line_search::{Floor, LineSearch};
+    let (text, cuts) = (layout.utf16(), || layout.word_cuts(&may));
+    let floor = || Floor::new(text.len(), |_| (0.0, 0.0));
+    LineSearch::new(text, f64::INFINITY, &floor).line(start, &[end], Some(&cuts), |end, cut| cut && fits(end))
+}
+
 #[test]
 fn a_word_is_cut_where_random_access_finds_the_boundary() {
     for sample in ["🇰🇷🇯🇵🇦🇧", "🇦🇧🇨 x🇩🇪 🇫🇬", "a\u{301}bc👩‍🚀🇦🇧🇨d"] {
@@ -188,7 +255,7 @@ fn a_word_is_cut_where_random_access_finds_the_boundary() {
                     }
                     let expected = cuts.iter().rfind(|&&i| i <= widest).or(cuts.first()).copied().unwrap_or(end);
                     let mut asked = vec![];
-                    let found = layout.cut_word(start, end, may, |i| {
+                    let found = cut_word(&layout, start, end, may, |i| {
                         asked.push(i);
                         i <= widest
                     });
@@ -211,7 +278,7 @@ fn many_cuts_of_a_long_text_look_at_each_letter_once() {
                     looks.set(looks.get() + 1);
                     true
                 };
-                start = layout.cut_word(start, length, may, |i| i <= start + 8);
+                start = cut_word(&layout, start, length, may, |i| i <= start + 8);
                 cuts += 1;
             }
             // One more look at each cut, in a debug build.
