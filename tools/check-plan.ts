@@ -373,7 +373,13 @@ export const STAGES = [
     cargo: true,
     title: 'third-party notices: every shipped component has a license text on the allowlist',
   },
-  { id: 'web-virtual', areas: ['js', 'rust'], needs: ['js-build'], slow: true, title: 'List on the web' },
+  {
+    id: 'web-virtual',
+    areas: ['js', 'rust'],
+    needs: ['js-build', 'native-tools'],
+    slow: true,
+    title: 'List, CSS values and layout on the web',
+  },
   {
     id: 'e2e-helpers',
     areas: ['js', 'e2e'],

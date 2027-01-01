@@ -20,6 +20,16 @@ export function webStages(
         'web',
       ]),
       step('List on the web (WebKit scroll positions)', 'node', ['tests/parity/virtual-web.ts']),
+      // `bake-css` and `bake-core` against Chromium: computed values and boxes.
+      step(
+        'CSS values and layout as in Chromium (tools/conformance/css-diff)',
+        'node',
+        ['tools/conformance/css-diff/run-chromium-diff.ts'],
+        { env: toolsCargo },
+      ),
+      step('the Tailwind sheet of examples/shadcn is up to date', 'node', ['examples/shadcn/tailwind.ts', '--check'], {
+        env: toolsCargo,
+      }),
     ],
     docs: () => [
       // Its Studio WASM and demo app builds use cargo: the tools target, not the one the Rust tests lock.
