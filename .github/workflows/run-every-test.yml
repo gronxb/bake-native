@@ -1,0 +1,119 @@
+name: Tests that run nowhere (Linux, second part)
+
+on:
+  push:
+    branches: [keep/run-every-test-linux-2]
+
+permissions:
+  contents: read
+
+env:
+  SHA: bf8796a37c5c624ea682c1fbf776750dbe174ef8
+  TREE: 29fc943ce18311477577c22452527299bd3eece6
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+
+# The setup is the one of `unit-tests` in parity.yml. Vitest runs alone here, without the list of accepted failures,
+# so each step shows the true result. A step that fails makes the job red; the steps after it run all the same.
+jobs:
+  listed-failures-and-notices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Commit and tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$SHA" && test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Restore cargo (bake-css-lint)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target/tools
+          shared-key: ci-js-rules-tools
+          save-if: false
+      - name: Restore Playwright browsers
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Restore browser packages (Ubuntu)
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/browser-packages
+          key: browser-packages-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: browser-packages-${{ runner.os }}-
+      - name: Install browser packages (Ubuntu)
+        run: node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+      - run: pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+      - name: ffmpeg and prebuilt hermesc
+        run: |
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          dir="$RUNNER_TEMP/bake-toolchain"
+          toolchain="$(node tools/ci-toolchain.ts)"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$toolchain"
+          stage="$RUNNER_TEMP/bake-bin"
+          mkdir -p "$stage"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$stage/hermesc"
+          echo "BAKE_HERMESC=$stage/hermesc" >> "$GITHUB_ENV"
+      - name: Build the JS packages
+        run: pnpm check --only js-build --no-cache
+      - name: Build the CSS checker
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
+        run: |
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+          echo "BAKE_CSS_LINT=$CARGO_TARGET_DIR/$host/release/bake-css-lint" >> "$GITHUB_ENV"
+      - name: cli native.test.ts
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run packages/cli/test/native.test.ts --reporter verbose
+      - name: core virtual-window.test.ts
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run packages/core/src/virtual-window.test.ts --reporter verbose
+      - name: element-api react-web-commit.test.ts
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run tests/e2e/element-api/react-web-commit.test.ts --reporter verbose
+      - name: event-current-target.test.ts
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run tests/event-current-target/event-current-target.test.ts --reporter verbose
+      - name: doc-availability.test.ts
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run tools/doc-availability.test.ts --reporter verbose
+      - name: doc-page.test.ts
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run tools/doc-page.test.ts --reporter verbose
+      - name: aot-check.test.ts
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run tests/aot-check/aot-check.test.ts --reporter verbose
+      # Last, because other tests behave differently when vendor/hermes is there.
+      - name: Hermes pin
+        if: ${{ !cancelled() }}
+        id: pin
+        run: echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
+      - name: Hermes at the pinned commit
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v4
+        with:
+          repository: facebook/hermes
+          ref: ${{ steps.pin.outputs.commit }}
+          path: vendor/hermes
+          persist-credentials: false
+      - name: Rust standard library of each runtime target
+        if: ${{ !cancelled() }}
+        run: |
+          git -C vendor/hermes rev-parse HEAD
+          node -e "import('./tools/release/runtime-triples.ts').then(({ RUNTIME_TRIPLES: t }) => console.log(Object.values(t).flat().join(' ')))" | tee "$RUNNER_TEMP/triples"
+          rustup target add $(cat "$RUNNER_TEMP/triples")
+      - name: runtime-notices.test.ts
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run tools/release/runtime-notices.test.ts --reporter verbose
