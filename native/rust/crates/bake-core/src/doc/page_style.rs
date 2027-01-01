@@ -39,6 +39,8 @@ struct PageEnds {
     /// The end of what the page holds, and of what the window places.
     held: (f32, f32),
     alone_end: (f32, f32),
+    /// Where the page starts when it reads from right to left.
+    right_edge: Option<f32>,
 }
 
 /// The three boxes. Without a stylesheet each fills the one around it, or is as high as its content in a root that
@@ -109,25 +111,24 @@ impl DocCore {
         }
         let kinds = [PlacedFrom::Flow, PlacedFrom::Absolute, PlacedFrom::Fixed];
         let mut ends = PageEnds { reach: kinds.map(|from| self.layout.page_reach(from)), ..PageEnds::default() };
+        if self.reads_from_right() {
+            ends.right_edge = Some(self.viewport_w + self.layout.grid().exact(self.content_shift(self.root).0) as f32);
+        }
         if wraps {
             ends.reach = [(f32::INFINITY, f32::INFINITY), (f32::INFINITY, f32::INFINITY), (0., 0.)];
         } else {
             ends.alone = kinds.map(|from| self.layout.page_holds_none(from));
         }
         self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], (0., 0.), [0, 1, 2], &mut ends);
-        let (boxes, PageEnds { held, alone_end, .. }) = (self.layout.page_boxes_end(), ends);
-        // Nothing scrolls to what ends above the page or to the left of it. That goes for all that the page holds as one.
+        let (boxes, PageEnds { held, alone_end, right_edge, .. }) = (self.layout.page_boxes_end(), ends);
+        // Nothing scrolls to what ends above the page or before its start. That goes for all that the page holds as one.
         let is_below = wraps || held.1.max(boxes.1) > 0.;
-        let is_beside = wraps || self.reads_from_right() || held.0.max(boxes.0) > 0.;
+        let is_beside = wraps || right_edge.is_some() || held.0.max(boxes.0) > 0.;
         let right = if is_below { held.0.max(boxes.0) } else { 0. };
         let down = if is_beside { held.1 } else { 0. };
         PageExtent {
             // To the left it scrolls as far as the layout has moved its content to the right.
-            width: if self.reads_from_right() {
-                self.viewport_w + self.layout.grid().exact(self.content_shift(self.root).0) as f32
-            } else {
-                right.max(alone_end.0).max(self.layout.html_right())
-            },
+            width: right_edge.unwrap_or_else(|| right.max(alone_end.0).max(self.layout.html_right())),
             height: self.layout.page_end(down.max(alone_end.1), self.viewport_h),
             scrolls_sideways: !self.page_style.as_ref().is_some_and(|page| page.holds_sideways),
         }
@@ -182,7 +183,7 @@ impl DocCore {
             let (right, down) = (reach.0.min(transformed_right(&*c, f)), reach.1.min(f.y + f.h));
             let end = if !ends.alone[kind] {
                 &mut ends.held
-            } else if down > 0. && (right > 0. || self.reads_from_right()) {
+            } else if down > 0. && ends.right_edge.map_or(right > 0., |edge| f.x < edge) {
                 &mut ends.alone_end
             } else {
                 continue;

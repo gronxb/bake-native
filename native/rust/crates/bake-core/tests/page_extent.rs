@@ -34,7 +34,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
     const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
     const LINE: &str = "height: 100px; flex-shrink: 0";
-    let cases: [(&str, &[&str], f32, f32); 45] = [
+    let cases: [(&str, &[&str], f32, f32); 47] = [
         ("", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
@@ -84,6 +84,8 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         ("", &[LINE, "width: 600px; height: 0 > position: fixed; top: 0; left: 0; width: 600px; height: 500px"], 0., 0.),
         // A body that cuts below and would scroll sideways.
         ("html { overflow: auto } body { overflow-y: hidden }", &[WIDE], 0., 340.),
+        ("html { direction: rtl }", &[LINE, "position: absolute; top: 300px; right: -700px; width: 600px; height: 50px"], 0., 0.),
+        ("html { overflow: auto } body { overflow: auto } #root { width: 400px }", &[LINE], 0., 0.),
         // A body that scrolls keeps what is fixed in it.
         ("html { overflow: auto } body { overflow: auto; transform: translateX(0) }", &[LINE, FIXED], 0., 0.),
         // A parent without a box of its own, in a page that starts beside the corner of the window.

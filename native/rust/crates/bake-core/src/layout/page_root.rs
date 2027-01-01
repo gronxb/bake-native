@@ -36,7 +36,8 @@ pub(super) struct PageBoxes {
     /// Whether `body` cuts off what runs out of it, sideways and below (`overflow` that the window did not take). One that
     /// would scroll sideways by itself, as no host does, and cuts below, cuts sideways too.
     cuts: (bool, bool),
-    /// Whether `body` scrolls by itself, sideways and down. What is in it moves the page instead, except what is fixed in it.
+    /// Whether `body` scrolls by itself, sideways and down. What is in it moves the page instead, except what is fixed in it
+    /// and the box of `#root`.
     scrolls: (bool, bool),
     /// Whether `body` cuts or one of the three is `position: fixed`. On nearly every page nothing asks further.
     limits: bool,
@@ -204,16 +205,15 @@ impl TaffyLayout {
         }
         match self.page_chain(page, from, page.holder + 1) {
             (_, true) => (0., 0.),
-            (true, _) => self.body_cut(page, from),
+            (true, _) => self.body_cut(page, from == PlacedFrom::Fixed),
             _ => ALL,
         }
     }
 
-    /// Where `body` cuts off what is placed from `from` and runs out of it, to the right and below.
-    fn body_cut(&self, page: &PageBoxes, from: PlacedFrom) -> (f32, f32) {
+    /// Where `body` cuts off what runs out of it, to the right and below. `stays`: also what it would scroll to by itself.
+    fn body_cut(&self, page: &PageBoxes, stays: bool) -> (f32, f32) {
         let (x, y) = self.page_box_end(page, 1);
-        let fixed = from == PlacedFrom::Fixed;
-        let end = |cuts: bool, scrolls: bool, end: f32| if cuts || fixed && scrolls { end } else { f32::INFINITY };
+        let end = |cuts: bool, scrolls: bool, end: f32| if cuts || stays && scrolls { end } else { f32::INFINITY };
         (end(page.cuts.0, page.scrolls.0, x), end(page.cuts.1, page.scrolls.1, y))
     }
 
@@ -253,7 +253,7 @@ impl TaffyLayout {
                 return end;
             }
             let (right, down) = self.page_box_end(page, i);
-            let cut = if in_body { self.body_cut(page, from) } else { (f32::INFINITY, f32::INFINITY) };
+            let cut = if in_body { self.body_cut(page, true) } else { (f32::INFINITY, f32::INFINITY) };
             (end.0.max(right.min(cut.0)), end.1.max(down.min(cut.1)))
         })
     }
