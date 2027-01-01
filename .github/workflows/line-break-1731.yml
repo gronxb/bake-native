@@ -1,0 +1,114 @@
+# Checks one commit against its base. It is on this branch only.
+name: Line breaking
+on:
+  push:
+    branches: ['keep/1731-*']
+permissions:
+  contents: read
+concurrency:
+  group: line-break-1731
+  cancel-in-progress: true
+env:
+  CHANGE: 8a8d909533b9d5420e282b4ab22b70f7ffd55c5a
+  BASE: 577a8e5c446e6ed484513d865a370336c5cc702e
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  text:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.CHANGE }}', path: change, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.BASE }}', path: base, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          for tree in change base; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
+          test "$(git -C change rev-parse HEAD)" = "$CHANGE"
+          test "$(git -C base rev-parse HEAD)" = "$BASE"
+      - name: Compile the tests of the change
+        run: cd change/native/rust && cargo test --no-run --locked -p bake-text
+      - name: bake-text
+        run: cd change/native/rust && cargo test --locked --no-fail-fast -p bake-text -- --nocapture
+      - name: The new test fails on the base
+        if: ${{ !cancelled() }}
+        run: |
+          cp change/native/rust/crates/bake-text/tests/line_break_work.rs base/native/rust/crates/bake-text/tests/
+          cd base/native/rust
+          set +e
+          cargo test --locked --no-fail-fast -p bake-text --test line_break_work -- --nocapture 2>&1 | tee "$RUNNER_TEMP/red.log"
+          test "${PIPESTATUS[0]}" -ne 0 || exit 1
+          grep -q 'a_long_text_is_linear_work ... FAILED\|^    a_long_text_is_linear_work' "$RUNNER_TEMP/red.log" || exit 1
+          rm crates/bake-text/tests/line_break_work.rs
+      - name: The new lines test at the head before
+        if: ${{ !cancelled() }}
+        run: |
+          git -C change fetch -q --depth 1 origin 6ed5629c297851d5030a042d706afc0b17503ab8
+          git -C change worktree add -q ../before FETCH_HEAD
+          git -C before rev-parse HEAD
+          cp change/native/rust/crates/bake-text/tests/line_break_work.rs before/native/rust/crates/bake-text/tests/
+          cd before/native/rust
+          for commit in before; do cargo test --locked --no-fail-fast -p bake-text --test line_break_work -- --nocapture 2>&1 | tee "$RUNNER_TEMP/before.log" || true; done
+      - name: Build the measurement
+        if: ${{ !cancelled() }}
+        run: |
+          for tree in change base; do
+            cp tools/measure-1731/zz_measure.rs $tree/native/rust/crates/bake-text/tests/
+            (cd $tree/native/rust && cargo test --no-run --locked --profile unit-perf -p bake-text --test zz_measure)
+          done
+      - name: Measure base, change, change, base
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          turn=0
+          for pair in "base base" "change new" "change again" "base again"; do
+            set -- $pair; turn=$((turn + 1)); echo "== turn $turn: $1"
+            (cd $1/native/rust && DUMP="$RUNNER_TEMP/out/$2.dump" cargo test --locked --profile unit-perf -p bake-text --test zz_measure -- --nocapture --test-threads 1 2>&1 | grep 'ROW\|DUMP\|^test \|panicked\|^error')
+          done
+      - name: Compare the lines and the questions
+        if: ${{ !cancelled() }}
+        run: node tools/measure-1731/diff.mjs "$RUNNER_TEMP/out"
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.CHANGE }}', persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: git rev-parse HEAD 'HEAD^{tree}'; ls /c/Windows/Fonts | grep -i 'seguiemj\|segoeui.ttf\|calibri.ttf\|times.ttf'; test "$(git rev-parse HEAD)" = "$CHANGE"
+      - name: line_width
+        run: cd native/rust && cargo test --locked -p bake-text-windows --test line_width -- --nocapture
+      - name: The other tests
+        if: ${{ !cancelled() }}
+        run: cd native/rust && cargo test --locked --no-fail-fast -p bake-text-windows
+  core:
+    needs: windows
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.CHANGE }}', path: change, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.BASE }}', path: base, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          for tree in change base; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
+          test "$(git -C change rev-parse HEAD)" = "$CHANGE"
+          test "$(git -C base rev-parse HEAD)" = "$BASE"
+      - name: bake-core
+        run: cd change/native/rust && cargo test --locked --no-fail-fast -p bake-core --features url-ffi
+      - name: bake-abi and bake-host-android
+        if: ${{ !cancelled() }}
+        run: cd change/native/rust && cargo test --locked --no-fail-fast -p bake-abi -p bake-host-android
