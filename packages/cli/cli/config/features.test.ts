@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
 import {
+  validateAllowEmptyFirstScreen,
   validateBake,
   validateCss,
   validateDevtools,
@@ -113,4 +114,12 @@ describe('validateLocales, validateBake, validateResumable', () => {
     assert.deepEqual(validateResumable('interaction', '', fail), { enabled: true, wake: 'interaction' });
     assert.throws(() => validateResumable('lazy', '', fail), /resumable must be true/);
   });
+});
+
+test('allowEmptyFirstScreen is true or false', () => {
+  for (const value of [undefined, true, false]) validateAllowEmptyFirstScreen(value, '', fail);
+  assert.throws(
+    () => validateAllowEmptyFirstScreen('yes', "export default {\n  allowEmptyFirstScreen: 'yes',\n};", fail),
+    /bake\.config\.ts:2.*allowEmptyFirstScreen must be true or false.*not "yes"/,
+  );
 });
