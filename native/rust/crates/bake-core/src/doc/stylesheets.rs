@@ -1,5 +1,14 @@
 use super::*;
 
+/// What happens to the texts of a page that restyles as a whole.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Texts {
+    /// The host gets each of them again. It can draw the same text in another way now, as at another pixel ratio.
+    Send,
+    /// The restyle finds those that changed for the host.
+    Compare,
+}
+
 impl DocCore {
     pub(super) fn clear_measurements(&mut self) {
         self.text_cache.invalidate_all();
@@ -68,7 +77,7 @@ impl DocCore {
         if self.css.is_empty() {
             self.mark_all_dirty_reset_css();
         } else {
-            self.mark_all_dirty();
+            self.mark_all_dirty(Texts::Compare);
         }
     }
 
@@ -76,7 +85,7 @@ impl DocCore {
         let next = [top, right, bottom, left];
         self.safe_insets = next;
         if self.css.set_safe_area(top, right, bottom, left) {
-            self.mark_all_dirty();
+            self.mark_all_dirty(Texts::Compare);
         }
     }
 
@@ -110,7 +119,7 @@ impl DocCore {
                 self.motion.active_heights.clear();
                 self.mark_all_dirty_reset_css();
             } else {
-                self.mark_all_dirty();
+                self.mark_all_dirty(Texts::Send);
             }
         }
     }
@@ -148,21 +157,23 @@ impl DocCore {
         walk(self.root);
     }
 
-    pub(super) unsafe fn mark_all_dirty(&mut self) {
+    /// Every node restyles and is laid out again.
+    pub(super) unsafe fn mark_all_dirty(&mut self, texts: Texts) {
         self.page_background_changed(page_background::Change::Document);
         // Until the next commit there may be no index to ask, so later changes would be missing.
         self.child_changes.clear();
         self.layout_state.invalidate();
-        unsafe fn walk(n: *mut Node) {
+        unsafe fn walk(n: *mut Node, bits: u16) {
             if n.is_null() {
                 return;
             }
-            (*n).dirty |= DIRTY_STYLE | DIRTY_INHERIT | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_TEXT;
+            (*n).dirty |= bits;
             for &c in &(*n).children {
-                walk(c);
+                walk(c, bits);
             }
         }
-        walk(self.root);
+        let bits = DIRTY_STYLE | DIRTY_INHERIT | DIRTY_LAYOUT | DIRTY_VISUAL;
+        walk(self.root, if texts == Texts::Send { bits | DIRTY_TEXT } else { bits });
     }
 
     pub unsafe fn set_class_list(&mut self, node: *mut Node, class_str: &str) {

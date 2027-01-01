@@ -156,7 +156,7 @@ impl CssElement for NodeCssHandle {
         unsafe { (*self.0).element_state }
     }
 
-    fn container_query_size(&self, name: Option<&str>) -> Option<(f64, f64, bool)> {
+    fn container_query_size(&self, name: Option<&str>, asks_height: bool) -> Option<(f64, f64, bool)> {
         unsafe {
             let mut cur = (*self.0).parent;
             while !cur.is_null() {
@@ -167,7 +167,8 @@ impl CssElement for NodeCssHandle {
                             None => true,
                             Some(want) => css.c1.container_name.iter().any(|n| n == want),
                         };
-                        if name_ok {
+                        // One that contains its width alone is no container for a question about heights.
+                        if name_ok && (!asks_height || ct == bake_css::CssContainerType::Size) {
                             return (*cur).container_size.map(|(w, h)| {
                                 (w as f64, h as f64, ct == bake_css::CssContainerType::Size)
                             });

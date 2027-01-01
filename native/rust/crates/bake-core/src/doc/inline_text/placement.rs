@@ -372,6 +372,10 @@ impl<H: NativeHostConfig> Doc<H> {
                 meta.max_lines = meta.max_lines.min(p.spans[i].lines);
             }
             (*child).applied.text_meta = Some(meta);
+            // The paragraph draws it now, also when it was an item of a flex or grid text before. Its own view has
+            // another text, or none.
+            (*child).applied.text_is_item = false;
+            (*child).applied.text_applied = false;
             (*child).dirty = 0;
         }
         changes
