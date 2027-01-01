@@ -660,3 +660,6 @@ pub fn dump_ptr(p: usize) -> i64 {
     p as u64 as i64
 }
 
+
+#[cfg(test)]
+mod zz_diag;

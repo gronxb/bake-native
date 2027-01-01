@@ -503,3 +503,15 @@ impl TaffyLayout {
 #[cfg(test)]
 #[path = "page_root_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+impl TaffyLayout {
+    pub(crate) fn zz_box(&self, i: usize) -> String {
+        let page = self.page.as_ref().unwrap();
+        let l = self.tree.layout(page.ids[i]).unwrap();
+        format!("at {:?} size {:?} margin {:?} over {:?} placed {:?} | sides {:?}", l.location, l.size, l.margin, l.scrollable_overflow_rect, self.placed_from(page, i) == PlacedFrom::Flow, self.page_box_sides(page, i))
+    }
+    pub(crate) fn zz_page(&self) -> String {
+        format!("boxes {:?} html {:?} flow {:?}", self.page_boxes_sides(), self.html_sides(), self.body_flow())
+    }
+}

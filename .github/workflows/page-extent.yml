@@ -1,0 +1,13 @@
+name: The boxes of some pages
+on: { push: { branches: [keep/1723-diag-60] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never }
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && git log -2 --format='%H %T'
+      - run: cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --lib zz_diag -- --nocapture
