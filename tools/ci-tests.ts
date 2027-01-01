@@ -27,8 +27,8 @@ export type StageSteps = Readonly<Record<string, readonly CiStep[]>>;
 
 export interface CiJob {
   readonly name: string;
-  readonly platform: 'linux' | 'darwin';
-  /** `pnpm check --only <stages>` in .github/workflows/parity.yml. */
+  readonly platform: 'linux' | 'darwin' | 'win32';
+  /** `pnpm check --only <stages>` in its workflow: parity.yml, or macos.yml on a Mac. */
   readonly stages: readonly string[];
   /** Test files that the job's Swift and Gradle commands build and run. */
   readonly native: readonly RegExp[];
@@ -52,23 +52,55 @@ export const CI_JOBS: readonly CiJob[] = [
     ],
     native: [
       /^native\/android\/bakenative\/src\/test\//,
-      // The modules that the android-host stage names, and their tests in a real root.
-      /^registry\/modules\/(audio|screen-utils)\/\w+Test\.kt$/,
+      /^native\/android\/bakenative-demo\/src\/test\//,
+      /^examples\/android-brownfield\/app\/src\/test(?:Debug)?\//,
+      // The registry modules, and their tests in a real root.
+      /^registry\/modules\/[\w-]+\/\w+Test\.kt$/,
       /^native\/android\/registry-modules\/root-tests\//,
     ],
   },
-  { name: 'web-and-docs', platform: 'linux', stages: ['web-virtual', 'docs'], native: [] },
+  {
+    name: 'web-and-docs',
+    platform: 'linux',
+    stages: ['web-virtual', 'docs'],
+    // Taffy has a manifest of its own. First all of it, then with the features that bake-core turns on.
+    cargo: [
+      'cargo test --locked --manifest-path native/rust/vendor/taffy/Cargo.toml',
+      'cargo test --locked --manifest-path native/rust/vendor/taffy/Cargo.toml --lib --no-default-features --features std,taffy_tree,block_layout,flexbox,grid,content_size,calc',
+    ],
+    native: [],
+  },
   {
     name: 'signal-engine-and-rust',
     platform: 'darwin',
     stages: ['signal-engine', 'rust'],
+    // It shows a window, so no stage runs it on a person's computer.
+    cargo: [
+      'cargo test --locked --manifest-path native/rust/Cargo.toml --profile unit-perf -p bake-host-gpui --test text_lines_paint',
+    ],
     native: [],
   },
   {
     name: 'apple-host',
     platform: 'darwin',
     stages: ['apple-host', 'apple-text'],
-    native: [/^native\/uikit-tests\//, /^native\/rust\/apple\/Tests\//],
+    native: [
+      /^native\/uikit-tests\//,
+      /^native\/rust\/apple\/Tests\//,
+      // The others ask a person, or change what belongs to one: run by hand.
+      /^registry\/modules\/(?!(?:clipboard|secure-storage|store-review)\/)[\w-]+\/\w+Tests\.swift$/,
+    ],
+  },
+  // Last: it owns only what no Mac runs.
+  {
+    name: 'windows',
+    platform: 'win32',
+    stages: [],
+    cargo: [
+      'cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-text-windows',
+      'cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui',
+    ],
+    native: [/^registry\/modules\/[\w-]+\/\w+\.rs$/],
   },
 ];
 
@@ -216,7 +248,9 @@ export function notOnLinux(
   for (const f of a.device) where.set(f, 'only by hand, on an Android device');
   for (const f of a.e2e) where.set(f, 'only by hand, with its E2E config');
   for (const { name, platform } of ciJobs)
-    if (platform === 'darwin') for (const f of a.jobs.get(name) ?? []) where.set(f, `only in ${name} (macOS)`);
+    if (platform !== 'linux')
+      for (const f of a.jobs.get(name) ?? [])
+        where.set(f, `only in ${name} (${platform === 'darwin' ? 'macOS' : 'Windows, before the merge'})`);
   for (const f of a.shared) {
     const missing = also[f]?.notOnLinux;
     if (missing) where.set(f, `on Linux in part: ${missing}`);
@@ -319,7 +353,7 @@ export function assignmentProblems(
   for (const e of list.byHand) if (!e.command?.trim()) out.push(`${e.file}: needs a command`);
   for (const kind of ['failing', 'noJob', 'byHand'] as const) {
     const seen = new Set<string>();
-    // "byHand" may grow: a test that needs Windows has no other place.
+    // "byHand" may grow: a test that asks a person has no other place.
     const before = base && kind !== 'byHand' ? new Set(base[kind].map(keyOf)) : null;
     for (const e of list[kind]) {
       const key = keyOf(e);

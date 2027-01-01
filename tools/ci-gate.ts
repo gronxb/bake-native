@@ -34,6 +34,7 @@ export const GATED_JOBS: Readonly<Record<string, { readonly heavy: boolean }>> =
   android: { heavy: true },
   'web-and-docs': { heavy: true },
   'unit-tests': { heavy: true },
+  windows: { heavy: true },
 };
 
 /** `event` is `github.event_name`, `ref` is `github.ref`. */
@@ -69,6 +70,8 @@ export function decideGate(
     } else if (planned && event === 'pull_request') {
       notRun.push(job);
       lines.push(`     ${job}: did not run`);
+    } else if (job === 'windows' && plan?.result === 'success' && plan.outputs?.['windows'] === 'false') {
+      report(true, job, 'skipped, no file that it reads changed');
     } else {
       report(false, job, 'skipped, but the plan did not say so');
     }

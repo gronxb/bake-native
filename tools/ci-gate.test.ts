@@ -7,16 +7,16 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
 import { decideGate, GATED_JOBS, type JobNeed } from './ci-gate.ts';
-import { type CiEvent, FAST_ONLY, planLinux } from './ci-linux-plan.ts';
+import { type CiEvent, FAST_ONLY, needsWindows, planLinux } from './ci-linux-plan.ts';
 
 const workflows = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), '.github/workflows');
 const EVENTS = ['pull_request', 'push', 'schedule', 'workflow_dispatch'];
 const MAIN = 'refs/heads/main';
-const HEAVY = ['catalog-bundles', 'android', 'web-and-docs', 'unit-tests'];
+const HEAVY = ['catalog-bundles', 'android', 'web-and-docs', 'unit-tests', 'windows'];
 const FAST = ['plan', 'js-and-rules'];
 
 /** Every job ran and passed. */
-function allPassed(plan: Record<string, string> = { heavy: 'true', reason: 'every job' }): Record<string, JobNeed> {
+function allPassed(plan: Record<string, string> = { heavy: 'true', reason: 'every job', windows: 'true' }): Record<string, JobNeed> {
   const needs: Record<string, JobNeed> = {};
   for (const job of Object.keys(GATED_JOBS)) needs[job] = { result: 'success' };
   needs['catalog-bundles'] = {
@@ -73,7 +73,7 @@ test('a single pull request is red after green fast checks, and says why and wha
   assert.equal(
     summary,
     'CI gate: fast checks only, the train runs the rest. The fast checks passed. ' +
-      'Did not run: catalog-bundles, android, web-and-docs, unit-tests.',
+      'Did not run: catalog-bundles, android, web-and-docs, unit-tests, windows.',
   );
   // A red fast check is not hidden behind that text.
   const red = decideGate({ ...fastOnly(), 'js-and-rules': { result: 'failure' } }, 'pull_request');
@@ -133,9 +133,14 @@ const bodies = new Map(
 );
 
 /** One run of parity.yml in which every job that starts passes. It evaluates the `if` of each job. */
-function runWorkflow(event: CiEvent, ref = MAIN, main?: { skip: boolean; reason: string }) {
+function runWorkflow(
+  event: CiEvent,
+  ref = MAIN,
+  main?: { skip: boolean; reason: string },
+  changed: readonly string[] | null = null,
+) {
   const { heavy, reason } = planLinux(event, main);
-  const all = allPassed({ heavy: String(heavy), reason });
+  const all = allPassed({ heavy: String(heavy), reason, windows: String(needsWindows(event, heavy, changed)) });
   const started: string[] = [];
   const needs: Record<string, JobNeed> = {};
   for (const id of Object.keys(GATED_JOBS)) {
@@ -184,6 +189,22 @@ test('the heavy jobs run for a train, the release pull request, by hand and dail
   );
   // Marking a draft ready changes nothing, so it starts no run: a second result would replace a full one.
   assert.match(ci, /^ {2}pull_request:\n {2}\w/m);
+});
+
+test('a train passes without the Windows job only when the plan says that it reads none of the files', () => {
+  const train = { name: 'pull_request', repository: 'o/r', headRepository: 'o/r', headBranch: 'train/7' };
+  const without = runWorkflow(train, MAIN, undefined, ['docs/a.md']);
+  assert.ok(!without.started.includes('windows') && without.started.includes('android'));
+  assert.equal(without.passed, true);
+  const changed = runWorkflow(train, MAIN, undefined, ['native/rust/crates/bake-text-windows/src/lib.rs']);
+  assert.ok(changed.started.includes('windows'));
+  for (const result of ['skipped', 'failure']) {
+    assert.equal(decideGate({ ...changed.needs, windows: { result } }, 'pull_request').passed, false, result);
+  }
+  // No other job may use this way, and a failed plan says nothing.
+  assert.equal(decideGate({ ...without.needs, android: { result: 'skipped' } }, 'pull_request').passed, false);
+  const plan = { ...without.needs['plan']!, result: 'failure' };
+  assert.match(decideGate({ ...without.needs, plan }, 'pull_request').summary, /plan, windows/);
 });
 
 test('the Android job checks the JNI allocations in every run', () => {

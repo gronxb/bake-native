@@ -26,6 +26,7 @@ import {
   testFiles,
   UNIT_JOB,
   withoutLocalStage,
+  type CiJob,
   type Exceptions,
   type FileCounts,
   type FileResult,
@@ -75,7 +76,7 @@ function assignment() {
     blobs.set(file, meta.split(' ')[1]!);
   }
   const tracked = [...blobs.keys()];
-  const steps = { linux: stageSteps('linux'), darwin: stageSteps('darwin') };
+  const steps = { linux: stageSteps('linux'), darwin: stageSteps('darwin'), win32: stageSteps('win32') };
   const { tests, run } = rustTests(tracked, steps);
   const files = testFiles(tracked, tests);
   const e2e = [E2E_CONFIG, ...PIPELINE_CONFIGS.keys()].flatMap((config) => e2eGlobs(config, read(config)));
@@ -90,7 +91,7 @@ function assignment() {
 const read = (file: string): string => readFileSync(join(repo, file), 'utf8');
 
 /** The Rust files with a test, the Cargo test targets, and which of them each job compiles and runs. */
-function rustTests(tracked: readonly string[], steps: Record<'linux' | 'darwin', StageSteps>) {
+function rustTests(tracked: readonly string[], steps: Record<CiJob['platform'], StageSteps>) {
   const marked = git('grep', '--cached', '-lE', '#\\[([a-z_]+::)*test[](]', '--', '*.rs').split('\n').filter(Boolean);
   const rust = tracked.filter((f) => f.endsWith('.rs'));
   // The templates are not packages yet: `bake` fills in their names.
@@ -153,8 +154,7 @@ function check(): void {
   for (const [name, count] of rows) console.log(`${String(count).padStart(5)}  ${name}`);
   console.log(`${String(sum).padStart(5)}  sum; tracked test files: ${a.files.length}`);
   // tools/check.ts prints the lines of a green stage that start with this word.
-  const local =
-    process.platform === 'linux' || process.platform === 'darwin' ? a.steps[process.platform] : stageSteps('win32');
+  const local = a.steps[process.platform as CiJob['platform']] ?? a.steps.linux;
   for (const line of withoutLocalStage(changedFiles(), a.files, local)) console.log(`SKIPPED ${line}`);
   const exists = (path: string) => a.tracked.some((f) => f === path || f.startsWith(`${path.replace(/\/$/, '')}/`));
   const problems = assignmentProblems(a, list, baseExceptions(), ALSO_ON_LINUX, exists);

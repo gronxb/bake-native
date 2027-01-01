@@ -181,6 +181,16 @@ test('the app themes run the Android host tests', () => {
   }
 });
 
+test('the Android host tests run for each app and module whose tests they hold', () => {
+  for (const file of [
+    'examples/android-brownfield/app/src/main/kotlin/com/bakenative/examples/brownfield/MainActivity.kt',
+    'examples/android-brownfield/app/src/test/kotlin/com/bakenative/examples/brownfield/SystemBarPaddingTest.kt',
+    'native/android/bakenative-demo/src/test/kotlin/com/bakenative/demo/RegistrySourcesTest.kt',
+    'registry/modules/haptics/HapticsTest.kt',
+  ])
+    assert.ok(ran([file]).includes('android-host'), file);
+});
+
 test('Kotlin, Android resources, the app template and the API list run the android-api stage', () => {
   for (const file of [
     'native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt',

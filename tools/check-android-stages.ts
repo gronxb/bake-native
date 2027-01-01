@@ -23,16 +23,19 @@ export function androidStages(
         '--project-dir',
         'native/android',
         ':bakenative:testDebugUnitTest',
+        ':bakenative-demo:testDebugUnitTest',
       ]),
-      // The other modules follow with #487.
-      step('Registry modules that release what they hold (tools/registry-module-tests.ts)', 'node', [
+      step('Registry modules (tools/registry-module-tests.ts)', 'node', [
         'tools/registry-module-tests.ts',
         '--target',
         'android',
-        '--module',
-        'audio',
-        '--module',
-        'screen-utils',
+      ]),
+      step('Registry modules for the Brownfield app', 'node', ['examples/brownfield-modules.ts', 'android']),
+      step('Brownfield app unit tests', 'sh', [
+        'examples/android-brownfield/gradlew',
+        '--project-dir',
+        'examples/android-brownfield',
+        ':app:testDebugUnitTest',
       ]),
     ],
     'android-api': () => [

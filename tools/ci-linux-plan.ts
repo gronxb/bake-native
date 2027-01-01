@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Decides if a CI run needs the heavy Linux jobs of `.github/workflows/parity.yml` (unit tests, catalog
 // bundles, Android, web and docs), and if it needs `.github/workflows/scaffold.yml`.
-//   node tools/ci-linux-plan.ts            the outputs `heavy` and `reason`
+//   node tools/ci-linux-plan.ts            the outputs `heavy`, `reason` and `windows`
 //   node tools/ci-linux-plan.ts scaffold   the output `scaffold`
 //
 // The heavy jobs run once per merge train, not once per pull request.
@@ -62,6 +62,28 @@ export function needsScaffold(
   return changedFiles.some((file) => !NOT_IN_SCAFFOLD.test(file));
 }
 
+/**
+ * Files that the Windows job does not read. Any other file runs it: an unknown file too. Of the Rust crates only
+ * the sources are named, because every manifest is part of the workspace.
+ */
+const NOT_ON_WINDOWS: readonly RegExp[] = [
+  /^(?:\.changeset|\.agents|\.claude|\.styleseed|benchmarks|examples)\/|^[^/]+\.md$/,
+  /^docs\/(?!design\/list-place\/|public\/studio\/samples\/)/,
+  /^\.github\/(?!actions\/|workflows\/parity\.yml$)/,
+  /^native\/(?:android|uikit|uikit-tests|rust\/apple)\//,
+  /^native\/rust\/crates\/bake-(?:host-android|text-android|wasm)\/(?:src|tests)\//,
+  /^registry\/.*\.(?:kt|swift)$/,
+  /^packages\/(?:create-bake-app|debugger-frontend|plugin-rozenite|router-core|react-router|octane-router|testing|testing-react|testing-octane)\//,
+  /^(?:packages|tools)\/.*\.test\.[jt]sx?$/,
+  /^tests\/(?!native-dialogs\/|page-visibility\/|modal-dialog\/|visual-viewport\/|e2e\/desktop-issues\.test\.ts$|e2e\/parity5\/fonts\/|fixtures\/|locale\/|conformance\/|fail-closed\/css\/)/,
+];
+
+/** Whether the Windows job runs. `heavy` is the answer for the other jobs: without them it does not run either. */
+export function needsWindows(event: CiEvent, heavy: boolean, changedFiles: readonly string[] | null): boolean {
+  if (!heavy || (event.name !== 'pull_request' && event.name !== 'push') || !changedFiles?.length) return heavy;
+  return changedFiles.some((file) => !NOT_ON_WINDOWS.some((rule) => rule.test(file)));
+}
+
 async function main(only: string | undefined): Promise<void> {
   const event: CiEvent = {
     name: process.env.GITHUB_EVENT_NAME ?? '',
@@ -92,7 +114,10 @@ async function main(only: string | undefined): Promise<void> {
         ? await planMain({ repository, git: runGit, api: githubApi(repository), before: process.env.PUSH_BEFORE })
         : undefined;
     const { heavy, reason } = planLinux(event, main);
-    output = `heavy=${heavy}\nreason=${reason.replaceAll('\n', ' ')}\n`;
+    const changed =
+      event.name === 'push' ? detectPushChangedFiles(runGit, process.env.PUSH_BEFORE) : detectPrChangedFiles(runGit);
+    const windows = needsWindows(event, heavy, changed);
+    output = `heavy=${heavy}\nreason=${reason.replaceAll('\n', ' ')}\nwindows=${windows}\n`;
   }
   process.stdout.write(output);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output);

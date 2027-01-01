@@ -98,10 +98,14 @@ describe('the command', () => {
   });
 });
 
-test('the Android job counts both tasks of the host tests, also after a red stage', () => {
+test('the Android job counts each test task, also after a red stage', () => {
   const yml = readFileSync(resolve(import.meta.dirname, '../.github/workflows/parity.yml'), 'utf8');
   assert.match(
     yml,
-    /if: \$\{\{ !cancelled\(\) \}\}\n +run: node tools\/ci-gradle-tests\.ts native\/android :bakenative:testDebugUnitTest :bakenative:testDebugAllocation\n/,
+    /if: \$\{\{ !cancelled\(\) \}\}\n +run: node tools\/ci-gradle-tests\.ts native\/android :bakenative:testDebugUnitTest :bakenative:testDebugAllocation :bakenative-demo:testDebugUnitTest :registry-modules:testDebugUnitTest\n/,
+  );
+  assert.match(
+    yml,
+    /if: \$\{\{ !cancelled\(\) \}\}\n +run: node tools\/ci-gradle-tests\.ts examples\/android-brownfield :app:testDebugUnitTest\n/,
   );
 });

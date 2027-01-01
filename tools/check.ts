@@ -348,6 +348,7 @@ const STEPS = {
             [
               'run',
               'tests/native-programs/',
+              'tests/e2e/desktop-issues.test.ts',
               'tests/e2e/codex-relay/desktop.headless.test.ts',
               'tests/e2e/react-shadcn-base/gallery.headless.test.ts',
               // Hosts at once per file: each holds about a third of a core.

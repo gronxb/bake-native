@@ -44,11 +44,12 @@ export function parseToml(path: string, text: string): Table {
   return root;
 }
 
-/** The systems that we know: x86_64 Linux and a Mac with Apple silicon. */
-export type CargoSystem = 'linux' | 'darwin';
+/** The systems that we know: x86_64 Linux, a Mac with Apple silicon and x86_64 Windows. */
+export type CargoSystem = 'linux' | 'darwin' | 'win32';
 const SYSTEMS: Record<CargoSystem, Record<string, string>> = {
   linux: { target_os: 'linux', target_vendor: 'unknown', target_env: 'gnu', target_arch: 'x86_64' },
   darwin: { target_os: 'macos', target_vendor: 'apple', target_env: '', target_arch: 'aarch64' },
+  win32: { target_os: 'windows', target_vendor: 'pc', target_env: 'msvc', target_arch: 'x86_64' },
 };
 /** Every value that we know, so that a typing error is not taken for another system. */
 const CFG_VALUES: Readonly<Record<string, readonly string[]>> = {
@@ -65,7 +66,9 @@ type Cfg = (name: string, value?: string) => boolean;
 
 function cfgOf(system: CargoSystem, declared: ReadonlySet<string>, on: ReadonlySet<string>): Cfg {
   const values = { ...SYSTEMS[system], target_pointer_width: '64', panic: 'unwind' } as Record<string, string>;
-  const flags: Record<string, boolean> = { test: true, debug_assertions: true, unix: true, windows: false };
+  const windows = system === 'win32';
+  // `docsrs`: docs.rs alone sets it.
+  const flags: Record<string, boolean> = { test: true, debug_assertions: true, unix: !windows, windows, docsrs: false };
   return (name, value) => {
     if (value === undefined && Object.hasOwn(flags, name)) return flags[name]!;
     if (value !== undefined && name === 'feature' && declared.has(value)) return on.has(value);
@@ -185,6 +188,7 @@ export function walkRust(root: string, cfg: Cfg, { has, tokens }: Sources) {
 /** A target whose tests `cargo test` runs: the library, a program or a file of `tests/`. */
 interface CargoTarget {
   readonly kind: 'lib' | 'bin' | 'test';
+  readonly name: string;
   readonly path: string;
   readonly test: boolean;
   readonly needs: readonly string[];
@@ -195,7 +199,13 @@ export function cargoTargets(manifest: string, toml: Table, rust: readonly strin
   const dir = posix.dirname(manifest);
   const out = new Map<string, CargoTarget>();
   const add = (kind: CargoTarget['kind'], path: string, given: Table = {}) =>
-    out.set(path, { kind, path, test: given.test !== false, needs: given['required-features'] ?? [] });
+    out.set(path, {
+      kind,
+      name: given.name ?? posix.basename(path.replace(/\/main\.rs$/, ''), '.rs'),
+      path,
+      test: given.test !== false,
+      needs: given['required-features'] ?? [],
+    });
   const own = rust.filter((f) => f.startsWith(`${dir}/`)).map((f) => f.slice(dir.length + 1));
   for (const [kind, place] of [
     ['bin', /^src\/(?:main|bin\/[^/]+(?:\/main)?)\.rs$/],
@@ -212,13 +222,14 @@ export function cargoTargets(manifest: string, toml: Table, rust: readonly strin
 
 /** Reads a `cargo test` command. Refuses an option it does not know: it could change what is compiled. */
 function cargoRun(args: readonly string[]) {
-  const run = { manifest: '', packages: [] as string[], features: [] as string[] };
+  const run = { manifest: '', packages: [] as string[], features: [] as string[], targets: [] as string[] };
   const flags = new Set<string>();
   const end = args.includes('--') ? args.indexOf('--') : args.length;
   for (let i = 1; i < end; i++) {
     const a = args[i]!;
     if (a === '--manifest-path') run.manifest = args[++i]!;
     else if (a === '-p') run.packages.push(args[++i]!);
+    else if (a === '--test') run.targets.push(args[++i]!);
     else if (a === '--features') run.features.push(...args[++i]!.split(','));
     // It inherits `test`: with debug assertions.
     else if (a === '--profile' && args[i + 1] === 'unit-perf') i++;
@@ -248,14 +259,19 @@ export function rustFilesRun(
     if (!toml) throw new Error(`${path}: no such manifest`);
     return toml;
   };
-  const { members = [], exclude = [] }: Record<string, string[]> = manifestOf(run.manifest).workspace ?? {};
-  const chosen = [...manifests].flatMap(([path, toml]) => {
-    const dir = posix.relative(posix.dirname(run.manifest), posix.dirname(path));
-    const member = members.some((m) => m === dir || m === `${posix.dirname(dir)}/*`);
-    if (member && exclude.some((e) => `${dir}/`.startsWith(`${e}/`)))
-      throw new Error(`${path}: the workspace names it in members and in exclude`);
-    return member && (run.flags.has('--workspace') || run.packages.includes(toml.package.name)) ? [path] : [];
-  });
+  const { workspace } = manifestOf(run.manifest);
+  const { members = [], exclude = [] }: Record<string, string[]> = workspace ?? {};
+  // A package outside every workspace is tested by itself.
+  const alone = !workspace && !run.packages.length && !run.flags.has('--workspace');
+  const chosen = alone
+    ? [run.manifest]
+    : [...manifests].flatMap(([path, toml]) => {
+        const dir = posix.relative(posix.dirname(run.manifest), posix.dirname(path));
+        const member = members.some((m) => m === dir || m === `${posix.dirname(dir)}/*`);
+        if (member && exclude.some((e) => `${dir}/`.startsWith(`${e}/`)))
+          throw new Error(`${path}: the workspace names it in members and in exclude`);
+        return member && (run.flags.has('--workspace') || run.packages.includes(toml.package.name)) ? [path] : [];
+      });
   if (!chosen.length || (run.packages.length && chosen.length !== run.packages.length))
     throw new Error(`cargo ${args.join(' ')}: its packages are not in the workspace`);
 
@@ -301,13 +317,21 @@ export function rustFilesRun(
   for (const path of chosen) visit(path, run.features, !run.flags.has('--no-default-features'), true);
 
   const found = new Set<string>();
+  const missing = new Set(run.targets);
   for (const path of chosen) {
     const toml = manifestOf(path);
     const on = features.get(path)!;
-    const cfg = cfgOf(system, new Set(Object.keys(toml.features ?? {})), on);
+    // An optional dependency is a feature too.
+    const optional = Object.entries<any>(toml.dependencies ?? {}).flatMap(([name, use]) =>
+      use.optional ? [name] : [],
+    );
+    const cfg = cfgOf(system, new Set([...Object.keys(toml.features ?? {}), ...optional]), on);
     for (const target of cargoTargets(path, toml, rust)) {
       if (run.flags.has('--lib') && target.kind !== 'lib') continue;
-      if (!target.test || !target.needs.every((f) => on.has(f))) continue;
+      // Cargo runs a target with `test = false` only by its name.
+      if (run.targets.length ? target.kind !== 'test' || !run.targets.includes(target.name) : !target.test) continue;
+      if (!target.needs.every((f) => on.has(f))) continue;
+      missing.delete(target.name);
       const { on: kept, main, tests } = walkRust(target.path, cfg, sources);
       const named = (test: string) =>
         !run.names.length || run.names.some((n) => (run.exact ? n === test : test.includes(n)));
@@ -319,5 +343,6 @@ export function rustFilesRun(
         found.add(target.path);
     }
   }
+  if (missing.size) throw new Error(`cargo ${args.join(' ')}: cannot run the test ${[...missing].join(', ')}`);
   return found;
 }
