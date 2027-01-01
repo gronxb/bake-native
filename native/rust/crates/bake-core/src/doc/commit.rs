@@ -97,6 +97,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if self.blur_hidden_focus() {
             self.restyle_commit(w, h, &mut stats);
         }
+        self.lay_out_moved_texts();
         let root = self.root;
 
         // 3. Run Taffy layout ONLY if layout_dirty or viewport changed
@@ -119,6 +120,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
             // 4. Walk tree to apply frames, visuals, transforms, text, custom views, controls,
             //    sticky constraints, a11y, background images, handlers, and bottom-up attachments.
+            self.page_holds = self.page_holds_now();
             self.apply_tree(
                 root,
                 true,
@@ -127,6 +129,11 @@ impl<H: NativeHostConfig> Doc<H> {
                 Frame { x: 0.0, y: 0.0, w, h },
                 &mut stats,
             );
+            if std::mem::take(&mut self.transform_changed) && self.page_start_moved() {
+                self.apply_page_again(&mut stats);
+                self.limit_scroll(root, true, false);
+            }
+            self.settle_page_holds(&mut stats);
             // After `apply_tree`: the views have their new heights.
             if let Some(field) = field {
                 self.keep_in_view(field);
@@ -140,6 +147,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 Frame { x: 0.0, y: 0.0, w, h },
                 &mut stats,
             );
+            self.limit_moved_page(&mut stats);
         }
 
         self.settle_scroll_wishes();

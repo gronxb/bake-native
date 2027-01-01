@@ -7,6 +7,7 @@ mod support;
 use bake_core::baked::{encode_baked_from_doc, load_baked};
 use bake_core::doc::KeyboardFrame;
 use bake_core::node::Node;
+use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
@@ -184,8 +185,8 @@ fn a_visible_text_in_a_hidden_box_moves_the_end_of_the_page() {
     }
 }
 
-/// A box deep in the page that hangs on the window is no part of the height of the page. It ends below the text, and
-/// the longer text still moves the end of the page.
+/// A fixed box deep in the page is no part of the height of the page. It ends below the text, and the longer text still
+/// moves the end of the page. An absolute one that the window places is a part of it: in Chromium the page ends at 720.
 #[test]
 fn a_box_that_hangs_on_the_window_holds_no_text_of_the_page() {
     let long = "a longer text that has to wrap on a small screen";
@@ -207,7 +208,10 @@ fn a_box_that_hangs_on_the_window_holds_no_text_of_the_page() {
                 let case = format!("{position}, wraps its content: {wraps}");
                 let (mut doc, text) = page_with("a");
                 let (before, new) = (doc.content_height(), page_with(long).0.content_height());
-                assert_ne!(before, new, "SETUP: {case}");
+                assert_eq!(before == new, position == "absolute", "SETUP: {case}");
+                if position == "absolute" {
+                    assert_eq!(new, 720., "{case}");
+                }
                 doc.set_text(text, long);
                 doc.commit(400., window);
                 assert_eq!(doc.content_height(), new, "{case}");
@@ -484,4 +488,195 @@ fn the_first_screen_has_the_boxes_of_the_page() {
         }
     }
     assert!(wrong.is_empty(), "{} first screens differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Chromium 159.0.8154.6, window 280 x 160, content 500px high, a turn of the wheel over it. Rows: `overflow` of
+/// html. Columns: that of body. `P` the page moves, `b` body moves inside itself, `-` nothing moves.
+const OVERFLOWS: [&str; 5] = ["visible", "auto", "scroll", "hidden", "clip"];
+/// html and body as high as their content.
+const GROWING_PAGE: [&str; 5] = ["PPP--", "PPPPP", "PPPPP", "-----", "-----"];
+/// `html, body, #root { height: 100% }`: body ends with the window, so one that clips leaves nothing to scroll to.
+/// The same table holds for the other axis in Chromium, there also for a growing page: body is as wide as the window.
+/// No page moves sideways on native.
+const FULL_PAGE: [&str; 5] = ["PPP--", "Pbb--", "Pbb--", "-bb--", "-bb--"];
+
+/// Whether a finger moves the page, asked as the hosts do.
+unsafe fn page_moves(doc: &MockDoc) -> bool {
+    !doc.root_scroll_locked() && doc.content_height() - doc.viewport_h > 0.5
+}
+
+/// The window takes the `overflow` of html, or of body when html has none. Known difference, the eight `b`: a body that
+/// scrolls by itself has no scroller on native. The page moves in its place, or nothing does when html locks it.
+#[test]
+fn the_page_scrolls_for_each_overflow_of_html_and_body_as_in_chromium() {
+    let mut wrong = vec![];
+    for (name, page_css, table) in
+        [("growing", "", GROWING_PAGE), ("full", "html, body, #root { height: 100% }", FULL_PAGE)]
+    {
+        for (html, row) in OVERFLOWS.iter().zip(table) {
+            for (body, cell) in OVERFLOWS.iter().zip(row.chars()) {
+                let want = cell == 'P' || cell == 'b' && !["hidden", "clip"].contains(html);
+                let css = format!("body {{ margin: 0 }} {page_css} html {{ overflow: {html} }} body {{ overflow: {body} }}");
+                let (moves, locked, height) = unsafe {
+                    let mut doc = page(&css, &["height: 500px; flex-shrink: 0"]);
+                    doc.commit(WINDOW.0, WINDOW.1);
+                    (page_moves(&doc), doc.root_scroll_locked(), doc.content_height())
+                };
+                if moves != want {
+                    wrong.push(format!("{name}: html {html}, body {body}: Chromium {cell}, core moves {moves} (locked {locked}, {height}px)"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of 50 pages differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Pages with one axis, one that body cuts, and a body without a box: whether the page moves in Chromium
+/// 159.0.8154.6, and the height it scrolls over.
+#[test]
+fn a_page_scrolls_as_far_as_body_lets_its_content_reach() {
+    const FULL: &str = "html, body, #root { height: 100% }";
+    const TALL: &str = "height: 500px; flex-shrink: 0";
+    const PLACED: &str = "position: absolute; top: 0; left: 0; width: 9px; height: 500px";
+    let cases = [
+        ("", "html { overflow-x: hidden } body { overflow-y: hidden }", TALL, true, 500.),
+        ("", "html { overflow-x: clip } body { overflow-y: hidden }", TALL, true, 500.),
+        ("", "html { overflow-y: auto } body { overflow-y: hidden }", TALL, true, 500.),
+        ("", "html { overflow-y: clip } body { overflow: auto }", TALL, false, 500.),
+        ("", "body { overflow-x: hidden }", TALL, true, 500.),
+        ("", "body { overflow-x: clip }", TALL, true, 500.),
+        ("", "body { overflow-y: clip }", TALL, false, 500.),
+        ("", "html { display: contents; overflow: hidden }", TALL, false, 500.),
+        ("", "body { display: contents; overflow: hidden }", TALL, true, 500.),
+        (FULL, "html { overflow: auto } body { display: contents; overflow: hidden }", TALL, true, 500.),
+        (FULL, "html { overflow: auto } body { overflow: hidden }", TALL, false, 160.),
+        (FULL, "html { overflow: auto } body { overflow: hidden }", PLACED, true, 500.),
+        (FULL, "html { overflow: auto } body { overflow: clip }", PLACED, true, 500.),
+        (FULL, "html { overflow: auto } body { overflow: hidden; position: relative }", PLACED, false, 160.),
+        (FULL, "html { overflow: auto } body { overflow: hidden; height: 150% }", TALL, true, 240.),
+        (FULL, "html { overflow: auto } body { overflow: hidden; margin: 20px 0 }", TALL, true, 180.),
+        ("", "html { overflow: auto } body { overflow: hidden; height: 400px }", TALL, true, 400.),
+        ("", "html { overflow: auto } body { overflow: hidden; height: 100px }", TALL, false, 160.),
+        ("", "html { overflow: auto } body { overflow: hidden; max-height: 300px }", TALL, true, 300.),
+        ("", "html { overflow: auto } body { overflow: hidden; min-height: 100vh }", TALL, true, 500.),
+        ("", "html { overflow: auto } body { overflow-x: clip; overflow-y: visible; height: 100px }", TALL, true, 500.),
+    ];
+    let mut wrong = vec![];
+    for (page_css, css, kid, moves, height) in cases {
+        let (core_moves, core_height) = unsafe {
+            let mut doc = page(&format!("body {{ margin: 0 }} {page_css} {css}"), &[kid]);
+            doc.commit(WINDOW.0, WINDOW.1);
+            (page_moves(&doc), scroll_height(&doc))
+        };
+        if core_moves != moves || (core_height - height).abs() > 0.5 {
+            wrong.push(format!("{page_css} {css} | {kid}: Chromium {moves} {height}, core {core_moves} {core_height}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {} pages differ:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
+}
+
+const PLACED_450: &str = "position: absolute; top: 0; left: 0; width: 9px; height: 450px";
+
+/// A box that is fixed to the window does not scroll, `clip` makes no scroll container, and a `filter` on body or
+/// `#root` holds the placed boxes in it. Whether the page moves down in Chromium 159.0.8154.6, and the height.
+#[test]
+fn a_page_ends_at_a_box_that_is_fixed_or_holds_the_placed_ones() {
+    const TALL: &str = "height: 500px; flex-shrink: 0";
+    const FLEX: &str = "html { display: flex; flex-direction: column; height: 100%; overflow: auto }";
+    let cases = [
+        ("", "html { overflow-y: scroll } body { overflow: hidden; position: fixed; width: 100% }", TALL, false, 160.),
+        ("", "html { overflow-y: scroll; position: fixed; width: 100% } body { overflow: hidden }", TALL, false, 160.),
+        ("", "html { overflow-y: scroll } body { overflow: hidden } #root { position: fixed; width: 100% }", TALL, false, 160.),
+        ("", "html { overflow-y: scroll } body { overflow: hidden; position: fixed; width: 100% }", PLACED_450, false, 160.),
+        ("", "html { overflow-y: scroll; position: fixed; width: 100% } body { overflow: hidden }", PLACED_450, false, 160.),
+        ("", "body { position: fixed; width: 100% }", TALL, false, 160.),
+        // Fixed to a box that scrolls with the page.
+        ("", "html { overflow-y: scroll; transform: translateX(0) } body { overflow: hidden; position: fixed; width: 100% }", TALL, true, 500.),
+        ("", "html { overflow-y: scroll; transform: translateX(0) } body { overflow: hidden } #root { position: fixed; width: 100% }", TALL, true, 500.),
+        ("", "html { overflow: auto } body { overflow: hidden; transform: translateX(0); height: 300px } #root { position: fixed; width: 100% }", TALL, true, 300.),
+        ("", "html { overflow: auto } body { overflow: hidden; position: absolute; width: 100% }", TALL, true, 500.),
+        ("", "html { overflow: auto } body { overflow: hidden; position: absolute; width: 100%; height: 300px }", TALL, true, 300.),
+        (FLEX, "body { overflow: clip }", TALL, true, 500.),
+        (FLEX, "body { overflow-y: clip }", TALL, true, 500.),
+        (FLEX, "body { overflow: hidden }", TALL, false, 160.),
+        ("", "html { overflow: auto } body { overflow: hidden; height: 100px; filter: blur(1px) }", PLACED_450, false, 160.),
+        ("", "html { overflow: auto } body { overflow: clip; height: 100px; filter: blur(1px) }", PLACED_450, false, 160.),
+        ("", "html { overflow: auto } body { overflow: hidden; height: 100px; filter: blur(0) }", PLACED_450, false, 160.),
+        ("", "html { overflow: auto } body { overflow: hidden; height: 100px } #root { filter: blur(1px) }", PLACED_450, false, 160.),
+        ("", "html { overflow: auto; filter: blur(1px) } body { overflow: hidden; height: 100px }", PLACED_450, true, 450.),
+        ("", "html { overflow: auto } body { overflow: hidden; height: 100px; filter: none }", PLACED_450, true, 450.),
+    ];
+    let mut wrong = vec![];
+    for (page_css, css, kid, moves, height) in cases {
+        let (core_moves, core_height) = unsafe {
+            let mut doc = page(&format!("body {{ margin: 0 }} {page_css} {css}"), &[kid]);
+            doc.commit(WINDOW.0, WINDOW.1);
+            (page_moves(&doc), scroll_height(&doc))
+        };
+        if core_moves != moves || (core_height - height).abs() > 0.5 {
+            wrong.push(format!("{page_css} {css} | {kid}: Chromium {moves} {height}, core {core_moves} {core_height}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {} pages differ:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
+}
+
+/// The host makes such a root as high as the page says. It shows all of its content, whatever the page cuts or fixes.
+#[test]
+fn a_root_that_wraps_its_content_is_not_cut_short() {
+    for (css, kid, height) in [
+        ("body { position: fixed; width: 100% }", "height: 50px", 50.),
+        ("html { position: fixed; width: 100% }", "height: 50px", 50.),
+        ("#root { position: fixed; width: 100% }", "height: 50px", 50.),
+        ("html { overflow: auto } body { overflow: hidden; position: fixed; width: 100% }", "height: 50px", 50.),
+        ("html { overflow: auto } body { overflow: hidden; position: relative }", PLACED_450, 450.),
+    ] {
+        unsafe {
+            let mut doc = page(&format!("body {{ margin: 0 }} {css}"), &[kid]);
+            doc.set_wraps_content(true);
+            for window in [1., 50., 844.] {
+                doc.commit(WINDOW.0, window);
+                assert_eq!(doc.content_height(), height, "{css}, window {window}");
+            }
+        }
+    }
+}
+
+/// A lock that the root's own style, a media query or a new stylesheet adds or takes away while the app runs. A class
+/// on the root is one on `#root`: it clips that box and, as in Chromium, does not lock the page.
+#[test]
+fn a_lock_of_the_page_comes_and_goes_while_the_app_runs() {
+    unsafe {
+        let tall = ["height: 500px; flex-shrink: 0"];
+        let mut doc = page("body { margin: 0 } .lock { overflow: hidden }", &tall);
+        let root = doc.root;
+        for class in ["", "lock", ""] {
+            doc.set_attr(root, "class", Some(class));
+            doc.commit(WINDOW.0, WINDOW.1);
+            assert!(page_moves(&doc), "class {class:?} on the root");
+        }
+        for css in ["body { margin: 0 }", "html { overflow: auto } body { overflow: hidden }"] {
+            doc.replace_stylesheet(css);
+            for locked in [false, true, false] {
+                doc.set_style(root, StyleKey::OverflowY, f64::from(u8::from(locked)), UNIT_POINT);
+                doc.commit(WINDOW.0, WINDOW.1);
+                assert_eq!(page_moves(&doc), !locked, "the root's own style, {css}");
+            }
+        }
+        for (html, locks) in [("visible", true), ("auto", false), ("hidden", true)] {
+            let css = format!(
+                "body {{ margin: 0 }} html {{ overflow: {html} }} @media (min-width: 300px) {{ body {{ overflow: hidden }} }}"
+            );
+            let mut doc = page(&css, &tall);
+            for (width, wide) in [(280., false), (320., true), (280., false)] {
+                doc.commit(width, WINDOW.1);
+                assert_eq!(doc.root_scroll_locked(), html == "hidden" || wide && locks, "html {html}, {width}px wide");
+            }
+            doc.replace_stylesheet("body { overflow: hidden }");
+            doc.commit(WINDOW.0, WINDOW.1);
+            assert!(doc.root_scroll_locked(), "body alone, after html {html}");
+            doc.replace_stylesheet("html { overflow: auto } body { overflow: hidden }");
+            doc.commit(WINDOW.0, WINDOW.1);
+            assert!(!doc.root_scroll_locked(), "html auto, after html {html}");
+        }
+    }
 }
