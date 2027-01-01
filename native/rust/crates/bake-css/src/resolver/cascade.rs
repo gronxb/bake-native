@@ -134,26 +134,14 @@ fn blockify_display(display: CssDisplay, blockify: bool) -> CssDisplay {
     }
 }
 
-/// CSS Overflow 3: combining `visible`/`clip` on one axis with a scroll container on the other
-/// turns `visible` into `auto` and `clip` into `hidden`.
+/// `visible` beside an axis that is `auto`, `scroll` or `hidden` computes to `auto` (CSS Overflow 3 §3.1). The standard also
+/// turns `clip` into `hidden` there. Chromium 159 keeps `clip`, and so does BakeNative.
 fn normalize_overflow_pair(x: CssOverflow, y: CssOverflow) -> (CssOverflow, CssOverflow) {
-    if x == y {
-        return (x, y);
-    }
-    fn fix(o: CssOverflow) -> CssOverflow {
-        match o {
-            CssOverflow::Visible => CssOverflow::Auto,
-            CssOverflow::Clip => CssOverflow::Hidden,
-            o => o,
-        }
-    }
-    let xv = x == CssOverflow::Visible || x == CssOverflow::Clip;
-    let yv = y == CssOverflow::Visible || y == CssOverflow::Clip;
-    if xv != yv {
-        if xv { (fix(x), y) } else { (x, fix(y)) }
-    } else {
-        (x, y)
-    }
+    let beside = |o: CssOverflow, other: CssOverflow| match (o, other) {
+        (CssOverflow::Visible, CssOverflow::Auto | CssOverflow::Scroll | CssOverflow::Hidden) => CssOverflow::Auto,
+        _ => o,
+    };
+    (beside(x, y), beside(y, x))
 }
 
 impl StyleResolver {
@@ -700,7 +688,7 @@ mod tests {
         assert_eq!(blockify_display(CssDisplay::Inline, false), CssDisplay::Inline);
 
         assert_eq!(normalize_overflow_pair(CssOverflow::Visible, CssOverflow::Hidden), (CssOverflow::Auto, CssOverflow::Hidden));
-        assert_eq!(normalize_overflow_pair(CssOverflow::Scroll, CssOverflow::Clip), (CssOverflow::Scroll, CssOverflow::Hidden));
+        assert_eq!(normalize_overflow_pair(CssOverflow::Scroll, CssOverflow::Clip), (CssOverflow::Scroll, CssOverflow::Clip));
         assert_eq!(normalize_overflow_pair(CssOverflow::Visible, CssOverflow::Clip), (CssOverflow::Visible, CssOverflow::Clip));
     }
 }
