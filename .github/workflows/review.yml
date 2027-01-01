@@ -1,0 +1,87 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-11d']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  errors:
+    runs-on: windows-2022
+    defaults: { run: { shell: bash } }
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '6cc2037dae04fd1d501dca7fa64789a77924809d', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker of each side, hermesc of the published toolchain
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          git config --global core.longpaths true
+          test "$(git -C head rev-parse HEAD)" = '6cc2037dae04fd1d501dca7fa64789a77924809d'; test "$(git -C parent rev-parse HEAD)" = 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f'; git -C head update-ref refs/remotes/origin/main 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f'
+          RUNNER_TEMP="$(cygpath -m "$RUNNER_TEMP")"; L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$(cygpath -m "$PWD")"; echo "P=$(cygpath -m "$PWD")/review/probe"; } >> "$GITHUB_ENV"; nproc; export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$(ls -d "/c/Program Files/Microsoft Visual Studio/2022/"*/VC/Tools/MSVC/*/bin/Hostx64/x64/link.exe | tail -1 | cygpath -m -f -)"
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; done
+          for d in head parent; do git -C $d rev-parse HEAD:native/rust/crates/bake-css HEAD:native/rust/crates/bake-css-lint HEAD:native/rust/Cargo.lock HEAD:packages/core/compat.json; cargo build --locked --release --manifest-path $d/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target-dir $RUNNER_TEMP/t-$d 2>&1 | tail -1; cp $RUNNER_TEMP/t-$d/release/bake-css-lint.exe $RUNNER_TEMP/lint-$d.exe; echo "LINT_$d=$RUNNER_TEMP/lint-$d.exe" >> "$GITHUB_ENV"; done
+          V=$(node -p "require('./head/packages/toolchain-win32-x64/package.json').version"); npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "@bake-native/toolchain-win32-x64@$V" || npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund @bake-native/toolchain-win32-x64@latest
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-win32-x64/bin/hermesc.exe $RUNNER_TEMP/hermesc.exe; test -x $RUNNER_TEMP/hermesc.exe; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc.exe" >> "$GITHUB_ENV"
+      - name: Errors under every name of the folder
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; fsutil 8dot3name query C:; export NAMES_DIR="$(cygpath -m "$TEMP")" BAKE_CSS_LINT=$LINT_head; test -x "$BAKE_HERMESC" || echo NO HERMESC
+          APPS="octane-css,octane-style,octane-import,octane-sub,react-css,react-inline,react-font,react-sheet,octane-emit,odd~1 long folder name,ODD~1" LANES=5 node $P/names.mjs head web,ios,windows > $L/names-head-errors.txt 2>&1; cut -c1-500 $L/names-head-errors.txt | tail -60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-errors, path: '${{ runner.temp }}/logs', retention-days: 7 }
+  bundles:
+    runs-on: windows-2022
+    defaults: { run: { shell: bash } }
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '6cc2037dae04fd1d501dca7fa64789a77924809d', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker of each side, hermesc of the published toolchain
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          git config --global core.longpaths true
+          test "$(git -C head rev-parse HEAD)" = '6cc2037dae04fd1d501dca7fa64789a77924809d'; test "$(git -C parent rev-parse HEAD)" = 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f'; git -C head update-ref refs/remotes/origin/main 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f'
+          RUNNER_TEMP="$(cygpath -m "$RUNNER_TEMP")"; L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$(cygpath -m "$PWD")"; echo "P=$(cygpath -m "$PWD")/review/probe"; } >> "$GITHUB_ENV"; nproc; export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$(ls -d "/c/Program Files/Microsoft Visual Studio/2022/"*/VC/Tools/MSVC/*/bin/Hostx64/x64/link.exe | tail -1 | cygpath -m -f -)"
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; done
+          for d in head parent; do git -C $d rev-parse HEAD:native/rust/crates/bake-css HEAD:native/rust/crates/bake-css-lint HEAD:native/rust/Cargo.lock HEAD:packages/core/compat.json; cargo build --locked --release --manifest-path $d/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target-dir $RUNNER_TEMP/t-$d 2>&1 | tail -1; cp $RUNNER_TEMP/t-$d/release/bake-css-lint.exe $RUNNER_TEMP/lint-$d.exe; echo "LINT_$d=$RUNNER_TEMP/lint-$d.exe" >> "$GITHUB_ENV"; done
+          V=$(node -p "require('./head/packages/toolchain-win32-x64/package.json').version"); npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "@bake-native/toolchain-win32-x64@$V" || npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund @bake-native/toolchain-win32-x64@latest
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-win32-x64/bin/hermesc.exe $RUNNER_TEMP/hermesc.exe; test -x $RUNNER_TEMP/hermesc.exe; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc.exe" >> "$GITHUB_ENV"
+      - name: The new tests on Windows
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; cd head; export BAKE_CSS_LINT=$LINT_head; pnpm exec vitest run --maxWorkers=2 --reporter=verbose packages/cli/test/every-error.test.ts packages/cli/src/file-lookup.test.ts > $L/new-head.log 2>&1; echo "exit $?"; grep -E 'Tests  |Test Files|×|short names' $L/new-head.log | cut -c1-220 | sort -u | head -40
+      - name: Bytes under every name, missing folder, missing fonts
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; fsutil 8dot3name query C:; export NAMES_DIR="$(cygpath -m "$TEMP")" BAKE_CSS_LINT=$LINT_head; test -x "$BAKE_HERMESC" || echo NO HERMESC
+          C="clean-octane,clean-exclude,clean-react,clean odd~1 folder"
+          (APPS="$C,missing" LANES=3 V=1 node $P/names.mjs head web,ios,windows > $L/names-head-clean.txt 2>&1) & (export BAKE_CSS_LINT=$LINT_parent; APPS="$C" LANES=2 V=1 node $P/names.mjs parent web,ios,windows > $L/names-parent-clean.txt 2>&1) & wait
+          for s in head parent; do l=LINT_$s; BAKE_CSS_LINT=${!l} node $P/fonts.mjs $s $L/fonts-$s.json > $L/fonts-$s.txt 2>&1; done
+          for s in names-head-clean names-parent-clean fonts-head fonts-parent; do echo "== $s"; cut -c1-500 $L/$s.txt | tail -50; done; diff $L/fonts-parent.json $L/fonts-head.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-bundles, path: '${{ runner.temp }}/logs', retention-days: 7 }
