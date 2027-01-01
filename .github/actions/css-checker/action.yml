@@ -1,0 +1,37 @@
+name: CSS checker
+description: Gives the job `bake-css-lint` as BAKE_CSS_LINT, from the cache or from a build.
+
+# The key has every input of the build (tools/ci-css-lint.ts), and no other key is accepted: a tool of other
+# sources would check other rules. Without a key, or when the build cannot tell which files it read, the job uses
+# its own build and saves nothing. Run it after `Swatinem/rust-cache`, which a build then uses.
+runs:
+  using: composite
+  steps:
+    - name: Key of the CSS checker
+      id: key
+      shell: bash
+      run: node tools/ci-css-lint.ts key
+    - name: Restore the CSS checker
+      id: tool
+      if: steps.key.outputs.key != ''
+      uses: actions/cache/restore@v4
+      with:
+        path: native/rust/target/ci-css-lint/bake-css-lint
+        key: ${{ steps.key.outputs.key }}
+    - name: Build the CSS checker
+      id: build
+      if: steps.tool.outputs.cache-hit != 'true'
+      shell: bash
+      run: node tools/ci-css-lint.ts build
+    - name: Save the CSS checker
+      if: env.SAVE_CACHES == 'true' && steps.build.outputs.checked == 'true' && steps.key.outputs.key != '' && steps.tool.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: native/rust/target/ci-css-lint/bake-css-lint
+        key: ${{ steps.key.outputs.key }}
+    - name: Use the CSS checker
+      shell: bash
+      env:
+        KEY: ${{ steps.key.outputs.key }}
+        HIT: ${{ steps.tool.outputs.cache-hit }}
+      run: node tools/ci-css-lint.ts use

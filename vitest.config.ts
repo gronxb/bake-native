@@ -44,6 +44,7 @@ export default defineConfig({
   ],
   test: {
     environment: 'node',
+    globalSetup: resolve(root, 'tools/vitest-css-lint.ts'),
     testTimeout: 60_000,
     hookTimeout: 60_000,
     // Many files spawn `bake build`, cargo and hermesc, each using every core. More workers than this

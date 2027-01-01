@@ -6,6 +6,7 @@
 //!
 //! `--supported-features`: the support data the docs are generated from (tools/native-support.ts).
 //! `--font-faces`: the `@font-face` rules of a stylesheet (stdin), as the bundle's `fonts` entries.
+//! `--first-screens`: which baked first screens show nothing before JavaScript runs (rule `first-screen-empty`).
 //! `--version`: what the tool was built for (`@bake-native/core`'s compat.json), checked by `bake`.
 
 use serde_json::{Value, json};
@@ -84,6 +85,38 @@ fn font_faces(css: &str) -> Value {
     )
 }
 
+/// stdin: one line of JSON, `{width, height, dpr, insets, screens: [{bytes, lightOnly}]}`, then the `.baked` files one
+/// after the other. Gives the color schemes in which each screen is empty. A `lightOnly` one is not shown in dark mode.
+fn first_screens(input: &[u8]) -> Result<Value, Box<dyn Error>> {
+    let end = input.iter().position(|&b| b == b'\n').ok_or("no line with the sizes of the screens")?;
+    let (head, mut files) = (serde_json::from_slice::<Value>(&input[..end])?, &input[end + 1..]);
+    let number = |v: &Value| v.as_f64().map(|v| v as f32).ok_or("a size of the screen is missing");
+    let mut insets = [0.0; 4];
+    for (i, inset) in insets.iter_mut().enumerate() {
+        *inset = number(&head["insets"][i])?;
+    }
+    let screen = bake_wasm::Screen { width: number(&head["width"])?, height: number(&head["height"])?, dpr: number(&head["dpr"])?, insets };
+    let mut found = Vec::new();
+    for one in head["screens"].as_array().ok_or("no screens")? {
+        let size = one["bytes"].as_u64().ok_or("a screen has no size")? as usize;
+        let (file, rest) = files.split_at_checked(size).ok_or("a screen is cut off")?;
+        files = rest;
+        let mut empty = Vec::new();
+        for (scheme, dark) in [("light", false), ("dark", true)] {
+            if dark && one["lightOnly"] == true {
+                continue;
+            }
+            let mut session = bake_wasm::StudioSession::new();
+            session.load_baked(file, None).map_err(|e| format!("a baked first screen does not load: {e:?}"))?;
+            if session.is_first_screen_empty(screen, dark) {
+                empty.push(scheme);
+            }
+        }
+        found.push(json!(empty));
+    }
+    Ok(Value::Array(found))
+}
+
 /// The diagnostics for one build input (see the module docs).
 fn lint(input: &str) -> Result<String, Box<dyn Error>> {
     let data: Value = serde_json::from_str(input)?;
@@ -113,6 +146,12 @@ fn run() -> Result<(), Box<dyn Error>> {
             let mut css = String::new();
             io::stdin().read_to_string(&mut css)?;
             println!("{}", font_faces(&css));
+            return Ok(());
+        }
+        Some("--first-screens") => {
+            let mut input = Vec::new();
+            io::stdin().read_to_end(&mut input)?;
+            println!("{}", first_screens(&input)?);
             return Ok(());
         }
         Some(other) => return Err(format!("unknown argument {other}").into()),
