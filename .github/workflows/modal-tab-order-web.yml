@@ -1,0 +1,44 @@
+# Not for main. Where Tab and Escape go in a Modal on the web. Nothing secret, nothing uploaded.
+name: Modal and Tab on the web
+on:
+  push:
+    branches: [keep/modal-tab-order-web]
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - name: Commit and tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^; test "$(git rev-parse HEAD^)" = 883f12d4746eb8bd3d02bc9e919cc67646c55875
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - run: pnpm --filter @bake-native/e2e-tests exec playwright install --with-deps chromium > /dev/null
+      - name: Build the JS packages
+        run: pnpm check --only js-build --no-cache
+      - name: Build the CSS checker
+        run: |
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint 2>&1 | tail -2
+          f=$(find native/rust/target -name bake-css-lint -type f -perm -u+x | head -1); echo "BAKE_CSS_LINT=$PWD/$f" >> "$GITHUB_ENV"
+      - name: The listed test and the probe, base and trial
+        run: |
+          cp t542/tab-probe.mjs tests/e2e/element-api/
+          one() {
+            git checkout -q HEAD -- examples/element-api
+            x=0; pnpm exec vitest run tests/e2e/element-api/web.test.ts > test.log 2>&1 || x=$?
+            echo "== $1: web.test.ts exit $x"; grep -E "✓|×|^ FAIL|Expected|Received|^[+-] |Tests " test.log | head -14 || true
+            cp t542/App.tsrx examples/element-api/src/App.tsrx; cp t542/App.tsx examples/element-api/react/src/App.tsx
+            for v in octane react; do
+              r=examples/element-api; [ $v = react ] && r=$r/react
+              node packages/cli/dist/bake.js build --root $r --target web --out "$RUNNER_TEMP/$1-$v" > build.log 2>&1 || { tail -30 build.log; exit 1; }
+              node tests/e2e/element-api/tab-probe.mjs "$1 $v" "$RUNNER_TEMP/$1-$v/web"
+            done
+          }
+          node tests/e2e/element-api/tab-probe.mjs dialog dialog
+          one base
+          git apply t542/trial.patch; git diff --stat -- packages
+          one trial

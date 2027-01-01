@@ -1,0 +1,97 @@
+--- a/packages/core/src/web-overlay.js
++++ b/packages/core/src/web-overlay.js
+@@ -13,7 +13,7 @@
+   update,
+ } from './overlay.js';
+ import { webLayers } from './back-handler.js';
+-import { focusAsTab, inRowOrder, isTabStop } from './web-tab-order.js';
++import { focusAsTab, inRowOrder, isTabStop, keepTabIn } from './web-tab-order.js';
+ 
+ export function overlayOptions(props) {
+   const passThrough = props.passThrough ?? false;
+@@ -91,11 +91,15 @@
+       press = null;
+       release(start, hit(e), dragged);
+     });
+-    on('keydown', (e) => {
+-      if (!current || e.key !== 'Tab') return;
++    // After the handlers of the app, as the browser does. A handler that stops the event leaves Tab to the browser,
++    // which stays among the layers too: the rest of the page is inert.
++    const untrap = keepTabIn(doc, (e) => {
++      if (!current || !e.composedPath().includes(container)) return false;
+       e.preventDefault();
+       focusAsTab(cycle(controls(), doc.activeElement, e.shiftKey) ?? current.el);
++      return true;
+     });
++    events.signal.addEventListener('abort', untrap);
+     on('focusin', (e) => {
+       // `autoFocus` acts before the effect that shows its layer.
+       const opening = e.target.closest('.bake-modal');
+--- a/packages/core/src/web-tab-order.js
++++ b/packages/core/src/web-tab-order.js
+@@ -93,6 +93,7 @@
+ function createPage(doc) {
+   const win = doc.defaultView;
+   const lists = new Set();
++  const traps = new Set();
+   let start = null; // where the user last pressed or the focus last was: Tab goes on from there
+   let hidden = [];
+ 
+@@ -139,6 +140,7 @@
+ 
+   const onKeyDown = (e) => {
+     if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.metaKey) return;
++    for (const trap of traps) if (trap(e)) return;
+     const { activeElement, body } = doc;
+     const focused = activeElement && activeElement !== body ? activeElement : start;
+     // The browser goes on from where the element was. That place is not known here.
+@@ -150,29 +152,45 @@
+     if (e.type === 'focusin') show();
+   };
+   const listeners = [
+-    ['keydown', onKeyDown, false],
+     ['focusin', onStart, true],
+     ['pointerdown', onStart, true],
+   ];
++  const hear = () => win[lists.size || traps.size ? 'addEventListener' : 'removeEventListener']('keydown', onKeyDown);
+   return {
+     add(list) {
+       if (!lists.size) for (const args of listeners) win.addEventListener(...args);
+       lists.add(list);
++      hear();
+     },
+     remove(list) {
+       lists.delete(list);
+       if (!lists.size) for (const args of listeners) win.removeEventListener(...args);
++      hear();
+     },
++    trap(move) {
++      traps.add(move);
++      hear();
++      return () => {
++        traps.delete(move);
++        hear();
++      };
++    },
+   };
+ }
+ 
+ const pages = new WeakMap();
+ 
++function pageOf(doc) {
++  if (!pages.has(doc)) pages.set(doc, createPage(doc));
++  return pages.get(doc);
++}
++
++/** Gives each Tab that no handler has cancelled to `move` first. It says whether it has moved the focus. */
++export const keepTabIn = (doc, move) => pageOf(doc).trap(move);
++
+ /** Keeps Tab in the order of the rows of `list` until the returned function runs. */
+ export function keepTabOrder(list) {
+-  const doc = list.ownerDocument;
+-  if (!pages.has(doc)) pages.set(doc, createPage(doc));
+-  const page = pages.get(doc);
++  const page = pageOf(list.ownerDocument);
+   page.add(list);
+   return () => page.remove(list);
+ }
