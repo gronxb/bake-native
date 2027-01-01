@@ -1,3 +1,4 @@
+use super::computed_style::clipped_axes;
 use super::*;
 use bake_host::FocusChange;
 
@@ -249,6 +250,9 @@ impl DocCore {
         if n.is_root && n.computed.inherited.direction == 1 {
             // A right-to-left page overflows to the left. The layout does not count that as a range.
             metrics.1.0 = self.layout.grid().exact(self.content_shift(node).0) as f32;
+        } else if !n.is_root {
+            let clipped = clipped_axes(n);
+            metrics.1 = (if clipped.0 { 0. } else { metrics.1.0 }, if clipped.1 { 0. } else { metrics.1.1 });
         }
         metrics
     }
