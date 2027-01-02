@@ -638,6 +638,13 @@ impl<H: NativeHostConfig> Doc<H> {
             (*node).dirty = 0;
             return;
         }
+        // Most boxes have no children and do not scroll, and nothing below concerns them.
+        if (*node).children.is_empty() && !(*node).is_root && !matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
+            (*node).applied.has_lift_candidate = false;
+            self.attach_host_children(node, stats);
+            (*node).dirty = 0;
+            return;
+        }
         // Recurse into children first so every child has its frame/visuals ready BEFORE attach (prewarm).
         // Reset scrollport coordinates when entering a scroll container (`VIEW_KIND_SCROLL | VIEW_KIND_LIST`),
         // using the scrollable content extent as the sticky limit box so sticky headers/labels remain

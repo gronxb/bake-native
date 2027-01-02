@@ -243,7 +243,7 @@ impl TaffyLayout {
             },
         );
         self.drops_overflow |= taffy::take_dropped_overflow();
-        self.find_page_offsets();
+        self.forget_page_offsets();
     }
 
     /// The width of the box's min-content or max-content contribution, of its border box or of its

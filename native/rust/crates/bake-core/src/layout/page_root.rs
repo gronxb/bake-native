@@ -9,6 +9,7 @@ use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
 use crate::style::Dim;
 use crate::tags::DISPLAY_NONE;
 use bake_css::CssOverflow;
+use std::cell::Cell;
 use taffy::style::CoreStyle;
 
 /// html, body, `#root`: outermost first.
@@ -71,9 +72,9 @@ pub(super) struct PageBoxes {
     pub(super) limits: bool,
     /// Whether each of the three lies in the one before it, and nothing cuts there, as on nearly every page.
     is_plain: bool,
-    /// Where the boxes that the children are placed from start in the window, by [`PlacedFrom`] in its order. Every child
-    /// asks for one in each frame, and only a layout or other styles of the page change them.
-    offsets: [(f64, f64); 3],
+    /// Where the boxes that the children are placed from start in the window, by [`PlacedFrom`] in its order, once one asked.
+    /// Every child asks for one in each frame, and only a layout or other styles of the page change them.
+    offsets: [Cell<Option<(f64, f64)>>; 3],
 }
 
 const NEITHER: Axes = (false, false);
@@ -196,7 +197,7 @@ impl TaffyLayout {
         let is_placed = |style: &StyleComputed| matches!(style.position, POSITION_ABSOLUTE | POSITION_FIXED);
         page.is_plain = !page.limits && !styles.iter().any(is_placed);
         self.page = Some(page);
-        self.find_page_offsets();
+        self.forget_page_offsets();
         changed
     }
 
@@ -221,14 +222,21 @@ impl TaffyLayout {
         })
     }
 
-    /// After each layout, and after other styles of the page.
-    pub(super) fn find_page_offsets(&mut self) {
-        let Some(page) = &self.page else { return };
-        let of = |from| self.page_box_offset(page, from, page.holder + 1);
-        let offsets = [of(PlacedFrom::Flow), of(PlacedFrom::Absolute), of(PlacedFrom::Fixed)];
+    /// Call after each layout, and after other styles of the page.
+    pub(super) fn forget_page_offsets(&mut self) {
         if let Some(page) = &mut self.page {
-            page.offsets = offsets;
+            page.offsets = Default::default();
         }
+    }
+
+    /// Where the box starts that the children of the page with this position are placed from.
+    fn offset_of(&self, page: &PageBoxes, from: PlacedFrom) -> (f64, f64) {
+        let known = &page.offsets[from as usize];
+        known.get().unwrap_or_else(|| {
+            let offset = self.page_box_offset(page, from, page.holder + 1);
+            known.set(Some(offset));
+            offset
+        })
     }
 
     pub(super) fn page_box_offset(&self, page: &PageBoxes, from: PlacedFrom, before: usize) -> (f64, f64) {
@@ -360,6 +368,9 @@ impl TaffyLayout {
 
     /// Call before a layout. A box can hold them again by now.
     pub(super) fn settle_let_go(&mut self) {
+        if self.let_go.is_empty() {
+            return;
+        }
         for id in std::mem::take(&mut self.let_go) {
             let holds = self.node_context(id).is_none_or(|node| unsafe { (*node).computed.establishes_fixed_cb() });
             if !holds && let Ok(style) = self.tree.style(id) {
@@ -473,7 +484,7 @@ impl TaffyLayout {
         if cuts || self.drops_overflow {
             return None;
         }
-        let (l, (x, y)) = (self.tree.layout(id).ok()?, page.offsets[PlacedFrom::Absolute as usize]);
+        let (l, (x, y)) = (self.tree.layout(id).ok()?, self.offset_of(page, PlacedFrom::Absolute));
         let (over, css) = (&l.scrollable_overflow_rect, |from: f64, to: f32| self.grid.exact(from + f64::from(to)) as f32);
         let most = Sides { left: css(x, l.border.left + over.left()), right: css(x, l.border.left + over.right()), down: css(y, l.border.top + over.bottom()) };
         Some((boxes, most))
@@ -569,7 +580,7 @@ impl TaffyLayout {
     /// is the only place that knows the offset of `#root`.
     pub(crate) fn page_offset(&self, from: PlacedFrom) -> (f64, f64) {
         self.page.as_ref().map_or((0., 0.), |page| {
-            let offset = page.offsets[from as usize];
+            let offset = self.offset_of(page, from);
             debug_assert_eq!(offset, self.page_box_offset(page, from, page.holder + 1), "the page moved without a word");
             offset
         })
