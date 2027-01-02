@@ -1,0 +1,43 @@
+name: Backdrop text comparison m
+on:
+  push:
+    branches: ['keep/review-1720-r52']
+permissions:
+  contents: read
+env:
+  NO_COLOR: 1
+  CI: 1
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  parity5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: sudo mkdir -p /w1720/tmp && sudo chown -R "$USER" /w1720 && mv probe/probe /w1720/in && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f, clean: false, persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Browsers
+        run: |
+          (node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium && pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium && sudo apt-get install -y --no-install-recommends ffmpeg) > /w1720/pw.log 2>&1 || { tail -20 /w1720/pw.log; exit 1; }
+      - name: The files under test
+        run: |
+          cd tests/e2e/parity5; cp web.ts /w1720/web.base.ts; cp compare.ts /w1720/compare.base.ts; cp -r /w1720/in/p5/. .; git status --short; sha256sum web.ts compare.ts web.test.ts compare.test.ts
+      - name: Captures of every cell, base and new
+        env: { AGENT_TMP: /w1720/tmp, TMPDIR: /w1720/tmp, BAKE_WEB_SKIP_CSS_LINT: 1 }
+        run: |
+          cp /w1720/web.base.ts tests/e2e/parity5/web.base1720.ts; cp /w1720/compare.base.ts tests/e2e/parity5/compare.base1720.ts; cp /w1720/in/cells14.ts tests/e2e/parity5/
+          node tests/e2e/parity5/build.ts --targets web > /w1720/b.log 2>&1 || { tail -30 /w1720/b.log; exit 1; }
+          for i in 0 1 2 3; do PART=$i/4 MODE=shots node tests/e2e/parity5/cells14.ts > /w1720/s$i.log 2>&1 & done; wait; tail -n 3 /w1720/s?.log
+          node -e 'const r=[0,1,2,3].flatMap(k=>JSON.parse(require("fs").readFileSync(`/w1720/tmp/rows-shots-${k}.json`)));const g={};for(const c of r){const k=[c.t==="web"?"web":"native",c.noted?"noted":"plain",c.error?"ERROR "+c.error.slice(0,80):c.shotsBase+">"+c.shots].join(" ");g[k]=(g[k]||0)+1}console.log(r.length,"cells",JSON.stringify(g,null,1));console.log([...new Set(r.filter(c=>c.shots!==c.shotsBase).map(c=>c.v))].join(" "))'
+      - name: The random pages that are still missed
+        if: ${{ !cancelled() }}
+        env: { TMPDIR: /w1720/tmp }
+        run: |
+          cp /w1720/web.base.ts tests/e2e/parity5/web.base1720.ts; cp /w1720/compare.base.ts tests/e2e/parity5/compare.base1720.ts; cp /w1720/in/probe9.ts tests/e2e/parity5/
+          for s in 1720 72017; do for i in 0 1; do SEED=$s PART=$i/2 N=800 node tests/e2e/parity5/probe9.ts > /w1720/r-$s-$i.log 2>&1 & done; done; wait
+          grep -h '^EXAMPLE' /w1720/r-*.log | grep -E 'MISSED|MOVED' | cut -c1-6000
