@@ -163,10 +163,13 @@ impl<H: NativeHostConfig> Doc<H> {
             };
         if narrow {
             state(node);
-        } else if (*node).paragraph.take().is_some() && std::mem::take(&mut (*node).inline_items) != 0 {
-            // The host still has the pieces: draw the node again in full.
-            (*node).applied.visual = None;
+        } else if (*node).paragraph.take().is_some_and(|p| p.is_sent()) {
+            // The host still has the words of the paragraph. They can be other ones, such as a break at the end.
             *dirty |= DIRTY_TEXT;
+            if std::mem::take(&mut (*node).inline_items) != 0 {
+                // And the pieces: draw the node again in full.
+                (*node).applied.visual = None;
+            }
         }
     }
 }
