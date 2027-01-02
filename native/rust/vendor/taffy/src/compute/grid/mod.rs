@@ -110,6 +110,7 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
     tree: &Tree,
     style: &Tree::GridContainerStyle<'_>,
     inputs: LayoutInput,
+    is_empty: bool,
 ) -> GridContainerConstants {
     let LayoutInput { known_dimensions, parent_size, available_space, .. } = inputs;
 
@@ -130,7 +131,7 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
     let own_min_size = style.min_size().maybe_resolve(parent_size, |val, basis| tree.calc(val, basis));
     // A size that the parent has decided already went through the minimum and maximum. A percentage
     // would now take from a parent height that came from the content, and change it once more.
-    let only_if_open = |size: Size<Option<f32>>| size.zip_map(known_dimensions, |size, known| size.filter(|_| known.is_none() || !crate::on(b'M')));
+    let only_if_open = |size: Size<Option<f32>>| size.zip_map(known_dimensions, |size, known| size.filter(|_| known.is_none() || !(crate::on(b'M') || is_empty)));
     let styled_min_size = own_min_size.maybe_apply_aspect_ratio(aspect_ratio).maybe_add(box_sizing_adjustment);
     let min_size = only_if_open(styled_min_size);
     let is_from_ratio = |own: Option<f32>, used: Option<f32>| own.is_none() && used.is_some();
@@ -600,7 +601,7 @@ fn compute_grid<Tree: LayoutGridContainer>(
     let LayoutInput { known_dimensions, run_mode, .. } = inputs;
 
     let style = tree.get_grid_container_style(node);
-    let constants = compute_container_constants(tree, &style, inputs);
+    let constants = compute_container_constants(tree, &style, inputs, only_tracks.is_some() && crate::on(b'9'));
     let GridContainerConstants {
         padding_border_size,
         min_size,
@@ -684,7 +685,7 @@ fn compute_grid<Tree: LayoutGridContainer>(
             fitted = Some(f32_max(room, sum));
             inner_node_size.width = fitted;
             given = available_grid_space;
-        } else if sum > room && columns.iter().any(|track| track.max_track_sizing_function.is_fr()) {
+        } else if sum > room && (!crate::on(b'f') ^ true || columns.iter().any(|track| track.max_track_sizing_function.is_fr())) {
             is_narrowest = true;
             given.width = AvailableSpace::Definite(0.0);
         } else {

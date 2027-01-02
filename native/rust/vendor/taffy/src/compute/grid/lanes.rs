@@ -1046,7 +1046,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
 ) -> LayoutOutput {
     let LayoutInput { known_dimensions, run_mode, .. } = inputs;
     let mut style = tree.get_grid_container_style(node);
-    let constants = compute_container_constants(tree, &style, inputs);
+    let constants = compute_container_constants(tree, &style, inputs, false);
     let GridContainerConstants {
         direction,
         contain,

@@ -88,6 +88,11 @@ pub trait FlexboxItemStyle: CoreStyle {
     fn bake_unclamped_baseline(&self) -> bool {
         Style::<Self::CustomIdent>::DEFAULT.bake_unclamped_baseline
     }
+
+    /// PROBE: a grid whose columns are the same for every width
+    fn is_plain_grid(&self) -> Option<bool> {
+        None
+    }
 }
 
 use crate::geometry::AbsoluteAxis;

@@ -1160,7 +1160,11 @@ fn determine_flex_base_size(
 
         // Clamp available space by min- and max- size
         // BAKE patch 27: a column item that is as wide as its content has the height that it has at that width.
-        let is_plain = !crate::on(b'1') || child.aspect_ratio.is_none();
+        let is_plain = (!crate::on(b'1') || child.aspect_ratio.is_none())
+            && (child.aspect_ratio.is_some() || !(crate::on(b'7') || crate::on(b'8')) || match child_style.is_plain_grid() {
+                Some(is_plain) => is_plain,
+                None => !crate::on(b'7') && child.size_style.width.tag() == CompactLength::MAX_CONTENT_TAG,
+            });
         let keyword_cross_space = match child.size_style.width.tag() {
             CompactLength::MIN_CONTENT_TAG if !dir.is_row() && crate::on(b'D') && is_plain => Some(AvailableSpace::MinContent),
             CompactLength::MAX_CONTENT_TAG if !dir.is_row() && crate::on(b'D') && is_plain => Some(AvailableSpace::MaxContent),
@@ -1333,6 +1337,21 @@ fn determine_flex_base_size(
                 )
                 .with_cross(dir, cross_axis_available_space);
 
+            if let (Some(space), Some(ratio), None, true) = (keyword_cross_space, child.aspect_ratio, child_known_dimensions.cross(dir), crate::on(b'6')) {
+                let width = tree.measure_child_size(
+                    child.node,
+                    Size::NONE,
+                    child_parent_size,
+                    child_available_space.with_cross(dir, space),
+                    SizingMode::ContentSize,
+                    dir.cross_axis(),
+                    Line::FALSE,
+                );
+                let least = (child.padding + child.border).cross_axis_sum(dir);
+                let width = width.maybe_clamp(child_min_cross, child_max_cross).max(least);
+                let adjustment = child.box_sizing_adjustment(&tree.get_flexbox_child_style(child.node));
+                break 'flex_basis crate::util::layout_unit((width - adjustment.width) / ratio) + adjustment.height;
+            }
             let mut child_known_dimensions = child_known_dimensions;
             if let Some(space) = keyword_cross_space.filter(|_| crate::on(b'3') && child_known_dimensions.cross(dir).is_none()) {
                 let width = tree.measure_child_size(
