@@ -29,16 +29,21 @@
 
 use std::sync::Arc;
 
-use crate::backend::{FontMetrics, TextBackend};
+use crate::backend::TextBackend;
 use crate::{layout::TextLayout, line_fit::{layout_unit, line_fits, snapped_width}};
 use crate::line_search::{Floor, LineSearch};
-use crate::style::{BlockStyle, LineHeight, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, baseline_offset, round_device};
+use crate::style::{BlockStyle, LineHeight, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, round_device};
 
 mod bidi;
+mod box_metrics;
 mod line;
+mod own_line;
 mod seams;
 use bidi::{BoxSpan, split_runs};
+use box_metrics::{BoxMetrics, at_scale, layout_unit_div, layout_unit_floor};
 use line::Piece;
+use own_line::{Block, Flow};
+pub use own_line::{BlockMargins, Margin};
 pub use seams::Seam;
 
 /// `vertical-align` of an inline box or atomic inline.
@@ -101,6 +106,10 @@ pub enum InlineItem {
     Atomic { parent: Option<usize>, vertical_align: VerticalAlign, breaks: [bool; 2] },
     /// A forced line break (`<br>`).
     Break { parent: Option<usize> },
+    /// The next atomic inline is a block: it has a line of its own, without a strut. The caller puts a `Break` before it
+    /// when something is on that line already, and leaves out the white space on both sides. Its metrics have no vertical
+    /// margins: they collapse with the ones of the blocks beside it.
+    Block { parent: Option<usize>, margins: BlockMargins },
 }
 
 impl InlineItem {
@@ -215,8 +224,11 @@ pub struct InlineLayout {
     pub lines: Vec<InlineLine>,
     pub fragments: Vec<TextFragment>,
     pub boxes: Vec<BoxFragment>,
-    /// Margin-box top-left of every atomic inline, in order.
+    /// Margin-box top-left of every atomic inline, in order. Of a block: its border-box top.
     pub atomics: Vec<(f64, f64)>,
+    /// The margins at the top and the bottom that `height` has in it. They collapse with the ones around a block that has
+    /// no edge there.
+    pub margins: BlockMargins,
 }
 
 impl InlineLayout {
@@ -228,66 +240,13 @@ impl InlineLayout {
     }
 }
 
-/// Vertical metrics of a font in a box (Blink's rounding).
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct BoxMetrics {
-    /// Font ascent / descent rounded to whole px (text content area).
-    ascent: f64,
-    descent: f64,
-    /// Layout bounds above / below the baseline (half-leading included).
-    above: f64,
-    below: f64,
-    line_height: f64,
-    /// Half the x-height, rounded to the layout unit.
-    half_x_height: f64,
-    font_size: f64,
-    /// Device px per CSS px ([`TextStyle::scale`]): Blink's vertical-align offsets are device-px
-    /// LayoutUnits.
-    scale: f64,
-}
-
-fn layout_unit_floor(v: f64) -> f64 {
-    (v * 64.0).floor() / 64.0
-}
-
-fn layout_unit_round(v: f64) -> f64 {
-    (v * 64.0).round() / 64.0
-}
-
-/// LayoutUnit division by an integer (truncates toward zero in 1/64 units).
-fn layout_unit_div(v: f64, d: f64) -> f64 {
-    ((v * 64.0).round() / d).trunc() / 64.0
-}
-
-/// `f` applied in device px at `scale` (Blink's LayoutUnits are device-px units there), in CSS px.
-fn at_scale(scale: f64, v: f64, f: impl Fn(f64) -> f64) -> f64 {
-    if scale == 1.0 || !(scale > 0.0) { f(v) } else { f(v * scale) / scale }
-}
-
-impl BoxMetrics {
-    fn new(m: &FontMetrics, x_height: Option<f64>, style: &TextStyle, line_height: &LineHeight) -> BoxMetrics {
-        // `m`: TextBackend::device_font_metrics, rounded at the style's scale as Blink rounds them.
-        let scale = style.scale;
-        let ascent = round_device(m.ascent, scale);
-        let descent = round_device(m.descent, scale);
-        let lh = line_height.used_at(style.font_size, scale).unwrap_or(m.normal_line_height);
-        // Blink (LayoutNG CalculateLeadingSpace): the half-leading above is floored to whole
-        // (device) px.
-        let above = baseline_offset(lh, ascent, descent, scale);
-        // A backend without x-height (TextBackend::x_height; every platform backend has one):
-        // half the font size.
-        let x_height = x_height.unwrap_or(style.font_size / 2.0);
-        let half_x_height = at_scale(scale, x_height, |v| layout_unit_round(v / 2.0));
-        BoxMetrics { ascent, descent, above, below: lh - above, line_height: lh, half_x_height, font_size: style.font_size, scale }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
     Text,
     Open(usize),
     Close(usize),
     Atomic(usize),
+    Block(usize),
     Break,
 }
 
@@ -318,6 +277,8 @@ pub struct InlineParagraph {
     text_metrics: Vec<(f64, f64)>,
     block: BlockStyle,
     atomic_count: usize,
+    /// The blocks among them, in order.
+    blocks: Vec<Block>,
     /// `[open offset, close offset]` of every inline box.
     box_range: Vec<(usize, usize)>,
     /// Soft wrap opportunities (the paragraph's, without those that a `nowrap` text or box forbids).
@@ -346,6 +307,7 @@ impl InlineParagraph {
         let mut out = Vec::with_capacity(items.len());
         let mut offset = 0usize;
         let mut atomic_count = 0;
+        let mut blocks = Vec::new();
         let mut text_metrics = Vec::with_capacity(items.len());
         let mut box_range = vec![(0usize, 0usize); boxes.len()];
         for item in &items {
@@ -374,6 +336,14 @@ impl InlineParagraph {
                     atomic_count += 1;
                     text_metrics.push((0.0, 0.0));
                     (Kind::Atomic(atomic_count - 1), 1, *parent, *vertical_align)
+                }
+                InlineItem::Block { parent, margins } => {
+                    // It ends its line, as a line feed does.
+                    runs.push(TextRun::new("\n", style_of(*parent)));
+                    blocks.push(Block { at: offset, atomic: atomic_count, margins: *margins });
+                    atomic_count += 1;
+                    text_metrics.push((0.0, 0.0));
+                    (Kind::Block(atomic_count - 1), 1, *parent, VerticalAlign::Baseline)
                 }
                 InlineItem::Break { parent } => {
                     runs.push(TextRun::new("\n", style_of(*parent)));
@@ -412,7 +382,7 @@ impl InlineParagraph {
         let base_level = u8::from(block.rtl);
         let bidi = levels.is_some() || boxes.iter().any(|b| b.rtl);
         let out = match levels { Some(levels) => split_runs(out, &levels), None => out };
-        InlineParagraph { text, items: out, boxes, box_metrics, root, text_metrics, block, atomic_count, box_range, breaks, cuts, bidi, base_level, kerning: Vec::new() }
+        InlineParagraph { text, items: out, boxes, box_metrics, root, text_metrics, block, atomic_count, blocks, box_range, breaks, cuts, bidi, base_level, kerning: Vec::new() }
     }
 
     /// Atomic inlines in the paragraph.
@@ -472,7 +442,7 @@ impl InlineParagraph {
 
     /// How wide the parts of the paragraph are at least, for [`LineSearch`].
     fn floor(&self, atomics: &[AtomicMetrics]) -> Floor {
-        let mut items = self.items.iter().filter(|it| !matches!(it.kind, Kind::Text | Kind::Break)).peekable();
+        let mut items = self.items.iter().filter(|it| !matches!(it.kind, Kind::Text | Kind::Block(_) | Kind::Break)).peekable();
         let mut kerning = self.kerning.iter().peekable();
         // Most places have neither.
         let mut next = 0;
@@ -486,7 +456,7 @@ impl InlineParagraph {
                     Kind::Open(b) => below += self.boxes[b].edge(0).min(0.0),
                     Kind::Close(b) => below += self.boxes[b].edge(1).min(0.0),
                     Kind::Atomic(k) => atomic = Some(atomics.get(k).map_or(0.0, |a| a.width)),
-                    Kind::Text | Kind::Break => {}
+                    Kind::Text | Kind::Block(_) | Kind::Break => {}
                 }
             }
             while let Some(&(_, between)) = kerning.next_if(|&&(offset, _)| offset <= at) {
@@ -548,7 +518,19 @@ impl InlineParagraph {
         let n_boxes = self.boxes.len();
         let mut top = 0.0;
         let mut max_width: f64 = 0.0;
+        let mut flow = (!self.blocks.is_empty()).then(|| Flow::new(&self.blocks));
         for (li, &(s, e)) in ranges.iter().enumerate() {
+            if let Some(flow) = &mut flow {
+                if let Some(block) = flow.block_at(s) {
+                    let size = atomics.get(block.atomic).copied().unwrap_or_default();
+                    let y = flow.place(block, size.height, &mut top);
+                    out.atomics[block.atomic] = (0.0, y);
+                    out.lines.push(InlineLine { start: s, end: e, top: y, height: size.height, baseline: y + size.baseline, x: 0.0, width: size.width });
+                    max_width = max_width.max(size.width);
+                    continue;
+                }
+                flow.line(&mut top);
+            }
             let last = li + 1 == ranges.len();
             let line_width = self.line_width(s, e, atomics);
             max_width = max_width.max(line_width);
@@ -743,6 +725,10 @@ impl InlineParagraph {
         }
         out.width = snapped_width(max_width, self.block.text.scale);
         out.height = top;
+        match flow {
+            Some(flow) => (out.height, out.margins) = flow.end(top),
+            None => out.margins.through = out.lines.is_empty(),
+        }
         out
     }
 
