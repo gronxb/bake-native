@@ -1,0 +1,24 @@
+name: Tests of the narrower layout repairs
+on: { push: { branches: [keep/1755-early-1] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, OLD: 424e66674a42cd7226f408a351181059dfc7a0a4, F: 5e73fd0648b282c066b2b73b49c06a2cc00430b7, C: "--locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi" }
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    strategy: { fail-fast: false, matrix: { part: [all, old] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          rustup toolchain install stable --profile minimal; rustup default stable; git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'
+      - if: matrix.part == 'all'
+        run: |
+          cargo test --no-fail-fast $C > all.txt 2>&1 || true; grep -E '^test .*FAILED|^error' all.txt || true
+          sed -n '/^failures:/,/^test result/p' all.txt | cut -c1-900 | head -300; grep -A12 -E '^(error|warning: unused)' all.txt | head -120 || true
+          grep '^test result' all.txt | awk '{p+=$4; f+=$6; i+=$8} END {print "ALL passed", p, "failed", f, "ignored", i; exit p == 0 || f > 0}'
+      - if: matrix.part == 'old'
+        run: |
+          T=native/rust/crates/bake-core/tests; cp $T/{grid_pages,empty_grid_ranges}.rs "$RUNNER_TEMP/"; git checkout -q -f $OLD; git rev-parse HEAD 'HEAD^{tree}'; cp "$RUNNER_TEMP"/*.rs $T/
+          cargo test --no-fail-fast $C --test grid_pages --test empty_grid_ranges > o.txt 2>&1 || true; grep -E '^test ' o.txt | sed 's/^/ON-F2 /'; grep -E '^    ".*not \[' o.txt | cut -c1-400; grep -A12 '^error' o.txt | head -40 || true
