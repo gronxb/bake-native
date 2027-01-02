@@ -88,6 +88,13 @@ pub trait FlexboxItemStyle: CoreStyle {
     fn bake_unclamped_baseline(&self) -> bool {
         Style::<Self::CustomIdent>::DEFAULT.bake_unclamped_baseline
     }
+
+    /// BAKE patch 27: whether this item, measured for its content width, has the height that it has at that width. The columns
+    /// of a grid can take a part of the width, or be more in a wider one, and a flex row can wrap in another place.
+    #[inline(always)]
+    fn has_height_of_content_width(&self) -> bool {
+        false
+    }
 }
 
 use crate::geometry::AbsoluteAxis;
