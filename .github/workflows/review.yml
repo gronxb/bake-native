@@ -1,0 +1,54 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-18a']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  delta:
+    strategy: { fail-fast: false, matrix: { part: ['0', '1', '2', '3'] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { PART_ID: '${{ matrix.part }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '5c50cbdbee0e7f8f00e56860ad0f3e1d3e1b64ed', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '4151fe59d92213c9340a75341d203a64fd1870c3', path: old, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '5c50cbdbee0e7f8f00e56860ad0f3e1d3e1b64ed'
+          test "$(git -C parent rev-parse HEAD)" = 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd'
+          test "$(git -C old rev-parse HEAD)" = '4151fe59d92213c9340a75341d203a64fd1870c3'
+          git -C head update-ref refs/remotes/origin/main 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc
+          rustup toolchain install stable --profile minimal && rustup default stable
+          (cd head && pnpm install --frozen-lockfile > $L/install-head.log 2>&1 && pnpm build > $L/js-head.log 2>&1) || { tail -30 $L/js-head.log $L/install-head.log; exit 1; }
+          (cd parent && pnpm install --frozen-lockfile > $L/install-parent.log 2>&1 && pnpm build > $L/js-parent.log 2>&1) || { tail -30 $L/js-parent.log $L/install-parent.log; exit 1; }
+          (cd old && pnpm install --frozen-lockfile > $L/install-old.log 2>&1 && pnpm build > $L/js-old.log 2>&1) || { tail -30 $L/js-old.log $L/install-old.log; exit 1; }
+          (cd head; cargo build --locked --release --manifest-path "$PWD/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          (cd parent; cargo build --locked --release --manifest-path "$PWD/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          (cd old; cargo build --locked --release --manifest-path "$PWD/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"; cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Tags that the compiler refuses too, beside one other error
+        if: ${{ !cancelled() }}
+        run: |
+          TR='head parent old'; set +e; go() { n=$1; [ $RB/$n.json -ef $L/$n.json ] || cp $RB/$n.json $L/; for s in $TR; do STEP=12 node $P/run.mjs $s $RB/$n.json $L/$n-$s.json > $L/$n-$s.log 2>&1 & done; wait; }
+          node $P/delta.mjs gen $RB/delta.json $PART_ID/4; go delta; N=25 node $P/delta.mjs judge $L/delta.json head=$L/delta-head.json old=$L/delta-old.json 2>&1 | tee $L/judge-delta.txt | cut -c1-700 | head -260
+          N=10 node $P/mix.mjs judge $L/delta.json head=$L/delta-head.json parent=$L/delta-parent.json 2>&1 | tee $L/mix-delta.txt | cut -c1-400 | head -60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'delta-${{ matrix.part }}', path: '${{ runner.temp }}/logs', retention-days: 7 }
