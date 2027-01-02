@@ -1,0 +1,166 @@
+N3 RED tab-core Tests  1 failed | 44 passed (45)
+    no listener stays behind > the same Tab is sent twice, and a handler ends it both times
+N4 RED tab-core Tests  7 failed | 38 passed (45)
+    the focus goes on from where the control was > in a box
+N4b RED tab-core Tests  1 failed | 44 passed (45)
+    a Modal and an Overlay above it > Tab from the Overlay itself goes to its first control
+N5 RED tab-core Tests  4 failed | 41 passed (45)
+    the focus goes on from where the control was > with several positive tabIndex, side by side
+    the focus goes on from where the control was > with several positive tabIndex, each control in a box
+    the focus goes on from where the control was > with several positive tabIndex, each control after a text in a box
+    the focus goes on from where the control was > with several positive tabIndex, every other control in a box
+N5b RED tab-core Tests  4 failed | 41 passed (45)
+    the focus goes on from where the control was > with several positive tabIndex, side by side
+    the focus goes on from where the control was > with several positive tabIndex, each control in a box
+    the focus goes on from where the control was > with several positive tabIndex, each control after a text in a box
+    the focus goes on from where the control was > with several positive tabIndex, every other control in a box
+W6 RED tab-core Tests  5 failed | 40 passed (45)
+    a scrolled List > Tab from row to row takes two listeners, in 1 boxes
+    a scrolled List > Tab from row to row takes two listeners, in 30 boxes
+    a scrolled List > Tab away from a List takes two listeners
+    a scrolled List > Shift+Tab away from a List takes two listeners
+    no listener stays behind > a key after many Tabs takes nothing away
+W8 RED tab-core Tests  1 failed | 44 passed (45)
+    a scrolled List > a handler that stops Tab on its way down leaves the last row before what follows the List
+W12 RED tab-core Tests  3 failed | 42 passed (45)
+    no listener stays behind > the Modal closes after a Tab that a handler has ended
+    no listener stays behind > the Modal closes after a Tab in a Tab, both ended
+    no listener stays behind > the same Tab is sent twice, and a handler ends it both times
+W13 RED tab-core Tests  2 failed | 43 passed (45)
+    no listener stays behind > a handler closes the Modal and ends Tab
+    no listener stays behind > the Modal closes after a Tab in a Tab, both ended
+W20 RED tab-core Tests  1 failed | 44 passed (45)
+    a scrolled List > a handler on the document cancels Tab
+W23 RED tab-core Tests  1 failed | 44 passed (45)
+    the last row of a scrolled List at the end of the Modal stops Tab and leaves it to the browser
+W26 RED tab-core Tests  1 failed | 44 passed (45)
+    a scrolled List > without a Modal, Tab goes on from a row that has gone
+W30 RED tab-core Tests  2 failed | 43 passed (45)
+    no listener stays behind > the Modal closes after a Tab in a Tab, both ended
+    no listener stays behind > the same Tab is sent twice, and a handler ends it both times
+R4 RED tab-core Tests  1 failed | 44 passed (45)
+    a Tab from a control that is still there compares no places
+S8 RED tab-core Tests  1 failed | 44 passed (45)
+    a scrolled List > a control that is all there is in its slot goes, and Tab finds the next row
+stop RED tab-core Tests  2 failed | 43 passed (45)
+    a scrolled List > a handler that stops Tab on its way down leaves the last row before what follows the List
+    the last row of a scrolled List at the end of the Modal stops Tab and leaves it to the browser
+always RED tab-core Tests  7 failed | 38 passed (45)
+    a scrolled List > Tab from row to row takes two listeners, in 1 boxes
+    a scrolled List > Tab from row to row takes two listeners, in 30 boxes
+    a scrolled List > Tab away from a List takes two listeners
+    a scrolled List > Shift+Tab away from a List takes two listeners
+    a scrolled List > a handler focuses the row before the turn and stops Tab: the browser follows the document
+    a scrolled List > a handler focuses the control before the List and stops Tab: the browser follows the document
+    a scrolled List > a handler focuses the last row and stops Tab: the browser follows the document
+T5 RED modal-tab Tests  4 failed | 93 passed (97)
+    react > Tab goes on from a row of a scrolled List that loses the focus in the handler
+    octane > Tab goes on from a row of a scrolled List that loses the focus in the handler
+    react > Shift+Tab on the first row of a Modal with nothing but a scrolled List goes to the last one
+    octane > Shift+Tab on the first row of a Modal with nothing but a scrolled List goes to the last one
+H7 RED tab-core Tests  3 failed | 42 passed (45)
+    no listener stays behind > the Modal closes after a Tab that a handler has ended
+    no listener stays behind > the Modal closes after a Tab in a Tab, both ended
+    no listener stays behind > the same Tab is sent twice, and a handler ends it both times
+O4 RED modal-tab Tests  2 failed | 95 passed (97)
+    react > a Modal that closes and opens again beside an open Overlay keeps Tab each time
+    octane > a Modal that closes and opens again beside an open Overlay keeps Tab each time
+T7 RED modal-tab Tests  2 failed | 95 passed (97)
+    react > Ctrl+Tab is the browser’s
+    octane > Ctrl+Tab is the browser’s
+own RED tab-core Tests  7 failed | 38 passed (45)
+    the focus goes on from where the control was > in a box
+    the focus goes on from where the control was > with several positive tabIndex, side by side
+    the focus goes on from where the control was > with several positive tabIndex, each control in a box
+    the focus goes on from where the control was > with several positive tabIndex, each control after a text in a box
+    the focus goes on from where the control was > with several positive tabIndex, every other control in a box
+    a Modal and an Overlay above it > b loses the focus, Tab
+    a Modal and an Overlay above it > y loses the focus, Tab
+turned RED tab-core Tests  1 failed | 44 passed (45)
+    a scrolled List > the last control of a List in a row goes, and Tab finds the next row
+end RED modal-tab Tests  2 failed | 95 passed (97)
+    react > a handler of the app on the window that stops the event leaves Tab in the Modal
+    octane > a handler of the app on the window that stops the event leaves Tab in the Modal
+nested RED modal-tab Tests  10 failed | 87 passed (97)
+    react > a handler that sends Enter during Tab leaves Tab in the Modal
+    react > a handler that sends two keys in each other during Tab leaves Tab in the Modal
+    octane > a handler that sends Enter during Tab leaves Tab in the Modal
+    octane > a handler that sends two keys in each other during Tab leaves Tab in the Modal
+    react > a handler that sends Enter during Tab leaves the rows of a scrolled List in their order
+    react > a handler that sends two keys in each other during Tab leaves the rows of a scrolled List in their order
+    octane > a handler that sends Enter during Tab leaves the rows of a scrolled List in their order
+    octane > a handler that sends two keys in each other during Tab leaves the rows of a scrolled List in their order
+    react > a Tab that a handler sends during Tab moves the focus too, and each of them once
+    octane > a Tab that a handler sends during Tab moves the focus too, and each of them once
+over RED tab-core Tests  1 failed | 44 passed (45)
+    no listener stays behind > the same Tab is sent twice, and a handler ends it both times
+all RED modal-tab Tests  14 failed | 83 passed (97)
+    react > a handler that sends Enter during Tab leaves Tab in the Modal
+    react > a handler that sends a Tab that does not bubble during Tab leaves Tab in the Modal
+    react > a handler that sends two keys in each other during Tab leaves Tab in the Modal
+    octane > a handler that sends Enter during Tab leaves Tab in the Modal
+    octane > a handler that sends a Tab that does not bubble during Tab leaves Tab in the Modal
+    octane > a handler that sends two keys in each other during Tab leaves Tab in the Modal
+    react > a handler that sends Enter during Tab leaves the rows of a scrolled List in their order
+    react > a handler that sends a Tab that does not bubble during Tab leaves the rows of a scrolled List in their order
+    react > a handler that sends two keys in each other during Tab leaves the rows of a scrolled List in their order
+    octane > a handler that sends Enter during Tab leaves the rows of a scrolled List in their order
+    octane > a handler that sends a Tab that does not bubble during Tab leaves the rows of a scrolled List in their order
+    octane > a handler that sends two keys in each other during Tab leaves the rows of a scrolled List in their order
+    react > a Tab that a handler sends during Tab moves the focus too, and each of them once
+    octane > a Tab that a handler sends during Tab moves the focus too, and each of them once
+sweep RED tab-core Tests  1 failed | 44 passed (45)
+    no listener stays behind > the same Tab is sent twice, and a handler ends it both times
+ge RED tab-core Tests  1 failed | 44 passed (45)
+    a Modal and an Overlay above it > Tab from the Overlay itself goes to its first control
+textParent RED tab-core Tests  3 failed | 42 passed (45)
+    the focus goes on from where the control was > with several positive tabIndex, side by side
+    the focus goes on from where the control was > with several positive tabIndex, each control after a text in a box
+    the focus goes on from where the control was > with several positive tabIndex, every other control in a box
+root RED tab-core Tests  1 failed | 44 passed (45)
+    the focus goes on from where the control was > with several positive tabIndex, side by side
+includes RED tab-core Tests  4 failed | 41 passed (45)
+    the focus goes on from where the control was > with several positive tabIndex, side by side
+    the focus goes on from where the control was > with several positive tabIndex, each control in a box
+    the focus goes on from where the control was > with several positive tabIndex, each control after a text in a box
+    the focus goes on from where the control was > with several positive tabIndex, every other control in a box
+attr RED tab-core Tests  4 failed | 41 passed (45)
+    the focus goes on from where the control was > with several positive tabIndex, side by side
+    the focus goes on from where the control was > with several positive tabIndex, each control in a box
+    the focus goes on from where the control was > with several positive tabIndex, each control after a text in a box
+    the focus goes on from where the control was > with several positive tabIndex, every other control in a box
+upNext RED tab-core Tests  1 failed | 44 passed (45)
+    the focus goes on from where the control was > with several positive tabIndex, each control after a text in a box
+deep RED tab-core Tests  1 failed | 44 passed (45)
+    the focus goes on from where the control was > with several positive tabIndex, every other control in a box
+atZero RED tab-core Tests  2 failed | 43 passed (45)
+    the focus goes on from where the control was > with several positive tabIndex, side by side
+    the focus goes on from where the control was > with several positive tabIndex, each control after a text in a box
+rankEq RED tab-core Tests  5 failed | 40 passed (45)
+    the focus goes on from where the control was > before a tabIndex of 2
+    the focus goes on from where the control was > with several positive tabIndex, side by side
+    the focus goes on from where the control was > with several positive tabIndex, each control in a box
+    the focus goes on from where the control was > with several positive tabIndex, each control after a text in a box
+    the focus goes on from where the control was > with several positive tabIndex, every other control in a box
+beyond RED tab-core Tests  2 failed | 43 passed (45)
+    a Modal and an Overlay above it > b loses the focus, Tab
+    a Modal and an Overlay above it > x loses the focus, Shift+Tab
+inPlace RED tab-core Tests  1 failed | 44 passed (45)
+    a Modal and an Overlay above it > Tab from the Overlay itself goes to its first control
+H4 RED oracle Tests  7 failed | 18355 passed (18362)
+    J2 containment > true
+    J2 containment > false
+    J2 containment > calibration: lost focus and locks
+    J2 containment > calibration: the window keeps the listener for Tab
+    J2 containment > calibration: the window hears Tab twice
+    J2 containment > calibration: the window hears Tab before the app
+    J2 containment > calibration: a layer that lets the focus go hears Tab too
+T2 RED oracle Tests  7 failed | 18355 passed (18362)
+    J2 containment > true
+    J2 containment > false
+    J2 containment > calibration: lost focus and locks
+    J2 containment > calibration: the window keeps the listener for Tab
+    J2 containment > calibration: the window hears Tab twice
+    J2 containment > calibration: the window hears Tab before the app
+    J2 containment > calibration: a layer that lets the focus go hears Tab too
+done
