@@ -1,0 +1,45 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-16z']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  bundles:
+    runs-on: windows-2022
+    defaults: { run: { shell: bash } }
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '4151fe59d92213c9340a75341d203a64fd1870c3', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker of each side, hermesc of the published toolchain
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          git config --global core.longpaths true
+          test "$(git -C head rev-parse HEAD)" = '4151fe59d92213c9340a75341d203a64fd1870c3'; test "$(git -C parent rev-parse HEAD)" = '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'; git -C head update-ref refs/remotes/origin/main '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'
+          RUNNER_TEMP="$(cygpath -m "$RUNNER_TEMP")"; L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$(cygpath -m "$PWD")"; echo "P=$(cygpath -m "$PWD")/review/probe"; } >> "$GITHUB_ENV"; nproc; export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$(ls -d "/c/Program Files/Microsoft Visual Studio/2022/"*/VC/Tools/MSVC/*/bin/Hostx64/x64/link.exe | tail -1 | cygpath -m -f -)"
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER" >> "$GITHUB_ENV"; rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; done
+          for d in head parent; do (cd $d; cargo build --locked --release --manifest-path "$(cygpath -m "$PWD")/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1); done; echo "BAKE_CSS_LINT=[$BAKE_CSS_LINT]"
+          V=$(node -p "require('./head/packages/toolchain-win32-x64/package.json').version"); npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "@bake-native/toolchain-win32-x64@$V" || npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund @bake-native/toolchain-win32-x64@latest
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-win32-x64/bin/hermesc.exe $RUNNER_TEMP/hermesc.exe; test -x $RUNNER_TEMP/hermesc.exe; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc.exe" >> "$GITHUB_ENV"
+      - name: The app whose name was no Windows folder name
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; cp $P/winone.json $L/; for s in head parent; do node $P/run.mjs $s $L/winone.json $L/winone-$s.json; done; node $P/want.mjs $L/winone.json head=$L/winone-head.json parent=$L/winone-parent.json 2>&1 | tee $L/judge-winone.txt | cut -c1-300
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-winone, path: '${{ runner.temp }}/logs', retention-days: 7 }
