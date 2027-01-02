@@ -1,0 +1,37 @@
+# Counts the instructions of one commit on a change and on its parent. It is on this branch only.
+name: Instruction count
+on:
+  push:
+    branches: ['keep/1748-cost*']
+permissions:
+  contents: read
+env:
+  BASE: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  CHANGE: 5b8480e4330a32793dcf545ce8b154a701453d59
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: sudo apt-get update -q && sudo apt-get install -y -q valgrind && valgrind --version && rustc --version
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
+      - name: The size of a node
+        run: |
+          for tree in par head; do
+            echo '#[test] fn size() { println!("\nNODE {} bytes", size_of::<bake_core::node::Node>()); }' > $tree/native/rust/crates/bake-core/tests/node_size.rs
+            (cd $tree/native/rust; cargo test --locked -p bake-core --features url-ffi --test node_size -- --nocapture > ../../../size-$tree.txt 2>&1) || { tail -30 size-$tree.txt; exit 1; }
+            echo "$tree $(grep '^NODE' size-$tree.txt)"; rm $tree/native/rust/crates/bake-core/tests/node_size.rs
+          done
+          cmp <(grep '^NODE' size-par.txt) <(grep '^NODE' size-head.txt)
+      - run: bash tools/names-probe/ir.sh "$PWD" "$PWD/tools/names-probe"
