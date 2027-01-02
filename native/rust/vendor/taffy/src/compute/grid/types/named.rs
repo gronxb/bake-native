@@ -331,6 +331,21 @@ fn oz_line(line: u32) -> i32 {
 }
 
 impl<S: CheapCloneStr> NamedLineResolver<S> {
+    /// BAKE patch 26: for a grid that asks for no line by its name
+    pub(crate) fn without_names() -> Self {
+        Self {
+            row_lines: Map::new(),
+            column_lines: Map::new(),
+            areas: Map::new(),
+            area_column_count: 0,
+            area_row_count: 0,
+            explicit_column_count: 0,
+            explicit_row_count: 0,
+            column_line_name_pairs: Vec::new(),
+            row_line_name_pairs: Vec::new(),
+        }
+    }
+
     /// Create and initialise a new `NamedLineResolver`
     pub(crate) fn new(
         style: &impl GridContainerStyle<CustomIdent = S>,
