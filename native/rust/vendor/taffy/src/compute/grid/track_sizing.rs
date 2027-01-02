@@ -240,16 +240,21 @@ pub(super) fn determine_if_item_crosses_flexible_or_intrinsic_tracks(
     items: &mut Vec<GridItem>,
     columns: &[GridTrack],
     rows: &[GridTrack],
+    inner_node_size: Size<Option<f32>>,
 ) {
+    // BAKE patch 27: a percentage of a size that is not known yet counts as `auto`.
+    let is_intrinsic = |track: &GridTrack, size: Option<f32>| {
+        track.has_intrinsic_sizing_function() || crate::on(b'B') && size.is_none() && track.uses_percentage()
+    };
     for item in items {
         item.crosses_flexible_column =
             item.track_range_excluding_lines(AbstractAxis::Inline).any(|i| columns[i].is_flexible());
         item.crosses_intrinsic_column =
-            item.track_range_excluding_lines(AbstractAxis::Inline).any(|i| columns[i].has_intrinsic_sizing_function());
+            item.track_range_excluding_lines(AbstractAxis::Inline).any(|i| is_intrinsic(&columns[i], inner_node_size.width));
         item.crosses_flexible_row =
             item.track_range_excluding_lines(AbstractAxis::Block).any(|i| rows[i].is_flexible());
         item.crosses_intrinsic_row =
-            item.track_range_excluding_lines(AbstractAxis::Block).any(|i| rows[i].has_intrinsic_sizing_function());
+            item.track_range_excluding_lines(AbstractAxis::Block).any(|i| is_intrinsic(&rows[i], inner_node_size.height));
     }
 }
 
@@ -260,6 +265,7 @@ pub(super) fn track_sizing_algorithm<Tree: LayoutPartialTree>(
     tree: &mut Tree,
     axis: AbstractAxis,
     axis_min_size: Option<f32>,
+    is_min_size_from_ratio: bool,
     axis_max_size: Option<f32>,
     axis_alignment: AlignContent,
     other_axis_alignment: AlignContent,
@@ -273,8 +279,10 @@ pub(super) fn track_sizing_algorithm<Tree: LayoutPartialTree>(
 ) {
     // 11.4 Initialise Track sizes
     // Initialize each track’s base size and growth limit.
-    // BAKE patch 26: without items the percentages of a grid with no size of its own count for nothing, as in Chromium.
-    let percentage_basis = inner_node_size.get(axis).or(axis_min_size.filter(|_| !items.is_empty()));
+    // BAKE patch 26: without items the percentages of a grid with no size of its own count for nothing, as in Chromium. A
+    // smallest size that the ratio makes out of the other axis counts as a size.
+    let percentage_basis =
+        inner_node_size.get(axis).or(axis_min_size.filter(|_| is_min_size_from_ratio && crate::on(b'H') || !items.is_empty()));
     initialize_track_sizes(tree, axis_tracks, percentage_basis);
 
     // Resolve fit-content() limits against the container's inner size (these are fixed for the rest of this pass)
@@ -670,8 +678,7 @@ fn resolve_intrinsic_track_sizes<Tree: LayoutPartialTree>(
                             // However, in practice browsers only seem to apply this rule if the item is not a scroll container
                             // (note that overflow:hidden counts as a scroll container), giving the automatic minimum size of scroll
                             // containers (zero) precedence over the min-content contributions.
-                            AvailableSpace::MinContent | AvailableSpace::MaxContent
-                                if !item.overflow.get(axis).is_scroll_container() =>
+                            space if item.uses_limited_contribution(axis, space) =>
                             {
                                 let axis_minimum_size = item_sizer.minimum_contribution(item, axis_tracks);
                                 let axis_min_content_size = item_sizer.min_content_contribution(item, axis_tracks);
@@ -766,8 +773,7 @@ fn resolve_intrinsic_track_sizes<Tree: LayoutPartialTree>(
             // However, in practice browsers only seem to apply this rule if the item is not a scroll container (note that overflow:hidden counts as
             // a scroll container), giving the automatic minimum size of scroll containers (zero) precedence over the min-content contributions.
             let space = match axis_available_grid_space {
-                AvailableSpace::MinContent | AvailableSpace::MaxContent
-                    if !item.overflow.get(axis).is_scroll_container() =>
+                space if item.uses_limited_contribution(axis, space) =>
                 {
                     let axis_minimum_size = item_sizer.minimum_contribution(item, axis_tracks);
                     let axis_min_content_size = item_sizer.min_content_contribution(item, axis_tracks);
