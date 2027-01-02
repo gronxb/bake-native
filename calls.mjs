@@ -1,0 +1,6 @@
+// calls.mjs <checkout>: how often does JS call the host object of the core (`__bn`) for pages of the changed shapes? The page is built, then 20 frames change one box.
+import { pathToFileURL } from 'node:url'; const { createMockHost } = await import(pathToFileURL(process.argv[2] + '/packages/core/src/signal/mock-host.js'));
+const pages = { 'empty grids': ['display:grid;grid-template-columns:repeat(3,40px);gap:4px', null], 'fr grids': ['display:grid;grid-template-columns:1fr 1fr', 'width:150px;height:9px'], 'blocks with margins': ['display:block;height:20px', 'display:block;margin-top:9px;height:5px'] };
+for (const [name, [outer, inner]] of Object.entries(pages)) { const n = {}; const bn = new Proxy(createMockHost(), { get: (t, k) => typeof t[k] === 'function' ? (...a) => { n[k] = (n[k] ?? 0) + 1; return t[k](...a); } : t[k] }); const sum = () => Object.values(n).reduce((a, b) => a + b, 0), hs = [];
+  for (let i = 0; i < 100; i++) { const g = bn.create(0); bn.attr(g, 'style', outer); if (inner) { const c = bn.create(0); bn.attr(c, 'style', inner); bn.insert(g, c, null); } bn.insert(bn.root(), g, null); hs.push(g); } bn.commit(); const first = sum();
+  for (let f = 0; f < 20; f++) { bn.attr(hs[7], 'style', `${outer};margin-top:${f % 2}px`); bn.commit(); } console.log('CALLS', name, 'first', first, '20 frames', sum() - first, JSON.stringify(n)); }
