@@ -614,7 +614,7 @@ unsafe fn prepare(
         for (i, item) in b.items.iter().enumerate() {
             match item {
                 // One unit each: `append` takes its place in `levels` from the count of widths.
-                InlineItem::Atomic { .. } | InlineItem::Break { .. } => backend.widths.push(0.),
+                InlineItem::Atomic { .. } | InlineItem::Block { .. } | InlineItem::Break { .. } => backend.widths.push(0.),
                 InlineItem::Text { text, .. } => {
                     let mut text = text.as_str();
                     if let Some(texts) = joined.peek().filter(|texts| texts.contains(&i)) {
