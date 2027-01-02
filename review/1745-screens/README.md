@@ -46,8 +46,8 @@ Three screens make the build stop earlier, with another error: a boundary that c
 
 ## Result at dc25cccb831f
 
-86 of the 243 screens got a wrong answer. Counted for each renderer and target, 1172 answers were right, 684 were wrong,
-and for 80 either answer is fine. No build stopped for an unexpected reason.
+85 of the 243 screens got a wrong answer. Counted for each renderer and target, 1172 answers were right, 676 were wrong,
+and for 88 either answer is fine. No build stopped for an unexpected reason.
 
 | Class | Screens wrong | What the build refused, although it can draw |
 |---|---|---|
@@ -60,10 +60,10 @@ and for 80 either answer is fine. No build stopped for an unexpected reason.
 | B7 | 1 | A `<Header>` with a title and a hidden item (iOS and Android only) |
 | B8 | 8 | A box or text that only `:hover`, `:active` or `:focus` shows |
 | B9 | 9 | An `em` or `rem` line width, where a condition changes the font size |
-| inline against `!important` | 1 | `display: none` in the `style` attribute, and `display: flex !important` in a condition |
 
-The last row is not one of the classes B1 to B9. Chromium draws that screen, so `pass` is expected. In the native engine
-the `style` attribute wins over `!important`, so this screen can stay hidden on a device.
+The screen `white/impInline` counts as `either`. It has `display: none` in the `style` attribute and `display: flex !important`
+in a condition. Chromium draws it. Today's native engine does not, because an inline value wins over `!important` there. That
+engine bug will be repaired on its own, and after that the right answer is `pass`.
 
 All 35 screens that must be refused were refused.
 

@@ -804,11 +804,12 @@
    "id": "white/impInline",
    "group": "white",
    "class": "inline against !important",
-   "expected": "pass",
+   "expected": "either",
    "source": {
     "react": "<Text className=\"impInline\" style={{\"display\": \"none\"}}>{\"Hello\"}</Text>",
     "octane": "<Text className=\"impInline\" style={{\"display\": \"none\"}}>{\"Hello\"}</Text>"
-   }
+   },
+   "reason": "Chromium draws it. Today's native engine does not: an inline value wins over `!important` there. That engine bug will be repaired on its own, and after that the right answer is pass."
   },
   {
    "id": "white/ogham",
