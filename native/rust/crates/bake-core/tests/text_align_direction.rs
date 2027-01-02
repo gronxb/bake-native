@@ -535,6 +535,103 @@ fn another_word_for_the_same_side_makes_no_call() {
     }
 }
 
+/// A word moves nothing either where what reads the other way has a word of its own, and where no text is.
+#[test]
+fn a_word_that_reaches_no_text_makes_no_call() {
+    // The direction and the class of the parent, the class of its children, and a word that is another side for some box.
+    for (parent, kids, from, to) in [
+        ("ltr", "rtl left", 0.5, 0.25),
+        ("ltr", "rtl center", 2.5, 2.25),
+        // `match-parent` takes the side of the parent, which is the same.
+        ("ltr", "rtl match", 0.5, 0.25),
+        ("rtl", "ltr match", 2.5, 0.25),
+        ("rtl", "ltr end", 0.5, 0.25),
+    ] {
+        unsafe {
+            let mut page = page(parent, kids);
+            // A text that takes no word of its parent can hold one that reads the other way.
+            let inner = page.doc.create_node(Tag::View);
+            page.doc.set_class_list(inner, &format!("{parent} rtl"));
+            page.doc.insert_node(page.parent, inner, null_mut());
+            page.doc.set_style(page.parent, StyleKey::TextAlign, from, UNIT_POINT);
+            page.doc.commit(400., 400.);
+            let before = (sent(&page, 0), sent(&page, 2), drawn(&page));
+            page.doc.host.calls.clear();
+            page.doc.set_style(page.parent, StyleKey::TextAlign, to, UNIT_POINT);
+            page.doc.commit(400., 400.);
+            assert_eq!(page.doc.host.calls.len(), 0, "{kids} in {parent}, {from} to {to}");
+            page.doc.replace_stylesheet(&format!("{CSS} .other {{ color: red }}"));
+            page.doc.commit(400., 400.);
+            assert_eq!((sent(&page, 0), sent(&page, 2), drawn(&page)), before, "{kids} in {parent}, {from} to {to}, later");
+        }
+    }
+}
+
+/// The same without a stylesheet: a field takes no word of its parent, nor does what has one in its style object.
+#[test]
+fn a_style_object_alone_that_reaches_no_text_makes_no_call() {
+    for (tag, own) in [(Tag::TextInput, None), (Tag::TextInput, Some(1.)), (Tag::Text, Some(2.5)), (Tag::Text, Some(2.))] {
+        unsafe {
+            let mut doc = mock_doc();
+            let (root, parent, kid) = (doc.root, doc.create_node(Tag::View), doc.create_node(tag));
+            if tag == Tag::Text {
+                doc.set_text(kid, "words");
+            }
+            doc.set_style(parent, StyleKey::TextAlign, 0.5, UNIT_POINT);
+            doc.set_style(kid, StyleKey::Direction, 1., UNIT_POINT);
+            if let Some(own) = own {
+                doc.set_style(kid, StyleKey::TextAlign, own, UNIT_POINT);
+            }
+            doc.insert_node(root, parent, null_mut());
+            doc.insert_node(parent, kid, null_mut());
+            doc.commit(400., 400.);
+            doc.host.calls.clear();
+            doc.set_style(parent, StyleKey::TextAlign, 0.25, UNIT_POINT);
+            doc.commit(400., 400.);
+            assert_eq!(doc.host.calls.len(), 0, "{tag:?} with {own:?}");
+        }
+    }
+}
+
+/// `match-parent` below a box that gets another side takes that side, also where the word alone would leave it.
+#[test]
+fn match_parent_follows_a_box_that_gets_another_side() {
+    for (kids, from, to, want) in [("ltr match", 0.5, 0.25, (2, 0)), ("rtl match", 0.5, 0.25, (0, 1)), ("ltr match", 2.25, 2.5, (2, 0))] {
+        unsafe {
+            let mut page = page("rtl", kids);
+            for word in [from, to] {
+                page.doc.set_style(page.parent, StyleKey::TextAlign, word, UNIT_POINT);
+                page.doc.commit(400., 400.);
+            }
+            assert_eq!(sent(&page, 0), want, "{kids}, {from} to {to}");
+        }
+    }
+}
+
+/// A text in a box that got its side without a call stands there from the start.
+#[test]
+fn a_text_that_comes_into_an_empty_box_finds_the_word() {
+    unsafe {
+        let mut page = page("rtl", "");
+        let empty = page.doc.create_node(Tag::View);
+        let root = page.doc.root;
+        page.doc.set_class_list(empty, "rtl");
+        page.doc.set_style(empty, StyleKey::TextAlign, 0.25, UNIT_POINT);
+        page.doc.insert_node(root, empty, null_mut());
+        page.doc.commit(400., 400.);
+        page.doc.host.calls.clear();
+        page.doc.set_style(empty, StyleKey::TextAlign, 0.5, UNIT_POINT);
+        page.doc.commit(400., 400.);
+        assert_eq!(page.doc.host.calls.len(), 0);
+        let text = page.doc.create_node(Tag::Text);
+        page.doc.set_text(text, "words");
+        page.doc.insert_node(empty, text, null_mut());
+        page.doc.commit(400., 400.);
+        page.kids[0] = text;
+        assert_eq!(sent(&page, 0), (2, 1), "left");
+    }
+}
+
 /// The word that made no call counts as soon as something reads the other way, as in a page that had it from the start.
 #[test]
 fn a_word_that_made_no_call_counts_later() {

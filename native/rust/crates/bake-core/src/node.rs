@@ -187,7 +187,7 @@ pub struct Node {
     /// Valid only alongside an applied matrix. Recreating a view clears that matrix.
     pub(crate) applied_transform_origin: Option<(f32, f32)>,
     pub dirty: u16,
-    /// A style object has a new word for the side on which all below it stand already (`DocCore::names_the_same_side`).
+    /// A style object has a new word for `text-align` that moves no text (`DocCore::moves_no_text`).
     /// The next restyle that comes by takes it.
     pub(crate) late_style: bool,
 
