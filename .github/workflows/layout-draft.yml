@@ -1,0 +1,24 @@
+name: Where the layout of a page spends its instructions
+on: { push: { branches: [keep/1723-prof-1] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, MAIN: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, F: aa6d0c8b97dd474ee7bce69f80e81413aa0e40b5, C: "--locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi" }
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; sudo apt-get update -qq; sudo apt-get install -y valgrind > /dev/null
+          for s in $MAIN $F; do git worktree add -q --detach "$RUNNER_TEMP/w-$s" $s; done
+          one() { s=$1; cd "$RUNNER_TEMP/w-$s"; git rev-parse HEAD 'HEAD^{tree}'; cp "$RUNNER_TEMP/probe/page-cost.rs" native/rust/crates/bake-core/tests/zz_cost.rs
+            CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=1 CARGO_TARGET_DIR="$RUNNER_TEMP/t-$s" cargo test --release $C --test zz_cost --no-run --message-format json > build.json 2> build.txt || { grep -A12 '^error' build.txt; exit 1; }
+            cp "$(grep '"zz_cost"' build.json | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 | tail -1)" "$RUNNER_TEMP/bin.$s"; }
+          for s in $MAIN $F; do (one $s); done
+          for c in texts-leaf placed-leaf plain-leaf; do for s in $MAIN $F; do (cd "$RUNNER_TEMP/w-$s"; CASE=$c NODES=1000 FRAMES=20 valgrind --tool=callgrind --collect-atstart=no --callgrind-out-file=$RUNNER_TEMP/o.$c.$s "$RUNNER_TEMP/bin.$s" --nocapture > /dev/null 2>&1) & done; done; wait
+          for c in texts-leaf placed-leaf plain-leaf; do for s in $MAIN $F; do n=$([ $s = $MAIN ] && echo main || echo new); cd "$RUNNER_TEMP/w-$s"
+            callgrind_annotate --auto=no --threshold=97 "$RUNNER_TEMP/o.$c.$s" | grep -E '^ *[0-9,]+ ' | cut -c1-210 | head -34 | sed "s/^/FN $c $n /"
+            callgrind_annotate --auto=yes --threshold=99 "$RUNNER_TEMP/o.$c.$s" > lines.txt; grep -nE 'Auto-annotated source' lines.txt | cut -c1-200 | sed "s/^/SRC $c $n /" | head -40
+            awk '/Auto-annotated source/ {f=$NF} /^ *[0-9][0-9,]* \(/ {v=$1; gsub(",","",v); if (v+0 > 60000) print v, f, substr($0, 1, 170)}' lines.txt | sort -rn | head -60 | sed "s/^/LN $c $n /"; done; done
