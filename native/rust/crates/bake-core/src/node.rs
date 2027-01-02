@@ -149,6 +149,8 @@ pub struct Node {
     /// A hash of the inputs other elements' selectors test on this one (its relational classes,
     /// id, attributes and states); None before its first style pass.
     pub relational_key: Option<u64>,
+    /// The last restyle that asked this node for its name for a change inside it, and how far (`doc/names.rs`).
+    pub(crate) renamed: u64,
     pub scroll_x: f32,
     pub scroll_y: f32,
     /// How far the last layout let a scroll view scroll. Without one, any offset from 0 on was inside. A number is
@@ -197,6 +199,8 @@ pub struct Node {
     // Some controls share a legacy view kind but need distinct native views.
     pub(crate) host_view_args: Option<(bake_host::HostNodeKind, u32)>,
     pub removed: bool,
+    /// The table of names (`doc/references.rs`) has had this node in one of its lists. Without it, nobody looks there.
+    pub(crate) in_references: bool,
 }
 
 impl Node {
@@ -270,6 +274,7 @@ impl Node {
             a11y: A11yProps::default(),
             tab_index: None,
             relational_key: None,
+            renamed: 0,
             scroll_x: 0.0,
             scroll_y: 0.0,
             scroll_limit: (f32::INFINITY, f32::INFINITY),
@@ -300,6 +305,7 @@ impl Node {
             view_attached: false,
             host_view_args: None,
             removed: false,
+            in_references: false,
         }
     }
 
