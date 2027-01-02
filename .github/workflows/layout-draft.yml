@@ -1,0 +1,49 @@
+name: Layout repairs, a draft
+on: { push: { branches: [keep/1755-draft-2] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, MAIN: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, A: b2e12afb39d474cc0e4187126c5febe68e674d35, B: 44f97c7e04e5938dc2107aa198bc580bdf367000, C: "--locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi" }
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable
+          git checkout -q $B; git rev-parse HEAD 'HEAD^{tree}'; git diff --stat $A $B
+      - name: Places
+        run: |
+          P="$RUNNER_TEMP/probe"; O="$RUNNER_TEMP/o"; mkdir -p "$O/sets" "$O/n" "$O/r"; cp "$P"/sets/*.json "$O/sets/"
+          for p in gw ge_mg gb_gs ag gz mz gy ns ra_pp_px ep charts charts_text charts_random edges edge_map; do OUT="$O/sets" python3 "$P/kit/pages/$p.py" > /dev/null; done; SEED=55004 OUT="$O/sets" python3 "$P/kit/pages/edges.py"
+          python3 -c "import json;d=json.load(open('$O/sets/charts-edges-55004.json'));json.dump([p for p in d if p['id']!='d6827'],open('$O/sets/charts-edges2.json','w'))"
+          bash "$P/patch.sh"; cp "$P"/zz_chart.rs "$P"/zz3.rs "$P"/zz_count.rs native/rust/crates/bake-core/tests/
+          cargo test --no-run $C --test zz_chart --test zz3 --test zz_count
+          export P="$O/sets"
+          for s in map edges more edges2 ; do P="$O/sets/charts-$s.json" OUT="$O/n/$s.tsv" cargo test -q $C --test zz_chart > /dev/null; P="$O/sets/charts-$s.json" OUT="$O/n/count-$s.tsv" cargo test -q $C --test zz_count > /dev/null; done
+          for s in charts charts-text charts-random; do P="$O/sets/$s.json" OUT="$O/n/$s.tsv" cargo test -q $C --test zz_chart > /dev/null; done
+          for s in gw ge mg gb gs ag gz gy mz ns ra pp px ep q rd yr rt; do OUT="$O/r" SIDE=new SET=$s cargo test -q $C --test zz3 > /dev/null; done
+          wc -l "$O"/n/* "$O"/r/*; tar cJf "$RUNNER_TEMP/o.txz" -C "$O" n r; sha256sum "$RUNNER_TEMP/o.txz"; echo BEGIN-DATA; base64 -w 30000 "$RUNNER_TEMP/o.txz"; echo END-DATA
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable
+          git checkout -q $B; git rev-parse HEAD 'HEAD^{tree}'
+      - name: All tests of bake-core
+        run: |
+          ZZ="$RUNNER_TEMP/clip-new.txt" cargo test --no-fail-fast $C > all.txt 2>&1 || true; grep -E '^test .*FAILED|^error' all.txt || true; grep '^test result' all.txt | awk '{p+=$4; f+=$6; i+=$8} END {print "ALL passed", p, "failed", f, "ignored", i; exit p == 0}' || { tail -60 all.txt; exit 1; }
+          sed -n '/^failures:/,/^test result/p' all.txt | cut -c1-900 | head -400
+      - name: The new tests on the blocked commit, and the same questions on main
+        if: always()
+        run: |
+          T=native/rust/crates/bake-core/tests; mkdir -p "$RUNNER_TEMP/t"; git checkout -q -f $B; cp $T/{intrinsic_grids,placed_margins,empty_grid_ranges,grid_and_ratio_pages,zz_reuse,zz_clip}.rs "$RUNNER_TEMP/t/"
+          git checkout -q -f $A; git rev-parse HEAD; cp "$RUNNER_TEMP"/t/*.rs $T/; ZZ="$RUNNER_TEMP/clip-a.txt" cargo test --no-fail-fast $C --test intrinsic_grids --test placed_margins --test empty_grid_ranges --test grid_and_ratio_pages --test zz_reuse --test zz_clip > red.txt 2>&1 || true; grep -E '^test |REUSE' red.txt | sed 's/^/RED /'; git checkout -q -f; git clean -fdq native
+          git checkout -q -f $MAIN; git rev-parse HEAD; cp "$RUNNER_TEMP"/t/zz_*.rs $T/; ZZ="$RUNNER_TEMP/clip-main.txt" cargo test --no-fail-fast $C --test zz_reuse --test zz_clip > m.txt 2>&1 || true; grep -E '^test |^error|REUSE' m.txt | sed 's/^/ONMAIN /'
+          P="$RUNNER_TEMP/probe"; O="$RUNNER_TEMP/o"; mkdir -p "$O/sets" "$O/n"; OUT="$O/sets" python3 "$P/kit/pages/edges.py"; OUT="$O/sets" python3 "$P/kit/pages/edge_map.py"; bash "$P/patch.sh"; cp "$P/zz_count.rs" $T/; cargo test --no-run $C --test zz_count; for s in map edges more; do P="$O/sets/charts-$s.json" OUT="$O/n/count-$s.tsv" cargo test -q $C --test zz_count > /dev/null; done
+          cp "$RUNNER_TEMP"/clip-*.txt "$O/n/"; tar cJf "$RUNNER_TEMP/m.txz" -C "$O" n; echo BEGIN-DATA; base64 -w 30000 "$RUNNER_TEMP/m.txz"; echo END-DATA
