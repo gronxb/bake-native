@@ -1,0 +1,38 @@
+name: Errors once
+on:
+  push:
+    branches: ['keep/1744-check-*']
+permissions:
+  contents: read
+jobs:
+  cargo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', persist-credentials: false, fetch-depth: 3 }
+      - run: git rev-parse HEAD; rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Prebuilt hermesc only
+        run: |
+          npm --prefix "$RUNNER_TEMP/tc" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          cp "$RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - run: pnpm check --only js-build --no-cache
+      - name: '1. The checker is built by the first test that needs it'
+        run: |
+          set -o pipefail; [ -z "${BAKE_CSS_LINT-}" ]; found=$(find . "$HOME/.cargo" -name bake-css-lint -type f 2>/dev/null | wc -l); echo "checkers before: $found"; [ "$found" = 0 ]
+          pnpm exec vitest run packages/cli/test/every-error.test.ts packages/cli/test/refused-and-broken.test.ts 2>&1 | grep -vE "^ *at " | tail -70 | cut -c1-300
+      - name: 2. The same with the checker there
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail; find native/rust/target -name bake-css-lint -type f
+          pnpm exec vitest run packages/cli/test/every-error.test.ts packages/cli/test/refused-and-broken.test.ts 2>&1 | grep -vE "^ *at " | tail -70 | cut -c1-300
+      - name: 3. Every changed test and its neighbours, the checker given by path
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail; cp "$(find native/rust/target -path '*release/bake-css-lint' -type f | head -1)" "$RUNNER_TEMP/lint"; rm -rf native/rust/target; export BAKE_CSS_LINT="$RUNNER_TEMP/lint"
+          pnpm exec vitest run $(git diff --name-only HEAD^^ HEAD^ | grep '\.test\.ts$') packages/cli/test/fail-closed.test.ts packages/cli/src/dev 2>&1 | grep -vE "^ *at " | tail -120 | cut -c1-400
+      - name: 4. Types
+        if: ${{ !cancelled() }}
+        run: pnpm check --only typecheck --no-cache
