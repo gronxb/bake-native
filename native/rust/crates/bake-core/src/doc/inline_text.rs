@@ -58,7 +58,8 @@ pub(super) unsafe fn is_paragraph(n: &Node) -> bool {
 }
 
 /// Whether a text is a part of a paragraph that the core places. The paragraph says where its lines stand, so the
-/// `text-align` of a part moves nothing. A box in the line is as wide as its longest line and does not align its text.
+/// `text-align` of a part moves nothing. A box in the line is laid out without a width, so
+/// its text stands at the start.
 pub(super) unsafe fn is_part_of_a_paragraph(n: &Node) -> bool {
     !n.parent.is_null() && (*n.parent).paragraph.as_ref().is_some_and(|p| !p.plain)
 }
