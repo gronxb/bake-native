@@ -1,0 +1,21 @@
+name: Where the layout of a page spends its instructions
+on: { push: { branches: [keep/1723-prof-3] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, MAIN: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, F: cdf000641f0c739206b8f10fc698dfa44a0c29a2, C: "--locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi" }
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; sudo apt-get update -qq; sudo apt-get install -y valgrind > /dev/null
+          for s in $MAIN $F; do git worktree add -q --detach "$RUNNER_TEMP/w-$s" $s; done
+          one() { s=$1; cd "$RUNNER_TEMP/w-$s"; git rev-parse HEAD 'HEAD^{tree}'; cp "$RUNNER_TEMP/probe/page-cost.rs" native/rust/crates/bake-core/tests/zz_cost.rs
+            CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=1 CARGO_TARGET_DIR="$RUNNER_TEMP/t-$s" cargo test --release $C --test zz_cost --no-run --message-format json > build.json 2> build.txt || { grep -A12 '^error' build.txt; exit 1; }
+            cp "$(grep '"zz_cost"' build.json | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 | tail -1)" "$RUNNER_TEMP/bin.$s"; }
+          for s in $MAIN $F; do (one $s); done
+          for c in plain:10 plain-leaf:10 plain-leaf:1000 placed-deep:1000; do for s in $MAIN $F; do (cd "$RUNNER_TEMP/w-$s"; CASE=${c%:*} NODES=${c#*:} FRAMES=20 valgrind --tool=callgrind --collect-atstart=no --callgrind-out-file=$RUNNER_TEMP/o.$c.$s "$RUNNER_TEMP/bin.$s" --nocapture > /dev/null 2>&1) & done; done; wait
+          for c in plain:10 plain-leaf:10 plain-leaf:1000 placed-deep:1000; do for s in $MAIN $F; do callgrind_annotate --auto=no --threshold=100 "$RUNNER_TEMP/o.$c.$s" > "$RUNNER_TEMP/p.$c.$s"; done; python3 .github/probe/parts.py $c "$RUNNER_TEMP/p.$c.$MAIN" "$RUNNER_TEMP/p.$c.$F"; done
