@@ -1,0 +1,40 @@
+# Not for main. Rust tests and the pages of a review: text-align in right-to-left text. Nothing secret, nothing uploaded.
+name: Text align in rtl
+on:
+  push:
+    branches: [keep/text-align-rtl-50]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  BASE: 7b69f46a31eaf34b5210e7f58d33b54fb2ff6e02
+  HEAD_SHA: 05b1b788324052b97322d083f898197f7a3d5536
+defaults:
+  run: { shell: bash }
+jobs:
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 05b1b788324052b97322d083f898197f7a3d5536, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 7b69f46a31eaf34b5210e7f58d33b54fb2ff6e02, path: base, persist-credentials: false }
+      - name: Commits and compiler
+        run: |
+          for d in head base; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable; rustc --version; mkdir -p $RUNNER_TEMP/l; echo "L=$RUNNER_TEMP/l" >> "$GITHUB_ENV"
+      - name: Warnings of the compiler and of clippy, before and after
+        run: |
+          rustup component add clippy > /dev/null 2>&1; cargo clippy --version
+          for d in base head; do (cd $d/native/rust; CARGO_TARGET_DIR=$RUNNER_TEMP/$d cargo clippy --locked -p bake-core -p bake-wasm --all-targets --message-format short > $L/plain-$d.log 2>&1 && x=0 || x=$?; echo "as it is, $d: exit $x"
+            RUSTFLAGS="--cap-lints warn" CARGO_TARGET_DIR=$RUNNER_TEMP/$d cargo clippy --locked -p bake-core -p bake-wasm --all-targets --message-format short > $L/$d.log 2>&1 && x=0 || x=$?; echo $x > $L/$d.exit; grep -E '(warning|error)' $L/$d.log | grep -vE 'generated|could not compile' | sed -E 's/:[0-9]+:[0-9]+:/:/' | sort | uniq -c > $L/$d.txt || true) & done; wait
+          echo "== errors of the parent without the cap"; grep -E 'error' $L/plain-base.log | head -40; echo "== the last lines"; tail -20 $L/plain-head.log
+          for d in base head; do echo "$d: exit $(cat $L/$d.exit), bake-core checked $(grep -c 'Checking bake-core' $L/$d.log) times, $(wc -l < $L/$d.txt) kinds of warnings, $(grep -c 'bake-core/' $L/$d.txt) in bake-core"; [ $(cat $L/$d.exit) = 0 ] && grep -q 'Checking bake-core' $L/$d.log || { tail -20 $L/$d.log; exit 1; }; done
+          echo "== only before (<) and only after (>)"; diff $L/base.txt $L/head.txt || true
+          if diff $L/base.txt $L/head.txt | grep '^>'; then exit 1; fi
