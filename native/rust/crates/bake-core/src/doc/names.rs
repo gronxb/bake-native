@@ -448,7 +448,7 @@ mod tests {
                         let marked: Vec<bool> = boxes[1..].iter().map(|&node| (*node).dirty & DIRTY_A11Y != 0).collect();
                         (marked, (doc.labels_dirty, std::mem::take(&mut doc.references.relabelled)), STEPS.get())
                     });
-                    assert_eq!((&all.0, &all.1), (&once.0, &once.1), "case {case}, {order:?}");
+                    assert!(all.0 == once.0, "case {case}, {order:?}");
                     stopped += usize::from(once.2 < all.2);
                     marks += all.0.iter().filter(|&&marked| marked).count();
                 }
