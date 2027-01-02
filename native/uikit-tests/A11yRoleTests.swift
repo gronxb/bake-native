@@ -106,6 +106,31 @@ final class A11yRoleTests: XCTestCase {
     }
   }
 
+  /// A control is read by the UIKit control in it. When its name goes, that control loses it too, as one that never had a name.
+  func testAControlThatLosesItsNameKeepsNoOldOne() throws {
+    // The core's control kind and role: switch, slider, select, progress bar, spinner.
+    for (name, kind, role) in [("switch", 1, 8), ("slider", 3, 10), ("select", 4, 11), ("progress", 5, 12), ("spinner", 6, 12)] {
+      func make(_ label: String) throws -> (BakeControlContainer, UIView) {
+        let control = BakeControlContainer(frame: CGRect(x: 0, y: 0, width: 80, height: 32))
+        control.applyControl(kind: UInt8(kind), value: "", checked: false, disabled: false, numericValue: 0)
+        _ = apply(role: UInt8(role), flags: 0, label: label, to: control)
+        return (control, try XCTUnwrap(control.subviews.first { $0.isAccessibilityElement }, name))
+      }
+      let never = try make("").1
+      XCTAssertNotEqual(never.accessibilityLabel, "Volume", name)
+      let (control, inner) = try make("Volume")
+      for round in 1...2 {
+        XCTAssertEqual(inner.accessibilityLabel, "Volume", "\(name), round \(round)")
+        _ = apply(role: UInt8(role), flags: 0, label: "", to: control)
+        XCTAssertEqual(inner.accessibilityLabel, never.accessibilityLabel, "\(name), round \(round), without a name")
+        control.applyControl(kind: UInt8(kind), value: "", checked: true, disabled: false, numericValue: 1)
+        XCTAssertEqual(inner.accessibilityLabel, never.accessibilityLabel, "\(name), round \(round), after a new value")
+        _ = apply(role: UInt8(role), flags: 0, label: "Volume", to: control)
+      }
+      XCTAssertTrue(control.subviews.contains { $0 === inner }, "\(name): still the same control")
+    }
+  }
+
   /// A button inside a heading (an accordion trigger in an <h3>) stays an element of its own,
   /// whichever comes first: the heading's props, the button's insertion, or the button's props.
   func testAHeadingWrappingAButtonIsNotALeaf() {
