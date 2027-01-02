@@ -1,0 +1,28 @@
+// node newpages.mjs <folder with <app>-<tree>-<mode>-<flex>.tsv>: the names that a new page of the same content has on both commits, and
+// what Chromium says where they differ. CHROME: the browser, PWREQ: a file beside playwright-core.
+import { createReadStream, readdirSync } from 'node:fs'; import { createInterface } from 'node:readline'; import { createRequire } from 'node:module';
+const dir = process.argv[2]; const { chromium } = createRequire(process.env.PWREQ)('playwright-core');
+const WEB = '*{scrollbar-width:none}body{margin:0;font:16px/20px monospace}#root{display:flex;flex-direction:column;width:320px;position:relative}:where(.V){display:flex;flex-direction:column;box-sizing:border-box}:where(.T){display:block;box-sizing:border-box;white-space:pre-wrap}:where(.T .T){display:inline}';
+const b = await chromium.launch({ headless: true, executablePath: process.env.CHROME }); console.log('Chromium', b.version());
+const pg = await b.newPage({ viewport: { width: 320, height: 480 } }); const c = await pg.context().newCDPSession(pg); await c.send('DOM.enable'); await c.send('Accessibility.enable');
+// A Text with a `for`, or with a press handler and no role, is what the engine takes for a label.
+const build = async (sheet, css, root, nodes) => { await pg.setContent(`<!doctype html><style>${WEB}${css ? sheet : ''}</style><div id=root></div>`); await pg.evaluate(([root, nodes]) => { const r = document.getElementById('root'); r.className = root; r.removeAttribute('id'); const made = []; nodes.forEach(([p, kind, cls, text, press, attrs], i) => {
+  const label = kind === 'Text' && (attrs.for !== undefined || attrs.htmlFor !== undefined || (press && !attrs.role)); const e = document.createElement(kind === 'TextInput' ? 'input' : label ? 'label' : kind === 'Text' ? 'span' : 'div'); e.className = `${{ Text: 'T', View: 'V' }[kind] ?? 'I'} ${cls}`;
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k === 'htmlFor' ? 'for' : k, v); e.dataset.i = i; if (text) e.append(text); made.push(e); (p < 0 ? r : made[p]).append(e); }); }, [root, nodes]); };
+const names = async () => { const { root } = await c.send('DOM.getDocument', { depth: -1 }); const of = new Map(); const walk = (n) => { const a = n.attributes ?? []; for (let k = 0; k < a.length; k += 2) if (a[k] === 'data-i') of.set(n.backendNodeId, +a[k + 1]); (n.children ?? []).forEach(walk); }; walk(root);
+  const { nodes } = await c.send('Accessibility.getFullAXTree'); const out = []; for (const x of nodes) if (of.has(x.backendDOMNodeId)) out[of.get(x.backendDOMNodeId)] = x.ignored ? null : (x.name?.value ?? ''); return out; };
+// The page of the cost run: a group takes its name from a text with a `::before`, in a list that is hidden or not.
+const HEAR = ".gone{display:none}.q::before{content:'new '}.r::before{content:'last '}";
+for (const [list, cls] of [['gone', 'q'], ['gone', 'r'], ['gone', 'p'], ['', 'q']]) { await build(HEAR, true, '', [[-1, 'View', '', null, false, { role: 'group', 'aria-labelledby': 't' }], [-1, 'View', list, null, false, {}], [1, 'View', '', null, false, {}], [2, 'Text', cls, 'text', false, { id: 't' }]]); console.log(`CASE list "${list}", class "${cls}": Chromium says ${JSON.stringify((await names())[0])}`); }
+const lines = (f) => createInterface({ input: createReadStream(f) })[Symbol.asyncIterator]();
+const memo = new Map(); let bad = 0;
+for (const app of ['1', '0']) { const n = { pages: 0, names: 0, differ: 0, 'the change is right': 0, 'main is right': 0, 'both are wrong': 0, 'not in the tree of Chromium': 0 }, shown = {}, kinds = new Set();
+  for (const f of readdirSync(dir).filter((f) => f.startsWith(`${app}-head-`))) { const A = lines(`${dir}/${f}`), B = lines(`${dir}/${f.replace('-head-', '-par-')}`); const { sheet } = JSON.parse((await A.next()).value); if (JSON.parse((await B.next()).value).sheet !== sheet) throw new Error('two sheets');
+    for (;;) { const [x, y] = [await A.next(), await B.next()]; if (x.done || y.done) { if (x.done !== y.done) { console.log(`::error::${f}: not the same number of pages`); bad = 1; } break; }
+      const [page, here] = x.value.split('\t'), [other, main] = y.value.split('\t'); if (page !== other) { console.log(`::error::${f}: two pages at ${page.slice(0, 60)}`); bad = 1; break; }
+      const P = JSON.parse(page), H = JSON.parse(here), M = JSON.parse(main); n.pages++; n.names += H.length; const at = H.map((_, i) => i).filter((i) => H[i] !== M[i]); if (!at.length) continue;
+      const key = JSON.stringify([sheet, ...P.slice(2)]); let says = memo.get(key); if (!says) { await build(sheet, P[2], P[3], P[4]); says = await names(); memo.set(key, says); }
+      for (const i of at) { n.differ++; const s = says[i]; const k = s == null ? 'not in the tree of Chromium' : s.trim() === H[i] ? 'the change is right' : s.trim() === M[i] ? 'main is right' : 'both are wrong'; n[k]++; kinds.add(key); const list = (shown[k] ??= []);
+        if (list.length < (k === 'main is right' ? 40 : 6) && P[4].length <= 8) list.push(`${k}: seed ${P[0]} step ${P[1]} element ${i}: main ${JSON.stringify(M[i])}, change ${JSON.stringify(H[i])}, Chromium ${JSON.stringify(s)}; page class "${P[3]}" ${JSON.stringify(P[4])}`); } } }
+  console.log(`== ${app === '1' ? 'pages that an app can build' : 'all pages'}: ${JSON.stringify(n)}, different pages with such a name ${kinds.size}`); for (const k of ['main is right', 'both are wrong', 'the change is right', 'not in the tree of Chromium']) (shown[k] ?? []).forEach((l) => console.log('  ' + l.slice(0, 900))); if (!n.pages) { console.log('::error::no page'); bad = 1; } }
+await b.close(); process.exitCode = bad;
