@@ -1008,6 +1008,86 @@ fn a_text_that_was_in_a_line_and_hid_is_sent_to_its_own_box() {
     }
 }
 
+/// The same with the part of a line that had a box of its own before. Stylesheets do it all, and they mark no text.
+#[test]
+fn a_part_that_changed_in_its_line_and_hid_is_sent_to_its_own_box() {
+    const BOXES: &str = ".line { display: grid }";
+    type Change = unsafe fn(&mut MockDoc, *mut Node);
+    let changes: [(&str, Change); 2] = [
+        ("another text", |doc, part| unsafe { doc.set_text(part, "new") }),
+        ("another look", |doc, part| unsafe { doc.set_class_list(part, "part new") }),
+    ];
+    for (what, change) in changes {
+        unsafe {
+            let open = |css: &str| {
+                let mut doc = new_doc();
+                doc.set_stylesheet("look", ".new { font-synthesis: none }");
+                doc.set_stylesheet("app.css", css);
+                let root = doc.root;
+                let line = add(&mut doc, root, Tag::Text, "line", "");
+                add(&mut doc, line, Tag::Text, "", "words ");
+                let part = add(&mut doc, line, Tag::Text, "part", "old");
+                (doc, part)
+            };
+            let (mut doc, part) = open(BOXES);
+            doc.commit(SIZE.0, SIZE.1);
+            doc.set_stylesheet("app.css", "");
+            doc.commit(SIZE.0, SIZE.1);
+            change(&mut doc, part);
+            doc.commit(SIZE.0, SIZE.1);
+            for css in [&format!("{BOXES} .part {{ display: none }}"), BOXES] {
+                doc.set_stylesheet("app.css", css);
+                doc.commit(SIZE.0, SIZE.1);
+                let (mut new, part) = open(css);
+                change(&mut new, part);
+                new.commit(SIZE.0, SIZE.1);
+                assert_eq!(on_screen(&doc), on_screen(&new), "{what}, {css}");
+            }
+        }
+    }
+}
+
+/// An inline-block is no part of the line that its box underlines. As an item of a flex or grid box it is a block, which
+/// gets the line (CSS Text Decoration 3 §2.1, CSS Display 3 §2.7).
+#[test]
+fn a_text_is_underlined_with_its_box_while_it_is_an_item() {
+    for child in ["inline-block", "inline-flex"] {
+        for items in ["flex", "inline-flex", "grid"] {
+            for by_class in [true, false] {
+                unsafe {
+                    let css = format!(
+                        ".box {{ display: block; text-decoration: underline }} .items {{ display: {items} }} .part {{ display: {child} }}"
+                    );
+                    let show = |doc: &mut MockDoc, holder, is_items: bool| {
+                        if by_class {
+                            doc.set_class_list(holder, if is_items { "box items" } else { "box" });
+                        } else {
+                            let style = format!("display: {items}");
+                            doc.set_attr(holder, "style", is_items.then_some(style.as_str()));
+                        }
+                        doc.commit(SIZE.0, SIZE.1);
+                    };
+                    let open = |is_items| {
+                        let mut doc = new_doc();
+                        doc.set_stylesheet("app.css", &css);
+                        let root = doc.root;
+                        let holder = add(&mut doc, root, Tag::View, "box", "");
+                        add(&mut doc, holder, Tag::Text, "part", "words");
+                        show(&mut doc, holder, is_items);
+                        (doc, holder)
+                    };
+                    let (mut doc, holder) = open(false);
+                    assert_ne!(on_screen(&doc), on_screen(&open(true).0), "SETUP: the line shows, {child} in {items}");
+                    for is_items in [true, false, true] {
+                        show(&mut doc, holder, is_items);
+                        assert_eq!(on_screen(&doc), on_screen(&open(is_items).0), "{child} in {items}, by class {by_class}, items {is_items}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// A hidden part with boxes in it keeps the line from being one text. It stays hidden when they become text.
 #[test]
 fn a_hidden_part_makes_its_line_one_text() {

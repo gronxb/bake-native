@@ -2,13 +2,12 @@
 use super::*;
 
 impl ParagraphState {
-    /// Forgets each remembered node that `left` names, and asks for a new layout if there is one.
+    /// Forgets each remembered node that `left` names. Its old parent is marked, which gives this text a new layout.
     unsafe fn forget(&mut self, left: impl Fn(*mut Node) -> bool) {
         let boxes = self.boxes.iter_mut().map(|(node, _)| node);
         for node in boxes.chain(self.runs.iter_mut().map(|run| &mut run.node)) {
             if !node.is_null() && left(*node) {
                 *node = std::ptr::null_mut();
-                self.refresh = true;
             }
         }
     }
