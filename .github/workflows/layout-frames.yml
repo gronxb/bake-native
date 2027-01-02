@@ -1,0 +1,35 @@
+name: Stack frames of one grid level
+on: { push: { branches: [keep/bakery4-frames-1] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, CARGO_PROFILE_RELEASE_STRIP: none, A: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, B: 231abff1d7151b4d93a92396c3cc596183ee2426 }
+jobs:
+  frames:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; which gdb || { sudo apt-get update -qq; sudo apt-get install -y gdb > /dev/null; }
+          for v in main new no26 no27 none; do
+            s=$([ $v = main ] && echo $A || echo $B); git checkout -q -f $s; T=native/rust/vendor/taffy/src
+            case $v in no26|none) perl -0pi -e 's/if is_open \{ empty_grid_tracks\(self, node, inputs\) \} else \{ Size::ZERO \}/if is_open { Size::ZERO } else { Size::ZERO }/' $T/tree/taffy_tree.rs;; esac
+            case $v in no27|none) perl -0pi -e 's/(let sum = columns\.iter\(\)[^;]*;\n)/$1        if true { break sum; }\n/' $T/compute/grid/mod.rs;; esac
+            echo "VARIANT $v $(git rev-parse HEAD) files changed $(git diff --name-only | wc -l)"
+            for x in "$RUNNER_TEMP"/probe/$v-*.patch; do [ -f "$x" ] && git apply "$x"; done
+            cp "$RUNNER_TEMP/probe/stack.rs" native/rust/crates/bake-core/tests/zz_stack.rs
+            cargo test --release --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_stack --no-run --message-format json | grep '"zz_stack"' | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 | tail -1 > exe; e=$(cat exe); test -x "$e"
+            for k in grid block flex; do echo "KIND $v $k"; KIND=$k DEPTH=3000 STACK=1048576 gdb -q -batch -x "$RUNNER_TEMP/probe/frames_gdb.py" --args "$e" --nocapture 2>&1 | grep -E '^FRAME|rror' || true; done
+            python3 - "$e" $v <<'P'
+          import os,subprocess,sys
+          e,v=sys.argv[1:]
+          for kind in ('grid','grid-fr'):
+              for stack in (512<<10,1<<20):
+                  ok=lambda d:f'LAID OUT {kind} {d}\n' in subprocess.run([e,'--nocapture'],env={**os.environ,'KIND':kind,'DEPTH':str(d),'STACK':str(stack)},capture_output=True,text=True).stdout
+                  lo,hi=1,1000
+                  while hi-lo>1:
+                      m=(lo+hi)//2; lo,hi=(m,hi) if ok(m) else (lo,m)
+                  print('DEEP',v,kind,stack>>10,lo)
+          P
+            rm native/rust/crates/bake-core/tests/zz_stack.rs; done
