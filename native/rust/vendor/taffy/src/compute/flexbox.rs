@@ -473,7 +473,7 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
         && !constants.is_wrap
         && known_dimensions.width.is_none()
         && inputs.axis != RequestedAxis::Horizontal
-        && (crate::on(b'2') && has_item_with_ratio(tree, node) || crate::on(b'X') && has_percent_margin_inside(tree, node))
+        && (crate::on(b'2') && has_item_with_ratio(tree, node) || crate::on(b'X') && has_percent_margin_inside(tree, node) && !(crate::on(b'T') && has_item_with_ratio(tree, node)))
     {
         let measure = LayoutInput { run_mode: RunMode::ComputeSize, axis: RequestedAxis::Horizontal, ..inputs };
         let width = compute_preliminary(tree, node, measure).size.width;
@@ -1200,6 +1200,7 @@ fn determine_flex_base_size(
                 ckd.cross(dir).maybe_clamp(transferred_min_size.cross(dir), transferred_max_size.cross(dir)),
             );
             if child.align_self == AlignSelf::STRETCH
+                && !(crate::on(b'O') && !dir.is_row() && child.aspect_ratio.is_some() && child.size_style.width.tag() == CompactLength::FIT_CONTENT_TAG)
                 && keyword_cross_space.is_none()
                 && !child.margin_is_auto.cross_start(constants.dir)
                 && !child.margin_is_auto.cross_end(constants.dir)
@@ -1445,7 +1446,8 @@ fn determine_flex_base_size(
         child.fit_content_min_main_size = match content_based_minimum {
             // Flexbox §9.9.3: a definite preferred size contributes even when
             // the content alone is narrower (e.g. a fixed-width price column).
-            Some(content) => child.size.main(dir).unwrap_or(content)
+            Some(content) => child.size.main(dir)
+                .unwrap_or(if crate::on(b'J') && dir.is_row() && flex_basis_style.is_auto() && child.size_style.width.tag() == CompactLength::MAX_CONTENT_TAG { child.flex_basis } else { content })
                 .maybe_clamp(child.min_size.main(dir), child.max_size.main(dir)),
             None => child.resolved_minimum_main_size,
         };
