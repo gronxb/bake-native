@@ -1,0 +1,32 @@
+name: First screen alone
+on:
+  push:
+    branches: ['keep/1745-types-*']
+permissions:
+  contents: read
+jobs:
+  run:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [js]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 3 }
+      - run: git log -3 --format=%H; rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Prebuilt hermesc
+        run: |
+          npm --prefix "$RUNNER_TEMP/tc" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          cp "$RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/hermesc"; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - run: pnpm check --only js-build --no-cache
+      - name: Types and rules
+        if: matrix.part == 'js'
+        env: { BAKE_CHECK_BASE: HEAD^^ }
+        run: pnpm check --only typecheck,rules --no-cache
