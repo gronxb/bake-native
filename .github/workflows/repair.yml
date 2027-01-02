@@ -1,0 +1,43 @@
+# Not for main. Tests of two changes in one tree. Nothing secret.
+name: Names and unchanged texts in one tree
+on:
+  push:
+    branches: [keep/1728-containers-names1]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  both:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 7865e705422112509e0c973f7e8e45b61007fb2d, path: both, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 52d32b6a0426244e50b6c9b1ebe4e6d5033e7c6b, path: names, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 80e72797536016525403831d08033daa25d43ff1, path: alone, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - name: The commits
+        run: |
+          for d in both names alone main; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C both rev-parse HEAD)" = 7865e705422112509e0c973f7e8e45b61007fb2d
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          mkdir -p "$RUNNER_TEMP/logs"; { echo "L=$RUNNER_TEMP/logs"; echo "P=$PWD/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+      - name: The smallest pages that the names alone make wrong
+        run: |
+          build() { cp $P/rv_seq.rs $1/native/rust/crates/bake-core/tests/; (cd $1/native/rust; CARGO_TARGET_DIR="$T/p-$1" CARGO_BUILD_BUILD_DIR="$T/p-$1" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq > "$T/b-$1.txt" 2>&1 || { grep -E "^error" -A12 "$T/b-$1.txt"; exit 1; }); cp "$(find "$T/p-$1" -type f -perm -u+x -name "rv_seq-*" ! -name '*.d' | head -1)" "$T/seq-$2"; }
+          build names head; build main parent; sha256sum "$T"/seq-*
+          RV_ASK=1 bash $P/states.sh names "901500:500 902000:500 903000:500 904000:1000 909000:1000 918500:500 947000:500"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: both, path: '${{ runner.temp }}/logs', retention-days: 7 }
