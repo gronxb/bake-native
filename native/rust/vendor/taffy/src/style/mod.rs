@@ -1425,7 +1425,7 @@ impl<S: CheapCloneStr> FlexboxItemStyle for Style<S> {
         self.bake_unclamped_baseline
     }
     fn is_plain_grid(&self) -> Option<bool> {
-        let fits = |track: &TrackSizingFunction| !track.max_sizing_function().uses_percentage();
+        let fits = |track: &TrackSizingFunction| !track.max_sizing_function().uses_percentage() && (crate::on(b'V') || !track.min_sizing_function().uses_percentage());
         match self.display {
             Display::Block => Some(true),
             Display::Grid => Some(self.grid_template_columns.iter().all(|track| match track {
