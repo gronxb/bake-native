@@ -35,6 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { overlapsStyle } from '@bake-native/core/host';
 import { primitiveName, primitiveTags } from '../src/native-primitives.js';
 import { aliasEdits, intrinsicComponent, type PrimitiveUse } from './primitive-aliases.ts';
+import { asFragments } from './refused-tags.ts';
 
 // Renderer templates implement the primitives with real DOM controls on the web.
 const rendererSource = fileURLToPath(new URL('../src/', import.meta.url)).replaceAll('\\', '/');
@@ -265,9 +266,21 @@ function omittedOnTarget(attr: any, target: string): boolean {
   );
 }
 
+function report(error: Error, refuse?: Authoring['refuse']): void {
+  if (!refuse) throw error;
+  refuse(error);
+}
+
 interface Authoring {
   warn?: (message: string) => void;
-  checkCss?: (css: string) => void;
+  /** `css` stands at `offset` of `source`. */
+  checkCss?: (css: string, source: string, offset: number) => void;
+  /** Takes each refused place, so that one build reports them all. Without it the first one is thrown. */
+  refuse?: (error: Error) => void;
+  /** For an analysis only: `View` and `Text` become elements in a file with a `<style>` too, as without one. */
+  ignoreStyles?: boolean;
+  /** Compiles the result, or throws. With `refuse`: the compiler stops at its first error, which can be a refused tag. */
+  compile?: (code: string) => unknown;
 }
 
 type ScopedNamespace = { source: string; components: ReadonlySet<string> };
@@ -316,7 +329,7 @@ function analyzeViews(
   program: any,
   target?: string,
   hostMarkup = false,
-  app?: Authoring & { file: string; code: string },
+  app?: Authoring & { file: string; code: string; refused: any[] },
 ) {
   const hostProps: { primitive: string; attrs: any[] }[] = [];
   function recordBindings(opening: any, primitive?: string) {
@@ -407,8 +420,8 @@ function analyzeViews(
     }
     // A scoped `<style>` block (the parser's own node for it).
     if (n.type === 'JSXStyleElement') {
-      app?.checkCss?.(n.css);
-      scoped = true;
+      app?.checkCss?.(n.css, app.code, app.code.indexOf(n.css, n.start));
+      scoped = !app?.ignoreStyles;
       return;
     }
     if (n.type === 'JSXElement' && n.openingElement?.name?.type === 'JSXIdentifier') {
@@ -418,7 +431,10 @@ function analyzeViews(
       const name = n.openingElement.name.name;
       if (app && /^[a-z]/.test(name)) {
         const issue = authoringIssue(name, inSvg);
-        if (issue) throw authoringError(issue, app.file, app.code, n.start);
+        if (issue) {
+          report(authoringError(issue, app.file, app.code, n.start, n.start), app.refuse);
+          app.refused.push(n);
+        }
       }
       const tag = tags.get(name);
       if (!inSvg)
@@ -483,9 +499,10 @@ function analyzeViews(
   visit(program);
   if (app && hostProps.length) {
     const issues = elementRefIssues(program, new Set(), [], undefined, undefined, hostProps, target);
-    const [first, ...more] = issues.map((issue) => authoringError(issue, app.file, app.code, issue.start));
+    const errors = issues.map((issue) => authoringError(issue, app.file, app.code, issue.start, null));
+    if (app.refuse) errors.forEach(app.refuse);
     // A plugin can throw one error only: it carries the others of this file for the report.
-    if (first) throw Object.assign(first, { more });
+    else if (errors.length) throw Object.assign(errors[0], { more: errors.slice(1) });
   }
   const hosts: { element: any; component: ViewComponent }[] = [];
   const aliases: PrimitiveUse[] = svgAliases;
@@ -529,12 +546,34 @@ export function lowerViews(
   markWebViews = false,
   authoring: Authoring | null = {},
 ): { code: string; count: number } | null {
+  const refused: any[] = [];
+  const lowered = lower(code, file, target, markWebViews, authoring, refused);
+  if (!refused.length || !authoring?.compile) return lowered;
+  try {
+    authoring.compile(lowered?.code ?? code);
+    return lowered;
+  } catch {
+    // Without the refused tags the compiler says only what else is wrong in this file.
+    const rest = asFragments(code, refused);
+    const { ignoreStyles } = authoring;
+    return lower(rest, file, target, markWebViews, { refuse() {}, ignoreStyles }, []) ?? { code: rest, count: 0 };
+  }
+}
+
+function lower(
+  code: string,
+  file: string,
+  target: string,
+  markWebViews: boolean,
+  authoring: Authoring | null,
+  refused: any[],
+): { code: string; count: number } | null {
   if (!code.includes('<') || file.endsWith('.web.tsrx')) return null;
   const parsed = parseSync(file, code, { lang: 'tsrx' });
   if (parsed.errors?.length) return null;
   const path = file.replaceAll('\\', '/');
   const hostMarkup = authoring === null || path.startsWith(rendererSource);
-  const app = !hostMarkup && authoring ? { ...authoring, file, code } : undefined;
+  const app = !hostMarkup && authoring ? { ...authoring, file, code, refused } : undefined;
   const { hosts, aliases, omitted, scopedElements } = analyzeViews(parsed.program, target, hostMarkup, app);
   if (!hosts.length && !aliases.length && !omitted.length && !scopedElements.length) return null;
   const kind = target === 'web' ? 'web' : 'native';
@@ -546,7 +585,7 @@ export function lowerViews(
     const value = (type.value?.expression ?? type.value)?.value;
     if (value === 'text') continue;
     const [issue] = checkElement('input', [['type', value ?? null]], [], target);
-    throw authoringError(issue, file, code, type.start);
+    report(authoringError(issue, file, code, type.start, element.start), authoring?.refuse);
   }
   const edits = aliasEdits(aliases, code, parsed.program, scopedElements);
   for (const attr of omitted)

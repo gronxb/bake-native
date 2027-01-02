@@ -1,4 +1,4 @@
-// expect: element-track
+// expect: element-track, view-prop-unknown
 // <track>: text tracks (captions) are not rendered on native targets.
 import { View } from '@bake-native/octane';
 export function App() @{

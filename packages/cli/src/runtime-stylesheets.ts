@@ -1,7 +1,7 @@
 // Refuses app code that adds a stylesheet to a native screen while it runs: the build checks every
 // stylesheet it can see, and this is the one way around it.
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   lineStartsOf,
   mayRegisterStylesheet,
@@ -13,7 +13,7 @@ import {
   type StylesheetLinks,
   type ValueOrigin,
 } from '@bake-native/compiler';
-import { type BuildFinding, realpathOr } from './build-checks.ts';
+import { type BuildFinding, namesIn, realpathOr } from './build-checks.ts';
 
 /** The name of the package `file` belongs to. */
 function owner(file: string): string | undefined {
@@ -52,6 +52,7 @@ async function addsStylesheet(from: ValueOrigin, importer: string, resolve: Reso
 }
 
 export function runtimeStylesheets(root: string) {
+  const nameOf = namesIn(root);
   const errors: BuildFinding[] = [];
   return {
     errors,
@@ -77,7 +78,7 @@ export function runtimeStylesheets(root: string) {
             if (!(await addsStylesheet(from, id, resolve))) continue;
             const line = starts.filter((at) => at <= start).length;
             errors.push({
-              file: relative(root, id).replaceAll('\\', '/'),
+              file: nameOf(id),
               line,
               column: start - starts[line - 1] + 1,
               id: 'css-runtime-stylesheet',

@@ -36,7 +36,7 @@ for (const target of ['ios', 'web']) {
     const sheet = join(root, 'src', 'theme.css');
     for (const tag of SUPPORT.elements.authoring) {
       assert.throws(() => css(`${tag} {}`, sheet), {
-        message: `${sheet}:1: ${tag} is a primitive, use a class selector.`,
+        message: `${tag} is a primitive, use a class selector (css-primitive-selector).`,
       });
       const rule = `@media (width > 1px) { .page > :is(.other, ${tag}:hover) { color: red } }`;
       assert.throws(() => css(rule, sheet), /use a class selector/);
