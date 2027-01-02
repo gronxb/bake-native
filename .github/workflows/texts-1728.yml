@@ -1,0 +1,47 @@
+name: Texts of one exact commit
+on:
+  push:
+    branches: ['keep/1748-v3-same']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  RUST_MIN_STACK: 67108864
+defaults:
+  run: { shell: bash }
+jobs:
+  same0:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '59045af1e2798d55ca67d3cbb56498fa004c2fa2', path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'f1a3c5e1b962d89f947c9a810586e727cb45152d', path: new, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mine, persist-credentials: false }
+      - name: Run
+        run: |
+          W=$PWD; T=$RUNNER_TEMP; L=$T/logs; mkdir -p "$L"; export W T L
+          test "$(git -C main rev-parse HEAD)" = 59045af1e2798d55ca67d3cbb56498fa004c2fa2; echo "main $(git -C main rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C new rev-parse HEAD)" = f1a3c5e1b962d89f947c9a810586e727cb45152d; echo "new $(git -C new rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          bash mine/probe/kinds.sh 21000000 main
+  same1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '59045af1e2798d55ca67d3cbb56498fa004c2fa2', path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'f1a3c5e1b962d89f947c9a810586e727cb45152d', path: new, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mine, persist-credentials: false }
+      - name: Run
+        run: |
+          W=$PWD; T=$RUNNER_TEMP; L=$T/logs; mkdir -p "$L"; export W T L
+          test "$(git -C main rev-parse HEAD)" = 59045af1e2798d55ca67d3cbb56498fa004c2fa2; echo "main $(git -C main rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C new rev-parse HEAD)" = f1a3c5e1b962d89f947c9a810586e727cb45152d; echo "new $(git -C new rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          bash mine/probe/kinds.sh 22000000 main
