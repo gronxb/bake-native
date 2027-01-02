@@ -1,0 +1,43 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-17k']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  bytes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '4151fe59d92213c9340a75341d203a64fd1870c3', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker of each side, hermesc of the published toolchain
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = '4151fe59d92213c9340a75341d203a64fd1870c3'; test "$(git -C parent rev-parse HEAD)" = '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'; git -C head update-ref refs/remotes/origin/main '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; done
+          for d in head parent; do (cd $d; cargo build --locked --release --manifest-path $PWD/native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1); echo "LINT_$d=$(ls $PWD/$d/native/rust/target/*/release/bake-css-lint)" >> "$GITHUB_ENV"; done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Same bytes of every example app, four lanes
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail; ALL="app app/landing-counter bench bench-scroll bench/signals binary-fetch binary-fetch/react bouncing-balls bouncing-balls/react brownfield-embed brownfield-embed/react brownfield-embed/stack codex-relay drag-card drag-card/react element-api element-api/react fetch fetch-redirect frame-prefetch holo-cards holo-cards/react images inspect keyboard keyboard/react masonry-list masonry-list/react native-view navigation navigation/react norrow norrow/react offer-carousel offer-carousel/react pretext pretext/react product-detail react-coin-list react-shadcn-base rn-migration router router/react scheme-auth shadcn showcase showcase/react streaming-chat streaming-chat/react stress-views stress-views/react swift-ui tabs tabs/react transitions ui ui-sdk-showcase ui-sdk-showcase/react ui/react video video/react web-worker webgpu websocket zz-imports"; export ALL; MUT=1 APPS="tabs tabs/react" LANES=2 node $P/bytes3.mjs $L 2>&1 | tee $L/bytes-all.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-bytesk, path: '${{ runner.temp }}/logs', retention-days: 7 }
