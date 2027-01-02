@@ -47,6 +47,7 @@ import { jsxRuntime } from './host-calls.ts';
 export { hostCalls } from './host-calls.ts';
 import { checkReactList } from './react-list-check.ts';
 import { createReactDomStubs } from './react-dom-stubs.ts';
+import { moduleNames } from './chunk-sources.ts';
 import { hasMemberTag, namesEveryComponent } from './jsx-tags.ts';
 import { instrumentCheckedHost, type CheckedHostEdit } from './checked-host-instrument.ts';
 export * from '../src/primitives.contract.js';
@@ -599,11 +600,14 @@ const reactCheckSourceCache = new Map<
   { errors: any[]; styles: any[]; views: string[]; events: string[]; viewLocations: [string, any][] }
 >();
 
-export function reactChecks(root, target, catalog = []) {
+/** `windows`: names of files that differ in case alone are the same file. */
+export function reactChecks(root, target, catalog = [], windows = process.platform === 'win32') {
   root = realpathSync(root);
   const recognizeView = reactViewWrapper(root, catalog);
   const result = { errors: [], styles: [], views: new Set(), events: new Set(), viewLocations: new Map() };
   const wrappers = new Map();
+  // The name of each module that the bundler gave to `transform`. To ask it for them again is a call into Rust.
+  const ids = new Set<string>();
   const isReactInternal = (p: string) =>
     ownModule(p) || /\/node_modules\/(?:react|react-dom|react-reconciler|scheduler)\//.test(p);
   const reactDomStubs = createReactDomStubs({ root, adapter, isInternal: isReactInternal });
@@ -632,6 +636,7 @@ export function reactChecks(root, target, catalog = []) {
         },
       },
       handler(code, id) {
+        ids.add(id);
         const view = recognizeView(id, code);
         if (view) wrappers.set(id, view);
         const path = id.replaceAll('\\', '/');
@@ -680,6 +685,7 @@ export function reactChecks(root, target, catalog = []) {
       // A bundle of one chunk per module (bake dev) has chunks with no source: the bundler's own helpers.
       if (chunks.length && !chunks.some((chunk) => chunk.map))
         throw new Error('React native capability validation requires Vite source maps. Build with the Bake CLI.');
+      const named = moduleNames(ids, windows);
       for (const chunk of chunks) {
         const { map } = chunk;
         if (!map) continue;
@@ -691,7 +697,7 @@ export function reactChecks(root, target, catalog = []) {
           }
         for (const [id, points] of bySource) {
           const source = map.sourcesContent?.[id],
-            path = resolve(dirname(join(options.dir, chunk.fileName)), map.sources[id]);
+            path = named(resolve(dirname(join(options.dir, chunk.fileName)), map.sources[id]));
           const isJsxFile = /\.[jt]sx$/.test(path);
           if (
             !source ||
@@ -718,7 +724,7 @@ export function reactChecks(root, target, catalog = []) {
             }
             return offsets[lo] < end;
           };
-          const wrapper = wrappers.get(normalized);
+          const wrapper = wrappers.get(path);
           if (wrapper) {
             const { program } = parseSync(path, source);
             walk(program, (node) => {
@@ -734,7 +740,7 @@ export function reactChecks(root, target, catalog = []) {
             });
           } else {
             const relFile = relative(root, path).replaceAll('\\', '/');
-            const viewImportsMap = imports.get(normalized);
+            const viewImportsMap = imports.get(path);
             const checkKey = createHash('sha256')
               .update(
                 `${target}\0${adapterUI ? 1 : 0}\0${relFile}\0${source}\0${offsets.join(',')}\0${viewImportsMap?.cacheKey ?? ''}`,
