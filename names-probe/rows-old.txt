@@ -1,0 +1,424 @@
+size own 1145/0/1 want "61x60" head "61x40" double true
+size own 1145/5/1 want "61x60" head "61x40" double true
+size own 1145/6/1 want "61x60" head "61x40" double true
+size own-baked 1145/0/1 want "61x60" head "61x40" double true
+size own-baked 1145/5/1 want "61x60" head "61x40" double true
+size own-baked 1145/6/1 want "61x60" head "61x40" double true
+host own 1768/1/2 want "word" head "word *" double false
+host own-baked 1768/1/2 want "word" head "word *" double false
+host own 1769/1/2 want "word" head "word *" double false
+host own-baked 1769/1/2 want "word" head "word *" double false
+host own 1828/1/2 want "word" head "word *" double false
+host own-baked 1828/1/2 want "word" head "word *" double false
+host own 1829/1/2 want "word" head "word *" double false
+host own-baked 1829/1/2 want "word" head "word *" double false
+host own 1888/1/2 want "word" head "word *" double false
+host own-baked 1888/1/2 want "word" head "word *" double false
+host own 1889/1/2 want "word" head "word *" double false
+host own-baked 1889/1/2 want "word" head "word *" double false
+size own 2069/0/1 want "24.03x60" head "18x60" double true
+size own 2069/1/1 want "24.03x60" head "18x60" double true
+size own 2069/2/1 want "24.03x60" head "18x60" double true
+size own 2069/3/1 want "24.03x60" head "18x60" double true
+size own 2069/4/1 want "24.03x60" head "18x60" double true
+size own-baked 2069/0/1 want "24.03x60" head "18x60" double true
+size own-baked 2069/1/1 want "24.03x60" head "18x60" double true
+size own-baked 2069/2/1 want "24.03x60" head "18x60" double true
+size own-baked 2069/3/1 want "24.03x60" head "18x60" double true
+size own-baked 2069/4/1 want "24.03x60" head "18x60" double true
+size own 2237/1/1 want "18.03x20" head "12x20" double true
+size own 2237/2/1 want "18.03x20" head "12x20" double true
+size own 2237/3/1 want "18.03x20" head "12x20" double true
+size own-baked 2237/1/1 want "18.03x20" head "12x20" double true
+size own-baked 2237/2/1 want "18.03x20" head "12x20" double true
+size own-baked 2237/3/1 want "18.03x20" head "12x20" double true
+size own 2241/3/0 want "384x40" head "384x20" double true
+size own 2241/4/0 want "384x40" head "384x20" double true
+size own-baked 2241/3/0 want "384x40" head "384x20" double true
+size own-baked 2241/4/0 want "384x40" head "384x20" double true
+size own 2249/2/3 want "384x60" head "384x40" double true
+size own-baked 2249/2/3 want "384x60" head "384x40" double true
+size own 2273/4/0 want "384x40" head "384x22" double true
+size own-baked 2273/4/0 want "384x40" head "384x22" double true
+size own 2311/2/0 want "384x68" head "384x48" double true
+size own 2311/2/4 want "384x68" head "384x48" double true
+size own-baked 2311/2/0 want "384x68" head "384x48" double true
+size own-baked 2311/2/4 want "384x68" head "384x48" double true
+size own 2322/0/1 want "208x40" head "208x22" double false
+size own-baked 2322/0/1 want "208x40" head "208x22" double false
+size own 2336/1/0 want "384x40" head "384x22" double true
+size own 2336/2/0 want "384x40" head "384x22" double true
+size own 2336/3/0 want "384x40" head "384x22" double true
+size own 2336/4/0 want "384x40" head "384x22" double true
+size own-baked 2336/1/0 want "384x40" head "384x22" double true
+size own-baked 2336/2/0 want "384x40" head "384x22" double true
+size own-baked 2336/3/0 want "384x40" head "384x22" double true
+size own-baked 2336/4/0 want "384x40" head "384x22" double true
+size own 2342/0/0 want "384x60" head "384x40" double true
+size own 2342/0/1 want "36.03x60" head "36x40" double false
+size own 2342/1/0 want "384x60" head "384x40" double true
+size own 2342/1/1 want "36.03x60" head "36x40" double false
+size own 2342/4/0 want "384x60" head "384x40" double true
+size own 2342/4/1 want "36.05x60" head "36x40" double false
+size own-baked 2342/0/0 want "384x60" head "384x40" double true
+size own-baked 2342/0/1 want "36.03x60" head "36x40" double false
+size own-baked 2342/1/0 want "384x60" head "384x40" double true
+size own-baked 2342/1/1 want "36.03x60" head "36x40" double false
+size own-baked 2342/4/0 want "384x60" head "384x40" double true
+size own-baked 2342/4/1 want "36.05x60" head "36x40" double false
+size own 2376/0/0 want "384x60" head "384x40" double true
+size own 2376/0/4 want "0x60" head "0x40" double false
+size own 2376/1/0 want "384x60" head "384x40" double true
+size own 2376/1/4 want "0x60" head "0x40" double false
+size own 2376/2/0 want "384x60" head "384x40" double true
+size own 2376/2/4 want "0x60" head "0x40" double false
+size own 2376/3/1 want "384x60" head "384x40" double true
+size own 2376/4/1 want "384x60" head "384x40" double true
+size own-baked 2376/0/0 want "384x60" head "384x40" double true
+size own-baked 2376/0/4 want "0x60" head "0x40" double false
+size own-baked 2376/1/0 want "384x60" head "384x40" double true
+size own-baked 2376/1/4 want "0x60" head "0x40" double false
+size own-baked 2376/2/0 want "384x60" head "384x40" double true
+size own-baked 2376/2/4 want "0x60" head "0x40" double false
+size own-baked 2376/3/1 want "384x60" head "384x40" double true
+size own-baked 2376/4/1 want "384x60" head "384x40" double true
+size own 2390/0/2 want "24.05x28" head "18x28" double true
+size own 2390/0/4 want "24.05x20" head "18x20" double true
+size own 2390/1/2 want "24.05x28" head "18x28" double true
+size own 2390/1/4 want "24.05x20" head "18x20" double true
+size own 2390/2/2 want "24.05x28" head "18x28" double true
+size own 2390/2/4 want "24.05x20" head "18x20" double true
+size own 2390/3/2 want "24.05x28" head "18x28" double true
+size own 2390/3/4 want "24.05x20" head "18x20" double true
+size own 2390/4/2 want "24.05x28" head "18x28" double true
+size own 2390/4/4 want "24.05x20" head "18x20" double true
+size own-baked 2390/0/2 want "24.05x28" head "18x28" double true
+size own-baked 2390/0/4 want "24.05x20" head "18x20" double true
+size own-baked 2390/1/2 want "24.05x28" head "18x28" double true
+size own-baked 2390/1/4 want "24.05x20" head "18x20" double true
+size own-baked 2390/2/2 want "24.05x28" head "18x28" double true
+size own-baked 2390/2/4 want "24.05x20" head "18x20" double true
+size own-baked 2390/3/2 want "24.05x28" head "18x28" double true
+size own-baked 2390/3/4 want "24.05x20" head "18x20" double true
+size own-baked 2390/4/2 want "24.05x28" head "18x28" double true
+size own-baked 2390/4/4 want "24.05x20" head "18x20" double true
+size own 2402/3/0 want "384x168" head "384x148" double true
+size own 2402/4/0 want "384x168" head "384x148" double true
+size own-baked 2402/3/0 want "384x168" head "384x148" double true
+size own-baked 2402/4/0 want "384x168" head "384x148" double true
+size own 2428/3/1 want "61x60" head "61x40" double true
+size own-baked 2428/3/1 want "61x60" head "61x40" double true
+size own 2435/0/0 want "384x68" head "384x48" double true
+size own 2435/0/4 want "0x68" head "0x48" double false
+size own 2435/0/5 want "8x68" head "8x48" double false
+size own 2435/1/0 want "384x68" head "384x48" double true
+size own 2435/1/4 want "0x68" head "0x48" double false
+size own 2435/1/5 want "8x68" head "8x48" double false
+size own 2435/2/0 want "384x68" head "384x48" double true
+size own 2435/2/4 want "0x68" head "0x48" double false
+size own 2435/2/5 want "8x68" head "8x48" double false
+size own 2435/3/4 want "0x68" head "0x48" double false
+size own 2435/3/5 want "8x68" head "8x48" double false
+size own-baked 2435/0/0 want "384x68" head "384x48" double true
+size own-baked 2435/0/4 want "0x68" head "0x48" double false
+size own-baked 2435/0/5 want "8x68" head "8x48" double false
+size own-baked 2435/1/0 want "384x68" head "384x48" double true
+size own-baked 2435/1/4 want "0x68" head "0x48" double false
+size own-baked 2435/1/5 want "8x68" head "8x48" double false
+size own-baked 2435/2/0 want "384x68" head "384x48" double true
+size own-baked 2435/2/4 want "0x68" head "0x48" double false
+size own-baked 2435/2/5 want "8x68" head "8x48" double false
+size own-baked 2435/3/4 want "0x68" head "0x48" double false
+size own-baked 2435/3/5 want "8x68" head "8x48" double false
+size own 2448/0/0 want "384x128" head "384x108" double true
+size own 2448/0/1 want "384x108" head "384x88" double true
+size own 2448/1/0 want "384x128" head "384x108" double true
+size own 2448/1/1 want "384x108" head "384x88" double true
+size own 2448/2/0 want "384x128" head "384x108" double true
+size own 2448/2/1 want "384x108" head "384x88" double true
+size own-baked 2448/0/0 want "384x128" head "384x108" double true
+size own-baked 2448/0/1 want "384x108" head "384x88" double true
+size own-baked 2448/1/0 want "384x128" head "384x108" double true
+size own-baked 2448/1/1 want "384x108" head "384x88" double true
+size own-baked 2448/2/0 want "384x128" head "384x108" double true
+size own-baked 2448/2/1 want "384x108" head "384x88" double true
+size own 2527/0/0 want "384x100" head "384x80" double true
+size own 2527/1/0 want "384x100" head "384x80" double true
+size own 2527/2/0 want "384x100" head "384x80" double true
+size own-baked 2527/0/0 want "384x100" head "384x80" double true
+size own-baked 2527/1/0 want "384x100" head "384x80" double true
+size own-baked 2527/2/0 want "384x100" head "384x80" double true
+host own 2544/1/1 want "word" head "word*" double false
+host own-baked 2544/1/1 want "word" head "word*" double false
+size own 2603/0/2 want "384x60" head "384x40" double true
+size own 2603/1/2 want "384x60" head "384x40" double true
+size own 2603/2/2 want "384x60" head "384x40" double true
+size own 2603/3/2 want "384x60" head "384x40" double true
+size own 2603/4/2 want "384x60" head "384x40" double true
+size own-baked 2603/0/2 want "384x60" head "384x40" double true
+size own-baked 2603/1/2 want "384x60" head "384x40" double true
+size own-baked 2603/2/2 want "384x60" head "384x40" double true
+size own-baked 2603/3/2 want "384x60" head "384x40" double true
+size own-baked 2603/4/2 want "384x60" head "384x40" double true
+size own 2712/4/0 want "384x100" head "384x80" double true
+size own 2712/4/1 want "384x60" head "384x40" double true
+size own-baked 2712/4/0 want "384x100" head "384x80" double true
+size own-baked 2712/4/1 want "384x60" head "384x40" double true
+size own 2848/1/1 want "42.05x60" head "36x60" double true
+size own 2848/1/3 want "42.05x20" head "36x20" double true
+size own 2848/2/1 want "42.05x60" head "36x60" double true
+size own 2848/2/3 want "42.05x20" head "36x20" double true
+size own 2848/3/1 want "42.05x60" head "36x60" double true
+size own 2848/3/3 want "42.05x20" head "36x20" double true
+size own 2848/4/1 want "42.05x60" head "36x60" double true
+size own 2848/4/3 want "42.05x20" head "36x20" double true
+size own-baked 2848/1/1 want "42.05x60" head "36x60" double true
+size own-baked 2848/1/3 want "42.05x20" head "36x20" double true
+size own-baked 2848/2/1 want "42.05x60" head "36x60" double true
+size own-baked 2848/2/3 want "42.05x20" head "36x20" double true
+size own-baked 2848/3/1 want "42.05x60" head "36x60" double true
+size own-baked 2848/3/3 want "42.05x20" head "36x20" double true
+size own-baked 2848/4/1 want "42.05x60" head "36x60" double true
+size own-baked 2848/4/3 want "42.05x20" head "36x20" double true
+size own 2897/4/2 want "78.05x20" head "72x20" double true
+size own-baked 2897/4/2 want "78.05x20" head "72x20" double true
+size own 2902/3/0 want "384x140" head "384x120" double true
+size own 2902/4/0 want "384x140" head "384x120" double true
+size own-baked 2902/3/0 want "384x140" head "384x120" double true
+size own-baked 2902/4/0 want "384x140" head "384x120" double true
+size own 2965/1/1 want "18.03x20" head "12x20" double true
+size own-baked 2965/1/1 want "18.03x20" head "12x20" double true
+size own 2986/0/0 want "384x100" head "384x80" double true
+size own-baked 2986/0/0 want "384x100" head "384x80" double true
+size own 3057/3/0 want "384x128" head "384x108" double true
+size own-baked 3057/3/0 want "384x128" head "384x108" double true
+size own 3064/0/3 want "24.03x20" head "18x20" double true
+size own 3064/1/3 want "24.03x20" head "18x20" double true
+size own 3064/2/3 want "24.03x20" head "18x20" double true
+size own 3064/3/3 want "24.03x20" head "18x20" double true
+size own 3064/4/3 want "24.03x40" head "18x40" double true
+size own-baked 3064/0/3 want "24.03x20" head "18x20" double true
+size own-baked 3064/1/3 want "24.03x20" head "18x20" double true
+size own-baked 3064/2/3 want "24.03x20" head "18x20" double true
+size own-baked 3064/3/3 want "24.03x20" head "18x20" double true
+size own-baked 3064/4/3 want "24.03x40" head "18x40" double true
+size own 3072/1/0 want "384x80" head "384x60" double true
+size own 3072/1/2 want "384x60" head "384x40" double true
+size own-baked 3072/1/0 want "384x80" head "384x60" double true
+size own-baked 3072/1/2 want "384x60" head "384x40" double true
+size own 3089/0/0 want "384x128" head "384x108" double true
+size own 3089/1/0 want "384x108" head "384x88" double true
+size own-baked 3089/0/0 want "384x128" head "384x108" double true
+size own-baked 3089/1/0 want "384x108" head "384x88" double true
+size own 3111/0/0 want "384x60" head "384x40" double true
+size own 3111/0/1 want "384x60" head "384x40" double true
+size own-baked 3111/0/0 want "384x60" head "384x40" double true
+size own-baked 3111/0/1 want "384x60" head "384x40" double true
+size own 3133/0/1 want "24.03x20" head "18x20" double true
+size own-baked 3133/0/1 want "24.03x20" head "18x20" double true
+size own 3199/3/1 want "36.05x20" head "30x20" double true
+size own-baked 3199/3/1 want "36.05x20" head "30x20" double true
+size own 3210/4/1 want "24.03x20" head "18x20" double true
+size own-baked 3210/4/1 want "24.03x20" head "18x20" double true
+size own 3250/0/1 want "18.03x40" head "12x40" double true
+size own 3250/1/1 want "18.03x40" head "12x40" double true
+size own-baked 3250/0/1 want "18.03x40" head "12x40" double true
+size own-baked 3250/1/1 want "18.03x40" head "12x40" double true
+size own 3259/4/0 want "384x60" head "384x40" double true
+size own-baked 3259/4/0 want "384x60" head "384x40" double true
+size own 3260/0/1 want "18.03x20" head "12x20" double true
+size own-baked 3260/0/1 want "18.03x20" head "12x20" double true
+size own 3310/0/2 want "120.06x40" head "114x40" double true
+size own 3310/0/3 want "120.06x20" head "114x20" double true
+size own 3310/1/2 want "114.06x40" head "108x40" double true
+size own 3310/1/3 want "114.06x20" head "108x20" double true
+size own 3310/2/2 want "114.06x40" head "108x40" double true
+size own 3310/2/3 want "114.06x20" head "108x20" double true
+size own 3310/3/2 want "114.06x40" head "108x40" double true
+size own 3310/3/3 want "114.06x20" head "108x20" double true
+size own 3310/4/2 want "114.06x40" head "108x40" double true
+size own 3310/4/3 want "114.06x20" head "108x20" double true
+size own-baked 3310/0/2 want "120.06x40" head "114x40" double true
+size own-baked 3310/0/3 want "120.06x20" head "114x20" double true
+size own-baked 3310/1/2 want "114.06x40" head "108x40" double true
+size own-baked 3310/1/3 want "114.06x20" head "108x20" double true
+size own-baked 3310/2/2 want "114.06x40" head "108x40" double true
+size own-baked 3310/2/3 want "114.06x20" head "108x20" double true
+size own-baked 3310/3/2 want "114.06x40" head "108x40" double true
+size own-baked 3310/3/3 want "114.06x20" head "108x20" double true
+size own-baked 3310/4/2 want "114.06x40" head "108x40" double true
+size own-baked 3310/4/3 want "114.06x20" head "108x20" double true
+size own 3453/2/6 want "384x80" head "384x60" double true
+size own 3453/3/6 want "384x80" head "384x60" double true
+size own 3453/4/6 want "384x80" head "384x60" double true
+size own-baked 3453/2/6 want "384x80" head "384x60" double true
+size own-baked 3453/3/6 want "384x80" head "384x60" double true
+size own-baked 3453/4/6 want "384x80" head "384x60" double true
+size own 3473/0/0 want "384x100" head "384x80" double true
+size own 3473/1/0 want "384x100" head "384x80" double true
+size own 3473/2/0 want "384x100" head "384x80" double true
+size own 3473/3/0 want "384x100" head "384x80" double true
+size own 3473/4/0 want "384x100" head "384x80" double true
+size own-baked 3473/0/0 want "384x100" head "384x80" double true
+size own-baked 3473/1/0 want "384x100" head "384x80" double true
+size own-baked 3473/2/0 want "384x100" head "384x80" double true
+size own-baked 3473/3/0 want "384x100" head "384x80" double true
+size own-baked 3473/4/0 want "384x100" head "384x80" double true
+size own 3497/1/0 want "384x40" head "384x20" double true
+size own 3497/2/0 want "384x40" head "384x20" double true
+size own-baked 3497/1/0 want "384x40" head "384x20" double true
+size own-baked 3497/2/0 want "384x40" head "384x20" double true
+size own 3499/4/0 want "384x80" head "384x60" double true
+size own-baked 3499/4/0 want "384x80" head "384x60" double true
+size own 3508/0/1 want "384x60" head "384x40" double true
+size own 3508/1/1 want "384x60" head "384x40" double true
+size own-baked 3508/0/1 want "384x60" head "384x40" double true
+size own-baked 3508/1/1 want "384x60" head "384x40" double true
+size own 3538/0/0 want "384x200" head "384x180" double true
+size own 3538/0/3 want "384x120" head "384x100" double true
+size own 3538/0/4 want "384x80" head "384x60" double true
+size own 3538/1/0 want "384x200" head "384x180" double true
+size own 3538/1/3 want "384x120" head "384x100" double true
+size own 3538/1/4 want "384x80" head "384x60" double true
+size own 3538/2/0 want "384x200" head "384x180" double true
+size own 3538/2/3 want "384x120" head "384x100" double true
+size own 3538/2/4 want "384x80" head "384x60" double true
+size own 3538/3/0 want "384x200" head "384x180" double true
+size own 3538/3/3 want "384x120" head "384x100" double true
+size own 3538/3/4 want "384x80" head "384x60" double true
+size own 3538/4/0 want "384x200" head "384x180" double true
+size own 3538/4/3 want "384x120" head "384x100" double true
+size own 3538/4/4 want "384x80" head "384x60" double true
+size own-baked 3538/0/0 want "384x200" head "384x180" double true
+size own-baked 3538/0/3 want "384x120" head "384x100" double true
+size own-baked 3538/0/4 want "384x80" head "384x60" double true
+size own-baked 3538/1/0 want "384x200" head "384x180" double true
+size own-baked 3538/1/3 want "384x120" head "384x100" double true
+size own-baked 3538/1/4 want "384x80" head "384x60" double true
+size own-baked 3538/2/0 want "384x200" head "384x180" double true
+size own-baked 3538/2/3 want "384x120" head "384x100" double true
+size own-baked 3538/2/4 want "384x80" head "384x60" double true
+size own-baked 3538/3/0 want "384x200" head "384x180" double true
+size own-baked 3538/3/3 want "384x120" head "384x100" double true
+size own-baked 3538/3/4 want "384x80" head "384x60" double true
+size own-baked 3538/4/0 want "384x200" head "384x180" double true
+size own-baked 3538/4/3 want "384x120" head "384x100" double true
+size own-baked 3538/4/4 want "384x80" head "384x60" double true
+size own 3562/0/2 want "61x60" head "61x40" double true
+size own 3562/1/2 want "61x60" head "61x40" double true
+size own 3562/2/2 want "61x60" head "61x40" double true
+size own 3562/3/2 want "61x60" head "61x40" double true
+size own-baked 3562/0/2 want "61x60" head "61x40" double true
+size own-baked 3562/1/2 want "61x60" head "61x40" double true
+size own-baked 3562/2/2 want "61x60" head "61x40" double true
+size own-baked 3562/3/2 want "61x60" head "61x40" double true
+size own 3572/0/0 want "384x80" head "384x60" double true
+size own 3572/0/1 want "61x80" head "61x60" double false
+size own 3572/1/0 want "384x80" head "384x60" double true
+size own 3572/2/0 want "384x80" head "384x60" double true
+size own 3572/3/0 want "384x80" head "384x60" double true
+size own 3572/4/0 want "384x80" head "384x60" double true
+size own 3572/4/1 want "200x80" head "200x60" double false
+size own-baked 3572/0/0 want "384x80" head "384x60" double true
+size own-baked 3572/0/1 want "61x80" head "61x60" double false
+size own-baked 3572/1/0 want "384x80" head "384x60" double true
+size own-baked 3572/2/0 want "384x80" head "384x60" double true
+size own-baked 3572/3/0 want "384x80" head "384x60" double true
+size own-baked 3572/4/0 want "384x80" head "384x60" double true
+size own-baked 3572/4/1 want "200x80" head "200x60" double false
+size own 3591/0/2 want "384x60" head "384x40" double true
+size own 3591/1/2 want "384x60" head "384x40" double true
+size own 3591/2/2 want "384x60" head "384x40" double true
+size own 3591/3/2 want "384x60" head "384x40" double true
+size own 3591/4/2 want "384x60" head "384x40" double true
+size own-baked 3591/0/2 want "384x60" head "384x40" double true
+size own-baked 3591/1/2 want "384x60" head "384x40" double true
+size own-baked 3591/2/2 want "384x60" head "384x40" double true
+size own-baked 3591/3/2 want "384x60" head "384x40" double true
+size own-baked 3591/4/2 want "384x60" head "384x40" double true
+size own 3628/0/2 want "30.05x40" head "24x40" double true
+size own 3628/1/2 want "30.05x40" head "24x40" double true
+size own 3628/2/2 want "30.05x40" head "24x40" double true
+size own 3628/3/2 want "30.05x40" head "24x40" double true
+size own 3628/4/2 want "30.05x40" head "24x40" double true
+size own-baked 3628/0/2 want "30.05x40" head "24x40" double true
+size own-baked 3628/1/2 want "30.05x40" head "24x40" double true
+size own-baked 3628/2/2 want "30.05x40" head "24x40" double true
+size own-baked 3628/3/2 want "30.05x40" head "24x40" double true
+size own-baked 3628/4/2 want "30.05x40" head "24x40" double true
+host own 3652/0/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own 3652/0/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own 3652/0/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own 3652/0/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own 3652/1/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own 3652/1/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own 3652/1/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own 3652/1/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own 3652/2/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own 3652/2/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own 3652/2/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own 3652/2/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own 3652/3/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own 3652/3/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own 3652/3/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own 3652/3/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own-baked 3652/0/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own-baked 3652/0/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own-baked 3652/0/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own-baked 3652/0/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own-baked 3652/1/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own-baked 3652/1/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own-baked 3652/1/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own-baked 3652/1/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own-baked 3652/2/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own-baked 3652/2/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own-baked 3652/2/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own-baked 3652/2/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own-baked 3652/3/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own-baked 3652/3/0 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+host own-baked 3652/3/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+tree own-baked 3652/3/1 want "LEAD LEAD LEAD- -" head "LEAD LEAD- -" double true
+size own 3654/0/0 want "384x80" head "384x60" double true
+size own 3654/1/0 want "384x80" head "384x60" double true
+size own-baked 3654/0/0 want "384x80" head "384x60" double true
+size own-baked 3654/1/0 want "384x80" head "384x60" double true
+size own 3696/0/0 want "384x80" head "384x60" double true
+size own 3696/1/0 want "384x80" head "384x60" double true
+size own 3696/2/0 want "384x80" head "384x60" double true
+size own 3696/3/0 want "384x80" head "384x60" double true
+size own 3696/4/0 want "384x80" head "384x60" double true
+size own-baked 3696/0/0 want "384x80" head "384x60" double true
+size own-baked 3696/1/0 want "384x80" head "384x60" double true
+size own-baked 3696/2/0 want "384x80" head "384x60" double true
+size own-baked 3696/3/0 want "384x80" head "384x60" double true
+size own-baked 3696/4/0 want "384x80" head "384x60" double true
+size own 3766/0/3 want "24.03x20" head "18x20" double true
+size own-baked 3766/0/3 want "24.03x20" head "18x20" double true
+size own 3780/0/2 want "384x100" head "384x80" double true
+size own 3780/0/4 want "61x60" head "61x40" double true
+size own 3780/1/2 want "384x100" head "384x80" double true
+size own 3780/1/4 want "61x60" head "61x40" double true
+size own 3780/2/2 want "384x100" head "384x80" double true
+size own 3780/2/4 want "61x60" head "61x40" double true
+size own 3780/3/2 want "384x100" head "384x80" double true
+size own 3780/3/4 want "61x60" head "61x40" double true
+size own 3780/4/2 want "384x100" head "384x80" double true
+size own 3780/4/4 want "61x60" head "61x40" double true
+size own-baked 3780/0/2 want "384x100" head "384x80" double true
+size own-baked 3780/0/4 want "61x60" head "61x40" double true
+size own-baked 3780/1/2 want "384x100" head "384x80" double true
+size own-baked 3780/1/4 want "61x60" head "61x40" double true
+size own-baked 3780/2/2 want "384x100" head "384x80" double true
+size own-baked 3780/2/4 want "61x60" head "61x40" double true
+size own-baked 3780/3/2 want "384x100" head "384x80" double true
+size own-baked 3780/3/4 want "61x60" head "61x40" double true
+size own-baked 3780/4/2 want "384x100" head "384x80" double true
+size own-baked 3780/4/4 want "61x60" head "61x40" double true
+size own 3787/1/0 want "384x100" head "384x80" double true
+size own 3787/1/4 want "384x60" head "384x40" double true
+size own-baked 3787/1/0 want "384x100" head "384x80" double true
+size own-baked 3787/1/4 want "384x60" head "384x40" double true
+size own 3801/4/0 want "384x40" head "384x20" double true
+size own 3801/4/2 want "61x40" head "61x20" double true
+size own-baked 3801/4/0 want "384x40" head "384x20" double true
+size own-baked 3801/4/2 want "61x40" head "61x20" double true

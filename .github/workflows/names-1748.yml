@@ -1,0 +1,34 @@
+# Counts the instructions of one commit on a change and on its parent. It is on this branch only.
+name: Instruction count
+on:
+  push:
+    branches: ['keep/1748-cost*']
+permissions:
+  contents: read
+env:
+  BASE: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  CHANGE: a6a0cfd892bdf79d05bf8255b772112e59c404c1
+  WIP20: e717870ff4177c132f4ce5debb803aabb3b57737
+  WIP21: bfc92b9e1b7e6a33121523d054f769e5c35d7ec7
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: sudo apt-get update -q && sudo apt-get install -y -q valgrind && valgrind --version && rustc --version
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
+      - name: Only the gone rows, four columns
+        run: |
+          for t in 20 21; do v=WIP$t; git -C tools fetch -q --depth 1 origin "${!v}"; git -C tools worktree add -q --detach ../wip$t "${!v}"; done; mv par main; git -C tools worktree repair ../main; git -C tools worktree add -q --detach ../new "$CHANGE"
+          NO_BYTES=1 ROWS="gone-none-1000 gone-none-10000 gone-shared-1000 gone-shared-10000 gone-asked-1000 gone-asked-10000" bash tools/names-probe/cols.sh "$PWD" "$PWD/tools/names-probe" main wip20 wip21 new
