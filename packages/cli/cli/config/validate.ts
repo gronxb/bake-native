@@ -10,6 +10,7 @@ import { configFonts } from '../fonts.js';
 import { standaloneApp } from '../standalone-app.js';
 import { validateWindowsProductName } from './desktop-packaging.ts';
 import {
+  validateAllowEmptyFirstScreen,
   validateBake,
   validateCss,
   validateDevtools,
@@ -40,7 +41,7 @@ import {
 
 /** The keys bake.config.ts has, for messages. */
 const KEYS =
-  'renderer, reactNativeCompat, vite, targets, app, viewportFit, android, permissions, registries, direct, locales, intl, screens, bake, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
+  'renderer, reactNativeCompat, vite, targets, app, viewportFit, android, permissions, registries, direct, locales, intl, screens, bake, allowEmptyFirstScreen, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
 
 const ALLOWED_TOP_LEVEL_KEYS = new Set([
   'renderer',
@@ -57,6 +58,7 @@ const ALLOWED_TOP_LEVEL_KEYS = new Set([
   'intl',
   'screens',
   'bake',
+  'allowEmptyFirstScreen',
   'prefetch',
   'resumable',
   'compiler',
@@ -212,6 +214,7 @@ export function validateConfig(value: unknown, file: string, options?: ValidateC
   validateIntl(config.intl, config.locales, text, fail);
   const screens = validateScreens(config.screens, rootDir, text, fail, fs);
   validateBake(config.bake, text, fail);
+  validateAllowEmptyFirstScreen(config.allowEmptyFirstScreen, text, fail);
   const prefetchConfig = validatePrefetch(config.prefetch, text, fail);
   const resumable = validateResumable(
     config.resumable === undefined ? config.bake !== false : config.resumable,

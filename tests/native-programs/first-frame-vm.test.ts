@@ -3,11 +3,43 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'vitest';
 import { framePlan, verifyFrames } from '../../packages/cli/src/build-frames.ts';
 import { copyBundleFiles } from '../../packages/cli/src/xcframework.ts';
 import { buildApp, repo } from '../fail-closed/fixtures.ts';
+import { app, firstFrame } from '../fail-closed/renderer-app.ts';
+
+const headless =
+  process.env.BAKE_HEADLESS ??
+  join(
+    process.env.CARGO_TARGET_DIR ?? join(repo, 'native/rust/target'),
+    'debug',
+    process.platform === 'win32' ? 'bake_headless.exe' : 'bake_headless',
+  );
+const boot = (hbc: string, ...args: string[]) =>
+  JSON.parse(execFileSync(headless, ['--bundle', hbc, ...args], { encoding: 'utf8' }));
+
+// The root is empty in the baked frame. What JavaScript puts in it later has to show.
+test.for([
+  ['react', 'an effect', "const [text, setText] = useState(''); useEffect(() => setText('Loaded'), []); return text ? <Text>{text}</Text> : null;"],
+  ['react', 'a Suspense with no fallback', 'return <Suspense fallback={null}><Body /></Suspense>;'],
+  ['octane', 'an empty @pending', '@try { <Body /> } @pending { @if (false) { <Text>Never</Text> } }'],
+] as const)('%s: an app with an empty baked frame shows what comes in later with %s', ([renderer, , body], t) => {
+  const { root, source, build } = app(t, renderer);
+  const strong = renderer === 'octane' ? "compiler: { strong: true }, " : '';
+  writeFileSync(join(root, 'bake.config.ts'), `export default { ${strong}targets: ['mac'], allowEmptyFirstScreen: true };`);
+  const at = renderer === 'octane' ? '@' : '';
+  const inner = at ? 'const text = use(later); <Text>{text}</Text>' : 'return <Text>{use(later)}</Text>;';
+  source(`import { ${at ? '' : 'Suspense, '}use, useEffect, useState } from '${renderer}';
+import { Text } from '@bake-native/${renderer}';
+const later = Promise.resolve('Loaded');
+function Body() ${at}{ ${inner} }
+export function App() ${at}{ ${body} }`);
+  const { file } = firstFrame(build('mac'));
+  const started = boot(join(dirname(file), 'app.hbc'), '--advance-ms', '1000');
+  assert.deepEqual([started.bakedLoaded, started.frame0Texts, started.postIdleTexts], [true, [], ['Loaded']]);
+});
 
 // Eight builds, one after another: about 70 s on a CI runner.
 test(
@@ -77,16 +109,7 @@ test(
     );
     const clock = run('build', 'mac').targets.mac;
     assert.ok(clock.ok, JSON.stringify(clock));
-    const headless =
-      process.env.BAKE_HEADLESS ??
-      join(
-        process.env.CARGO_TARGET_DIR ?? join(repo, 'native/rust/target'),
-        'debug',
-        process.platform === 'win32' ? 'bake_headless.exe' : 'bake_headless',
-      );
-    const boot = () =>
-      JSON.parse(execFileSync(headless, ['--bundle', clock.artifacts['app.hbc']], { encoding: 'utf8' }));
-    const adopted = boot();
+    const adopted = boot(clock.artifacts['app.hbc']);
     assert.equal(adopted.bakedLoaded, true);
     assert.deepEqual(adopted.frame0Texts, ['frame clock']);
     assert.equal(adopted.viewsCreatedOnAdopt, 0);
@@ -95,7 +118,7 @@ test(
     verify();
     writeFileSync(clock.artifacts['frame.baked'], original[1]);
     assert.throws(verify, /manifest does not pair frame\.baked/);
-    const refused = boot();
+    const refused = boot(clock.artifacts['app.hbc']);
     assert.equal(refused.bakedLoaded, false);
     assert.equal(refused.viewsBeforeHermes, 0);
     writeFileSync(config, "export default { bake: false, targets: ['mac'] };");
