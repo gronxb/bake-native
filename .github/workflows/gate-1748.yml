@@ -1,0 +1,46 @@
+# Rules, types, the tests of the CI plan, and the two crates that use the core, on one commit. It is on this branch only.
+name: Gate of one commit
+on:
+  push:
+    branches: ['keep/1748-gate*']
+permissions:
+  contents: read
+env:
+  COMMIT: 22d8a8cfb3e80d13d6d646b44120d5aab42fa6a9
+  TREE: f05e01caae82785216ee850408b89f560b16bd42
+  BAKE_CHECK_BASE: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '22d8a8cfb3e80d13d6d646b44120d5aab42fa6a9', fetch-depth: 0, persist-credentials: false }
+      - name: What is checked out
+        run: |
+          echo "commit $(git rev-parse HEAD) tree $(git rev-parse 'HEAD^{tree}') parent $(git rev-parse 'HEAD^')"
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ]; [ "$(git rev-parse 'HEAD^{tree}')" = "$TREE" ]; [ "$(git merge-base HEAD "$BAKE_CHECK_BASE")" = "$BAKE_CHECK_BASE" ]
+      - uses: ./.github/actions/node-and-pnpm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - name: The whole stage rules, and typecheck
+        run: pnpm check --only rules,typecheck --base "$BAKE_CHECK_BASE" --no-cache
+      - name: The tests of the CI plan
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run $(ls tools/ci-*.test.ts)
+      - name: bake-abi and bake-host-android
+        if: ${{ !cancelled() }}
+        run: |
+          cd native/rust; code=0; cargo test --locked --no-fail-fast -p bake-abi -p bake-host-android > "$RUNNER_TEMP/crates.txt" 2>&1 || code=$?
+          grep -E '^error|FAILED|panicked' -A12 "$RUNNER_TEMP/crates.txt" | cut -c1-300 | head -150 || true
+          grep -E '^test .*(native_host::ops::tests|text_names|a_text_that_comes_back)' "$RUNNER_TEMP/crates.txt" || true
+          echo "effects tests that ran: $(grep -cE '^test native_host::ops::tests::.* ok$' "$RUNNER_TEMP/crates.txt")"
+          awk '/^test result/ {n++; p+=$4; f+=$6; i+=$8} END {print "CRATES " n " suites, " p " passed, " f " failed, " i " ignored"; exit !(p > 0 && f == 0)}' "$RUNNER_TEMP/crates.txt"
+          [ "$code" = 0 ]; [ "$(grep -cE '^test native_host::ops::tests::.* ok$' "$RUNNER_TEMP/crates.txt")" -gt 0 ]
+      - name: The tree is as it was
+        if: ${{ !cancelled() }}
+        run: git status --short; [ -z "$(git status --short)" ]
