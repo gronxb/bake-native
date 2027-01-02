@@ -1,0 +1,83 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-18c']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  corpus:
+    strategy: { fail-fast: false, matrix: { part: ['0', '1'] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { PART_ID: '${{ matrix.part }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '5c50cbdbee0e7f8f00e56860ad0f3e1d3e1b64ed', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '5c50cbdbee0e7f8f00e56860ad0f3e1d3e1b64ed'
+          test "$(git -C parent rev-parse HEAD)" = 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd'
+          git -C head update-ref refs/remotes/origin/main 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc
+          rustup toolchain install stable --profile minimal && rustup default stable
+          (cd head && pnpm install --frozen-lockfile > $L/install-head.log 2>&1 && pnpm build > $L/js-head.log 2>&1) || { tail -30 $L/js-head.log $L/install-head.log; exit 1; }
+          (cd parent && pnpm install --frozen-lockfile > $L/install-parent.log 2>&1 && pnpm build > $L/js-parent.log 2>&1) || { tail -30 $L/js-parent.log $L/install-parent.log; exit 1; }
+          (cd head; cargo build --locked --release --manifest-path "$PWD/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          (cd parent; cargo build --locked --release --manifest-path "$PWD/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"; cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Every app of the repository
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; for s in head parent; do for k in 0 1; do i=$((PART_ID*2+k)); node $P/corpus.mjs run $s $L/part-$s-$i.json $i/4 2>&1 | tee $L/corpus-$s-$i.log & done; done; wait
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'corpus-${{ matrix.part }}', path: '${{ runner.temp }}/logs', retention-days: 7 }
+  starts:
+    strategy: { fail-fast: false, matrix: { part: ['check', 'build'] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { PART_ID: '${{ matrix.part }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '5c50cbdbee0e7f8f00e56860ad0f3e1d3e1b64ed', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '5c50cbdbee0e7f8f00e56860ad0f3e1d3e1b64ed'
+          test "$(git -C parent rev-parse HEAD)" = 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd'
+          git -C head update-ref refs/remotes/origin/main 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc
+          rustup toolchain install stable --profile minimal && rustup default stable
+          (cd head && pnpm install --frozen-lockfile > $L/install-head.log 2>&1 && pnpm build > $L/js-head.log 2>&1) || { tail -30 $L/js-head.log $L/install-head.log; exit 1; }
+          (cd parent && pnpm install --frozen-lockfile > $L/install-parent.log 2>&1 && pnpm build > $L/js-parent.log 2>&1) || { tail -30 $L/js-parent.log $L/install-parent.log; exit 1; }
+          (cd head; cargo build --locked --release --manifest-path "$PWD/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"; cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Starts of the CSS checker
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; mkdir -p lintn; export REAL_LINT=$(find $PWD/head/native/rust/target -path '*release/bake-css-lint' -type f | head -1)
+          (cd head; node -e "const a=require('child_process').execSync('git ls-files',{maxBuffer:1e9}).toString().split('\\n').map(f=>/^((?:examples|tests)\\/.*)\\/src\\/App\\.tsr?x$/.exec(f)?.[1]).filter(Boolean);require('fs').writeFileSync('../apps.json',JSON.stringify([...new Set(a)]));console.log('apps',a.length)")
+          [ "$PART_ID" = check ] && E=2 || E=5; node $P/lintn.mjs $PART_ID 3 $PART_ID web,ios parent,head apps.json 1 $E 2>&1 | tee $L/starts-$PART_ID.txt | cut -c1-300; cp lintn/*.json $L/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'starts-${{ matrix.part }}', path: '${{ runner.temp }}/logs', retention-days: 7 }
