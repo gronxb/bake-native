@@ -306,7 +306,7 @@ impl ParagraphState {
     }
 }
 
-unsafe fn inherited_css(n: &Node) -> Option<&bake_css::ComputedStyle> {
+pub(super) unsafe fn inherited_css(n: &Node) -> Option<&bake_css::ComputedStyle> {
     if let Some(cs) = n.css_computed.as_deref() {
         return Some(cs);
     }
@@ -350,11 +350,7 @@ pub(super) unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
         LineHeight::Normal
     };
     s.rtl = i.direction == 1;
-    s.text_align = match i.text_align {
-        1 => TextAlign::Center,
-        2 => TextAlign::Right,
-        _ => s.text_align,
-    };
+    s.text_align = i.paragraph_side(|| s.text_align);
     s.white_space = match i.white_space {
         1 => WhiteSpace::Nowrap,
         2 => WhiteSpace::Pre,

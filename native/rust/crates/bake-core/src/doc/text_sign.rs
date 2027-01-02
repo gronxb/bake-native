@@ -3,6 +3,7 @@
 use super::measurement::Measurement;
 use super::paint::build_applied_text_meta;
 use super::{Doc, DocCore, EllipsisWidthFn, text_measure};
+use crate::host_compat::HostExtras;
 use crate::node::Node;
 use crate::style::AppliedTextMeta;
 use bake_host::{CUT_AT_LETTER, NativeHostConfig};
@@ -104,6 +105,11 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Where the host cuts is said here too (`CUT_AT_LETTER`): it does not read `white-space`.
     pub(super) unsafe fn text_meta(&mut self, node: &Node, insets: [f32; 4]) -> AppliedTextMeta {
         let mut meta = build_applied_text_meta(node, insets);
+        if node.inline_items != 0 && self.host.legacy().is_none() {
+            // The pieces say where each line stands, so a line on another side is no other text. A host behind the
+            // frozen C table gets no pieces.
+            meta.text_align = 0;
+        }
         let cut_here = node.paragraph.as_ref().map(|p| p.has_ellipsis());
         if cut_here == Some(false) && node.inline_items != 0 {
             meta.text_overflow = 0;
