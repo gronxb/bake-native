@@ -14,6 +14,7 @@ const WHITE = `<View style={{ height: 2000, backgroundColor: 'white' }} />`;
 const at = (style: string, inside = '') => `<View style={{ position: 'absolute', ${style} }}>${inside}</View>`;
 const RED = "backgroundColor: 'red'";
 const FULL = 'top: 0, left: 0, right: 0, bottom: 0';
+const LONG = 'Hello hello hello hello hello';
 const COVER = `<View className="cover" />`;
 
 /** Each of these is enough alone. */
@@ -101,6 +102,10 @@ const COULD_SHOW = {
   // What a text draws besides its letters.
   'the background of clear text in a text': `<Text><Text style={{ ${RED}, color: 'transparent' }}>Hi</Text></Text>`,
   'the background of blanks in a text': `<Text><Text style={{ ${RED} }}>{'\\u00a0\\u00a0'}</Text></Text>`,
+  // The ellipsis has the color of the text around.
+  'clear text that is cut off in a text': `<Text numberOfLines={1} style={{ width: 60 }}><Text style={{ color: 'transparent' }}>${LONG}</Text></Text>`,
+  'hidden text that is cut off in a text': `<Text numberOfLines={2} style={{ width: 60 }}><Text className="unseen">${LONG}</Text></Text>`,
+  'text with opacity 0 that an ellipsis cuts off in a text': `<Text style={{ width: 60, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}><Text style={{ opacity: 0 }}>${LONG}</Text></Text>`,
   'a line under blanks': `<Text style={{ textDecoration: 'underline' }}>{'\\u00a0\\u00a0'}</Text>`,
   'an SVG with a background image': `<svg width="24" height="24" style={{ backgroundImage: 'linear-gradient(red, blue)' }}><g /></svg>`,
   'an SVG shape without a fill': '<svg width="24" height="24"><circle cx="12" cy="12" r="6" fill="none" /></svg>',
@@ -217,6 +222,9 @@ const EMPTY = {
   ),
   'blanks in one line of clear text': none(
     "<Text numberOfLines={1} style={{ width: 40, color: 'transparent' }}>{'\\u00a0'.repeat(60)}</Text>",
+  ),
+  'hidden text that is cut off in clear text': none(
+    `<Text numberOfLines={1} style={{ width: 60, color: 'transparent' }}><Text className="unseen">${LONG}</Text></Text>`,
   ),
   'a native view that is not displayed': none(`<WebView ${web} style={{ height: 200, display: 'none' }} />`),
 };

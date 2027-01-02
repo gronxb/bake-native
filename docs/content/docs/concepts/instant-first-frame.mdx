@@ -104,8 +104,9 @@ On iOS and Android, the baked screen is all your app shows until JavaScript has 
 | An image, a gradient or a shadow | A view without a background or a border |
 | A border, or a box in another color than the page | A box in the color that your CSS gives the page |
 | An inline `<svg>` with a shape | An `<svg>` without a shape |
-| A native view, a `<Header>`, a `<TabBar>` | A canvas view, because JavaScript draws it |
-| | Anything with `display: none`, `opacity: 0` or `visibility: hidden` |
+| A native view | A canvas view, because JavaScript draws it |
+| An open `<Modal>`, a `<Header>`, a `<TabBar>` or SwiftUI, also in a box with `opacity: 0` | Anything with `display: none` |
+| | Anything else with `opacity: 0` or `visibility: hidden` |
 
 The build stops only when it is certain. So some empty screens pass too:
 

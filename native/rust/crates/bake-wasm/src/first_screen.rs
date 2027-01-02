@@ -124,6 +124,10 @@ unsafe fn has_floating(node: *const Node) -> bool {
     !n.removed && (floats(n) || n.children.iter().any(|&child| has_floating(child)))
 }
 
+unsafe fn has_text(n: &Node) -> bool {
+    n.text.as_deref().is_some_and(|text| !text.is_empty()) || n.children.iter().any(|&child| has_text(&*child))
+}
+
 fn payload(n: &Node) -> &str {
     n.custom.as_ref().and_then(|c| c.styled_svg.as_deref().or(c.payload.as_deref())).unwrap_or("")
 }
@@ -137,8 +141,11 @@ unsafe fn draws_itself(n: &Node, Around { doubts, page }: Around) -> bool {
     }
     // What HTML calls white space, and the no-break space. A font can have a picture for any other blank.
     let is_blank = |c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{c}' | '\u{a0}');
-    // Blanks that do not fit end with an ellipsis where something cuts them off.
-    let has_letters = n.text.as_deref().is_some_and(|text| !text.is_empty() && doubts.cut || !text.chars().all(is_blank));
+    // What does not fit ends with an ellipsis where something cuts it off. It has the color of this box, also when the
+    // text in it is blank, clear or hidden, or is the one of a text in this one.
+    let is_text = n.effective_view_kind() == VIEW_KIND_TEXT;
+    let is_cut = doubts.cut && if is_text { has_text(n) } else { n.text.as_deref().is_some_and(|text| !text.is_empty()) };
+    let has_letters = is_cut || n.text.as_deref().is_some_and(|text| !text.chars().all(is_blank));
     if has_letters && (doubts.colored || style.inherited.color >> 24 != 0) {
         return true;
     }

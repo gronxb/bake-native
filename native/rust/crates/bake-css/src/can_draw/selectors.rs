@@ -28,8 +28,8 @@ fn subjects(list: &str) -> Vec<String> {
 /// Whether a selector can match `html`, `body` or `#root`. Also true when unsure. `inside`: `&` can be one of them.
 pub(super) fn can_be_page(list: &str, inside: bool) -> bool {
     /// What belongs to an element, and the states that only a control has.
-    const OTHERS: [&str; 9] =
-        ["before", "after", "first-line", "first-letter", "focus", "focus-visible", "disabled", "enabled", "checked"];
+    const OTHERS: [&str; 10] = ["before", "after", "first-line", "first-letter", "focus", "focus-visible", "-moz-focusring",
+        "disabled", "enabled", "checked"];
     const ENDS: [char; 5] = ['.', '#', '[', ':', '('];
     subjects(list).iter().any(|subject| {
         let (name, mut rest) = subject.split_at(subject.find(ENDS).unwrap_or(subject.len()));
@@ -86,7 +86,8 @@ pub(super) fn is_only_page(list: &str) -> bool {
 /// empty one: the name of a state has an escape, which is not read here.
 ///
 /// Only what the tree alone decides is certain. Any other name is a state, also one that nobody knows here: a browser
-/// drops the whole rule for it. The engine never finds an `:empty` element. What is for the first letter or the first line counts for the whole element, because the engine has no box for these.
+/// drops the whole rule for it. The engine never finds an `:empty` element. What is for the first letter or the first
+/// line counts for the whole element, because the engine has no box for these.
 pub(super) fn without_states(selector: &str) -> (String, bool) {
     const ANY: &str = ":not(#--bake-nothing)";
     const PARTS: [&str; 7] = ["before", "after", "placeholder", "selection", "marker", "backdrop", "file-selector-button"];

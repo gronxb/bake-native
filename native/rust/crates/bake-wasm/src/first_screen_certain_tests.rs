@@ -20,7 +20,7 @@ fn is_empty(&Screen { css, boxes, text }: &Screen) -> bool {
             let node = doc.create_node(*tag);
             doc.set_attr(node, "style", Some(style));
             doc.set_class_list(node, if i + 1 == boxes.len() { "t" } else { "b" });
-            if i + 1 == boxes.len() && !text.is_empty() {
+            if i + 1 == boxes.len() && (*tag == Tag::Text || !text.is_empty()) {
                 doc.set_text(node, text);
             }
             doc.insert_node(parent, node, std::ptr::null_mut());
@@ -177,4 +177,43 @@ fn a_name_that_the_engine_reads_in_another_way_is_not_certain() {
         doc.insert_node(doc.root, node, std::ptr::null_mut());
     }
     assert!(!FirstScreens::new("@media (hover) { #root { opacity: 1 !important } }").is_empty(&mut session));
+}
+
+/// The ellipsis is of the text that is cut off, not of the one in it that has the letters.
+#[test]
+fn an_ellipsis_has_the_color_of_the_text_around() {
+    const LONG: &str = "Hello hello hello hello hello";
+    let cuts = ["width: 60px; -webkit-line-clamp: 1", "width: 60px; -webkit-line-clamp: 2", "width: 60px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis"];
+    let hides = ["color: transparent", "opacity: 0", "visibility: hidden"];
+    for cut in cuts {
+        for hide in hides {
+            for text in [LONG, "                                      "] {
+                all_show(&[("", &[(Tag::Text, cut), (Tag::Text, hide)], text), ("", &[(Tag::Text, cut), (Tag::Text, ""), (Tag::Text, hide)], text),
+                    (&format!(".t {{ {hide} }}"), &[(Tag::Text, cut), (Tag::Text, "")], text), (&format!(".b {{ {cut} }}"), &[(Tag::Text, ""), (Tag::Text, hide)], text)]);
+            }
+            for own in hides {
+                // The text around shows nothing either.
+                let around = format!("{cut}; {own}");
+                all_empty(&[("", &[(Tag::Text, &around), (Tag::Text, hide)], LONG)]);
+            }
+            // Nothing cuts it off, there is no letter, or the box around is no text and has no ellipsis of its own.
+            all_empty(&[("", &[(Tag::Text, "width: 60px"), (Tag::Text, hide)], LONG), ("", &[(Tag::Text, cut), (Tag::Text, hide)], ""),
+                ("", &[(Tag::View, cut), (Tag::Text, hide)], LONG)]);
+        }
+    }
+}
+
+/// The focus itself needs an element that can have it. `html` and `body` have none in the first screen, but something
+/// in them can.
+#[test]
+fn the_page_has_no_focus_of_its_own() {
+    for state in [":focus", ":focus-visible", ":-moz-focusring", "*:-moz-focusring", "body:focus", "html:-moz-focusring"] {
+        let css = format!("{state} {{ outline: auto }}");
+        assert_eq!(refused(&[(&css, &[], "")]).len(), 1, "{css}");
+    }
+    for css in ["body:focus-within { outline: 2px solid red }", ":focus-within { outline: auto }", "body:hover { outline: 2px solid red }"] {
+        assert!(refused(&[(css, &[], "")]).is_empty(), "{css}");
+    }
+    // A box can have it.
+    all_show(&[(":-moz-focusring { outline: auto }", BOX, ""), (":focus { outline: 2px solid red }", BOX, ""), (".t:focus-visible { outline: auto }", &[(Tag::TextInput, "")], "")]);
 }
