@@ -1,0 +1,57 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-15r']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  rand7:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '516be8733946ef0261a0421193f495e0f69f0ff7', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '09872001d499a8328b2ec0c424b925eea00c1a97', path: old, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, the CSS checker of each side where the command finds it, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '516be8733946ef0261a0421193f495e0f69f0ff7'; test "$(git -C parent rev-parse HEAD)" = '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'; git -C head update-ref refs/remotes/origin/main '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m; echo "BAKE_CSS_LINT=[$BAKE_CSS_LINT]"
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent old; do git -C $d rev-parse HEAD 'HEAD^{tree}'; (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; (cd $d; cargo build --locked --release --manifest-path $PWD/native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1); done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: 400 random apps with one error that ends the compile
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; go() { n=$1; cp $RB/$n.json $L/; for s in head parent old; do V=1 STEP=12 node $P/run.mjs $s $RB/$n.json $L/$n-$s.json 2>&1 | sed -u "s/^/$n $s /" | tee $L/$n-$s.log & done; wait; }
+          node $P/mix.mjs gen 30117 200 $RB/m5.json; node $P/mix.mjs gen 30217 200 $RB/m6.json
+          for n in m5 m6; do go $n; echo "== $n"; N=12 node $P/mix.mjs judge $L/$n.json head=$L/$n-head.json parent=$L/$n-parent.json 2>&1 | tee $L/judge-$n.txt | cut -c1-400 | head -80; TREES=head,parent node $P/lostclass2.mjs $L $n 2>&1 | tee $L/lost-$n.txt | cut -c1-400;
+            echo "== CONTROL: 09872001 as head, must be caught"; mkdir -p $L/ctl; cp $L/$n.json $L/$n-parent.json $L/ctl/; cp $L/$n-old.json $L/ctl/$n-head.json; TREES=head,parent node $P/lostclass2.mjs $L/ctl $n 2>&1 | tee $L/ctl/lost-$n.txt | cut -c1-300 | head -14; done
+      - name: 12 apps made by hand
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; cp $P/adv.json $L/; for s in head parent; do node $P/run.mjs $s $L/adv.json $L/adv-$s.json & done; wait
+          node -e "const r=require('fs').readFileSync,L=process.env.L;console.log(r(L+'/adv-head.json','utf8').length,r(L+'/adv-parent.json','utf8').length)"
+      - name: Inline styles with and without a <style>, web and ios
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; node $P/webstyle.mjs gen $L/ws.json; cp $P/webios.json $L/wi.json; for n in ws wi; do for s in head parent; do node $P/run.mjs $s $L/$n.json $L/$n-$s.json & done; wait; done
+          node $P/webstyle.mjs judge $L/ws.json parent=$L/ws-parent.json head=$L/ws-head.json | tee $L/judge-ws.txt
+          node -e "const f=require('fs'),L=process.env.L;const r=t=>JSON.parse(f.readFileSync(L+'/wi-'+t+'.json'));const P=r('parent'),H=r('head');for(const n in P)console.log(n,'parent',P[n].code,'head',H[n].code)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-rand7, path: '${{ runner.temp }}/logs', retention-days: 7 }
