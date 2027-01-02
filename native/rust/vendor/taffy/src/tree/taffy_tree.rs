@@ -212,6 +212,10 @@ pub struct TaffyTree<NodeContext = ()> {
     #[cfg(feature = "grid")]
     empty_grid_tracks: EmptyGridTracks,
 
+    /// BAKE patch 31: whether the caller asks for the detailed layout of this empty grid, by the context of the node.
+    #[cfg(feature = "grid")]
+    pub keeps_empty_tracks: Option<fn(Option<&NodeContext>) -> bool>,
+
     /// Bake patch 21: see [`BlockItemLists`](crate::compute::BlockItemLists)
     #[cfg(feature = "block_layout")]
     block_item_lists: crate::compute::BlockItemLists,
@@ -546,6 +550,11 @@ where
                 output.scrollable_overflow_rect = empty_grid_overflow(self, node, inputs, output.size, &mut kept);
                 self.taffy.empty_grid_tracks = kept;
             }
+        }
+        // BAKE patch 31: where the tracks lie in the final size.
+        let asks = |keeps: fn(Option<&NodeContext>) -> bool| keeps(self.taffy.get_node_context(node));
+        if has_template && inputs.run_mode == RunMode::PerformLayout && self.taffy.keeps_empty_tracks.is_some_and(asks) {
+            compute_grid_layout(self, node, LayoutInput { known_dimensions: output.size.map(Some), ..inputs });
         }
         output
     }
@@ -892,6 +901,8 @@ impl<NodeContext> TaffyTree<NodeContext> {
             is_empty_grid: None,
             #[cfg(feature = "grid")]
             empty_grid_tracks: Default::default(),
+            #[cfg(feature = "grid")]
+            keeps_empty_tracks: None,
             #[cfg(feature = "block_layout")]
             block_item_lists: Default::default(),
         }

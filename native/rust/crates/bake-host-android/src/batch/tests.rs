@@ -9,6 +9,7 @@ type Bridge = AndroidHostBridge<RecordingAndroidSink>;
 
 pub(crate) mod builtins;
 mod main_pointer;
+mod page_end;
 mod text_names;
 
 /// Robolectric replays these batches. `UPDATE_ANDROID_BUILTINS=1` writes the file.

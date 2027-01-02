@@ -231,3 +231,59 @@ fn fractional_grid_tracks_carry_subpixel_remainders_past_gaps_and_minima() {
         }
     }
 }
+
+/// Chromium 159: the `height` of an item counts in a placed column or grid, and not what `max-width` and the ratio make of it.
+#[test]
+fn a_placed_box_counts_the_height_of_an_item_with_a_ratio() {
+    for place in ["absolute", "fixed", "absolute; display: grid", "fixed; display: grid", "absolute; display: block"] {
+        for (item, height) in [
+            ("height: 60px; max-width: 100px; aspect-ratio: 16 / 9; align-self: flex-start", 69.),
+            ("height: 87px; max-width: 100px; aspect-ratio: 16 / 9", 96.),
+            ("height: 87px; max-width: 100px; aspect-ratio: 2; flex-shrink: 0; padding: 3px 5px", 96.),
+        ] {
+            unsafe {
+                let mut doc = mock_doc();
+                doc.load_stylesheet("body { margin: 0 }");
+                let outer = doc.create_node(Tag::View);
+                doc.set_attr(outer, "style", Some(&format!("position: {place}; width: 210px")));
+                doc.insert_node(doc.root, outer, std::ptr::null_mut());
+                for style in [item, "width: 9px; height: 9px"] {
+                    let kid = doc.create_node(Tag::View);
+                    doc.set_attr(kid, "style", Some(style));
+                    doc.insert_node(outer, kid, std::ptr::null_mut());
+                }
+                doc.commit(280., 160.);
+                assert_eq!(doc.node_layout_frame(outer).h, height, "{place}: {item}");
+            }
+        }
+    }
+}
+
+/// Chromium 159: 341 in each. The window is 160 high, and that limited the rows before.
+#[test]
+fn a_placed_grid_is_as_high_as_an_item_that_clips() {
+    for position in ["absolute", "fixed", "relative"] {
+        for display in ["grid", "flex", "flex; flex-direction: column", "block"] {
+            for overflow in ["hidden", "scroll", "clip", "visible"] {
+                for more in ["", "top: 20px", "bottom: 20px", "grid-template-rows: 1fr"] {
+                    unsafe {
+                        let mut doc = mock_doc();
+                        doc.load_stylesheet("body { margin: 0 }");
+                        let outer = doc.create_node(Tag::View);
+                        doc.set_attr(outer, "style", Some(&format!("position: {position}; display: {display}; {more}")));
+                        let item = doc.create_node(Tag::View);
+                        doc.set_attr(item, "style", Some(&format!("width: 50px; overflow: {overflow}")));
+                        let inner = doc.create_node(Tag::View);
+                        doc.set_attr(inner, "style", Some("height: 341px; flex-shrink: 0"));
+                        doc.insert_node(doc.root, outer, std::ptr::null_mut());
+                        doc.insert_node(outer, item, std::ptr::null_mut());
+                        doc.insert_node(item, inner, std::ptr::null_mut());
+                        doc.commit(280., 160.);
+                        let heights = [outer, item].map(|node| doc.node_layout_frame(node).h);
+                        assert_eq!(heights, [341., 341.], "{position} {display} {overflow} {more}");
+                    }
+                }
+            }
+        }
+    }
+}

@@ -81,3 +81,16 @@ fn an_empty_grid_that_scrolls_reaches_to_the_end_of_its_tracks() {
     let cases = cases.map(|(style, want)| (format!("display: grid; overflow: auto; {style}"), want));
     check(cases.iter().map(|(style, want)| (vec![style.as_str()], 1, *want)));
 }
+
+/// An absolute box without an area is no part of the page, unless something in it has one.
+#[test]
+fn an_absolute_box_without_an_area_does_not_make_the_page_scroll() {
+    let cases = [
+        ("width: 0; position: absolute", "height: 220px", [0., 0.]),
+        ("width: 0; position: absolute", "height: 220px; width: 9px", [0., 60.]),
+        ("width: 0; position: absolute; overflow: clip", "height: 220px; width: 9px", [0., 0.]),
+        ("height: 0; position: absolute", "height: 220px; width: 300px", [0., 0.]),
+        ("height: 220px; width: 0; position: absolute", "height: 9px; width: 9px", [0., 60.]),
+    ];
+    check(cases.iter().map(|&(outer, inner, want)| (vec![outer, inner], 0, want)));
+}

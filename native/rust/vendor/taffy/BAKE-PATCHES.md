@@ -589,3 +589,22 @@ A grid does this only when it finds its own size. When the box around it gives t
 `display: grid` box with a ratio and a limit is still too wide or too high in a flex row or column.
 
 Remove when upstream passes `bake-core/tests/ratio_limits.rs` without this change.
+
+## 30. The automatic height of a placed grid
+
+In `src/compute/grid/mod.rs`, give an absolute or fixed grid no limit to its height while its
+content is measured. The height of the containing block limited its rows, so an item that clips
+or scrolls got as low as the containing block. An automatic height is the height of the content
+(CSS Sizing 3 §5.1). Only the grid takes this height: a flex container without a limit measures
+an item with a `height`, a `max-width` and a ratio in another way, and gets too low.
+
+Remove when upstream passes `a_placed_grid_is_as_high_as_an_item_that_clips` in
+`bake-core/tests/grid_placement.rs` without this change.
+
+## 31. Where the tracks of a grid without children lie
+
+In `src/tree/taffy_tree.rs`, keep the detailed layout of an empty grid (patch 26) as of any other, because a `body` that scrolls
+ends at its tracks. The leaf that measures it knows their sums only. `TaffyTree::keeps_empty_tracks` says for
+which grids: here the boxes of the page, because nobody asks for the tracks of another empty grid.
+
+Remove when upstream lays out a grid without children as a grid.
