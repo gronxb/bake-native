@@ -1,0 +1,19 @@
+name: Eight pages on main and on each part of three layout repairs
+on: { push: { branches: [keep/1723-six-1] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, MAIN: af4016e72a6d088810689489174fce26ea69928e, F1: fff1435eacad8f2ca6ca7686003c104c4809ce16, F2: af6937b38b92f5c5e63fac072adc8babe3b616b0, G: ef9b0387a12a046973f83f52430a79cd840c1f5f, C: "--locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi" }
+jobs:
+  six:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp .github/probe/zz_six.rs "$RUNNER_TEMP/"; rustup toolchain install stable --profile minimal; rustup default stable
+          one() { echo "SIDE $1 OFF=$3"; OFF="$3" cargo test $C --test zz_six -- --nocapture > out.txt 2>&1 || { tail -40 out.txt; exit 1; }; grep '^SIX' out.txt; test "$(grep -c '^SIX' out.txt)" = 8; }
+          for s in main:$MAIN 1756:$F1 1723:$F2 switches:$G; do n=${s%%:*}; git checkout -q -f ${s#*:}; git rev-parse HEAD 'HEAD^{tree}'; cp "$RUNNER_TEMP/zz_six.rs" native/rust/crates/bake-core/tests/
+            if [ $n = switches ]; then R=ABCDEFGHIJKLMNOPQRSTUWXYZ123456789abcefghijk
+              one none x "${R}lmn"; one only26 x "${R}mn"; one only27 x "${R}ln"; one only28 x "${R}lm"; else one $n x ""; fi
+            rm native/rust/crates/bake-core/tests/zz_six.rs out.txt; git checkout -q -f .; done
