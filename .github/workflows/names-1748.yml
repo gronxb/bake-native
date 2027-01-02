@@ -1,0 +1,38 @@
+# Looks at the cases that one check of #1748 missed. It is on this branch only.
+name: Three pages
+on:
+  push:
+    branches: ['keep/1748-gone*']
+permissions:
+  contents: read
+env:
+  BASE: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b
+  CHANGE: 52d32b6a0426244e50b6c9b1ebe4e6d5033e7c6b
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  count:
+    strategy:
+      fail-fast: false
+      matrix:
+        row: ['pend 1800000', 'class 1500000', 'on 1700000', 'show 1900000', 'field 2000000']
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Why Chromium gives these elements no node
+        run: |
+          mkdir "$RUNNER_TEMP/pw"; npm --prefix "$RUNNER_TEMP/pw" install --no-save --no-audit --no-fund playwright@1.65.1; (cd "$RUNNER_TEMP/pw"; npx playwright install --with-deps chromium-headless-shell > ../pw.txt 2>&1 || { tail -20 ../pw.txt; exit 1; })
+          export PWREQ="$RUNNER_TEMP/pw/node_modules/playwright-core/package.json" CHROME="$(find ~/.cache/ms-playwright -type f -name '*headless-shell' -o -type f -name headless_shell | head -1)"; [ -x "$CHROME" ]
+          bash tools/names-probe/gone.sh "$PWD" "$PWD/tools/names-probe" ${{ matrix.row }}
