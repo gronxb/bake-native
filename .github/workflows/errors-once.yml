@@ -1,0 +1,32 @@
+name: Errors once
+on:
+  push:
+    branches: ['keep/1744-cargo-*']
+permissions:
+  contents: read
+jobs:
+  cargo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', persist-credentials: false }
+      - run: git rev-parse HEAD; rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Prebuilt hermesc only
+        run: |
+          npm --prefix "$RUNNER_TEMP/tc" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          cp "$RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - run: pnpm check --only js-build --no-cache
+      - name: The checker is built by the first test that needs it
+        run: |
+          echo "BAKE_CSS_LINT='${BAKE_CSS_LINT-}'"; found=$(find . "$HOME/.cargo" -name bake-css-lint -type f 2>/dev/null | wc -l); echo "checkers before: $found"; [ "$found" = 0 ]
+          ls node_modules/@bake-native | grep toolchain || echo "no toolchain package"
+          pnpm exec vitest run packages/cli/test/every-error.test.ts packages/cli/test/refused-and-broken.test.ts 2>&1 | grep -vE "^ *at " | tail -40
+          find . -name "bake-css-lint*" -type f -perm -u+x | head
+      - name: The same with the checker there
+        if: ${{ !cancelled() }}
+        run: |
+          echo "what cargo writes beside the JSON:"; cd packages/create-bake-app/templates/react-blank 2>/dev/null && node "$GITHUB_WORKSPACE/packages/cli/dist/bake.js" check -t web --json 2>&1 >/dev/null | head -3; cd "$GITHUB_WORKSPACE"
+          pnpm exec vitest run packages/cli/test/every-error.test.ts packages/cli/test/refused-and-broken.test.ts 2>&1 | grep -vE "^ *at " | tail -40
