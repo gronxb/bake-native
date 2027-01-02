@@ -77,3 +77,48 @@ fn text_names_match_the_android_fixture() {
         }
     }
 }
+
+/// A text in a box of a fixed size names a field and a group. Its new words and both new names cross in the one batch of
+/// their commit, each name once. Words that change no name bring none.
+#[test]
+fn new_words_and_the_names_from_them_cross_in_one_batch() {
+    let mut doc = Doc::new_with_host(Bridge::new(RecordingAndroidSink::default()), AndroidViewId::ROOT);
+    // SAFETY: the document owns these nodes.
+    unsafe {
+        let root = doc.root;
+        let text = put(&mut doc, root, Tag::Text, &[("id", "t"), ("for", "f")]);
+        doc.set_style(text, StyleKey::Width, 190., UNIT_POINT);
+        doc.set_style(text, StyleKey::Height, 20., UNIT_POINT);
+        doc.set_text(text, "old");
+        let field = put(&mut doc, root, Tag::TextInput, &[("id", "f")]);
+        let group = put(&mut doc, root, Tag::View, &[("role", "group"), ("aria-labelledby", "t")]);
+        doc.commit(360., 720.);
+        doc.host.sink.batches.clear();
+        let view = |node: *mut Node| (*node).view as usize;
+        for (words, renamed) in [("new", vec![view(field), view(group)]), (" new ", vec![])] {
+            doc.set_text(text, words);
+            assert!(doc.host.sink.batches.is_empty(), "the words wait for the commit too");
+            doc.commit(360., 720.);
+            let sent = std::mem::take(&mut doc.host.sink.batches);
+            assert_eq!(sent.len(), 1);
+            let ops = decode_packed_batch(&sent[0]);
+            assert!(matches!(&ops[0], HostCall::SetText { view, .. } if view.0 == (*text).view as usize), "{ops:?}");
+            let mut names: Vec<_> = ops[1..]
+                .iter()
+                .map(|op| match op {
+                    HostCall::SetA11y { view, a11y } => {
+                        assert_eq!(a11y.label, "new");
+                        view.0
+                    }
+                    _ => panic!("{op:?}"),
+                })
+                .collect();
+            names.sort();
+            assert_eq!(names, renamed);
+
+            doc.set_text(text, words);
+            doc.commit(360., 720.);
+            assert!(doc.host.sink.batches.is_empty(), "the same words again cross nothing");
+        }
+    }
+}
