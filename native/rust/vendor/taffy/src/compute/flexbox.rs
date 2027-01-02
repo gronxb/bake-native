@@ -1213,7 +1213,7 @@ fn determine_flex_base_size(
                 ckd.cross(dir).maybe_clamp(transferred_min_size.cross(dir), transferred_max_size.cross(dir)),
             );
             if child.align_self == AlignSelf::STRETCH
-                && !(crate::on(b'O') && !dir.is_row() && child.aspect_ratio.is_some() && child.size_style.width.tag() == CompactLength::FIT_CONTENT_TAG)
+                && !(crate::on(b'O') && !dir.is_row() && child.aspect_ratio.is_some() && child.size_style.width.tag() == CompactLength::FIT_CONTENT_KEYWORD_TAG)
                 && keyword_cross_space.is_none()
                 && !child.margin_is_auto.cross_start(constants.dir)
                 && !child.margin_is_auto.cross_end(constants.dir)
