@@ -170,7 +170,7 @@ final class LateFontTests: XCTestCase {
     }
 
     private func commit() {
-      _ = bake_native_doc_commit(doc, 390, height)
+      root.commitForTesting(width: 390, height: height)
       window.layoutIfNeeded()
       CATransaction.flush()
     }

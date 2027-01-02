@@ -2,25 +2,28 @@
 use super::*;
 
 impl ParagraphState {
-    /// Forgets each remembered node that `left` names. Its old parent is marked, which gives this text a new layout.
+    /// Forgets each remembered node that `left` names, and asks for a new layout if there is one: this can be in the middle
+    /// of a layout pass, which has read the marks of the nodes already, and placing the text would read a forgotten node.
     unsafe fn forget(&mut self, left: impl Fn(*mut Node) -> bool) {
         let boxes = self.boxes.iter_mut().map(|(node, _)| node);
         for node in boxes.chain(self.runs.iter_mut().map(|run| &mut run.node)) {
             if !node.is_null() && left(*node) {
                 *node = std::ptr::null_mut();
+                self.refresh = true;
             }
         }
     }
 }
 
 /// Before `child` leaves `parent` (`None`: all its children do): no text around it may remember it or what is in it, as
-/// it can be freed before that text has its next layout. A hidden text can wait for that as long as it likes.
+/// it can be freed before that text has its next layout. A hidden text can wait for that as long as it likes. A text that
+/// is also around `to`, where the child goes, still has it: the child keeps its old place in there until the next layout.
 ///
 /// # Safety
-/// `parent` is live and the child is still linked.
-pub(in crate::doc) unsafe fn forget_in_texts(parent: *mut Node, child: Option<*mut Node>) {
+/// `parent` is live and the child is still linked. `to` is live or null.
+pub(in crate::doc) unsafe fn forget_in_texts(parent: *mut Node, child: Option<*mut Node>, to: *mut Node) {
     let mut text = parent;
-    while !text.is_null() && (*text).kind == Tag::Text {
+    while !text.is_null() && (*text).kind == Tag::Text && !is_in_text(to, text) {
         if let Some(paragraph) = (*text).paragraph.as_mut() {
             paragraph.forget(|mut node| {
                 while node != text && !node.is_null() {
@@ -34,6 +37,17 @@ pub(in crate::doc) unsafe fn forget_in_texts(parent: *mut Node, child: Option<*m
         }
         text = (*text).parent;
     }
+}
+
+/// Whether `node` is `text` or a part of its lines. A view in a line has texts of its own.
+unsafe fn is_in_text(mut node: *const Node, text: *const Node) -> bool {
+    while !node.is_null() && (*node).kind == Tag::Text {
+        if node == text {
+            return true;
+        }
+        node = (*node).parent;
+    }
+    false
 }
 
 /// Before everything in `text` leaves it, when no text around it remembers that any more.
@@ -117,7 +131,7 @@ mod tests {
     fn a_text_remembers_no_node_that_left_it() {
         unsafe fn resize(_: &mut Page) -> f32 { 100. }
         type Change = unsafe fn(&mut Page) -> f32;
-        let changes: [(&str, Change); 6] = [
+        let changes: [(&str, Change); 7] = [
             // The text and its `::before` go in one layout, by the answer of a container.
             ("a container query drops ::before", resize),
             ("a part is removed", |p| unsafe {
@@ -135,6 +149,15 @@ mod tests {
                 p.doc.insert_node(root, p.inner, null_mut());
                 remembers_only_its_own(&p.doc, "a part moves away");
                 p.doc.remove_node(root, p.inner);
+                release(&[p.inner]);
+                320.
+            }),
+            // A view is no part of the lines, so the texts around it do not hear of what leaves it.
+            ("a part moves into a view of its text and goes from there", |p| unsafe {
+                let view = p.doc.create_node(Tag::View);
+                p.doc.insert_node(p.text, view, null_mut());
+                p.doc.insert_node(view, p.inner, null_mut());
+                p.doc.remove_node(view, p.inner);
                 release(&[p.inner]);
                 320.
             }),
@@ -162,6 +185,35 @@ mod tests {
                     remembers_only_its_own(&p.doc, &format!("{what}, hidden {hidden}, after a stylesheet"));
                 }
             }
+        }
+    }
+
+    /// The answer of a container comes in the middle of a layout pass and styles what is in the container, not the container.
+    /// A text that is one gets no marks then, so only what it forgot asks for its new layout. Without that the next step
+    /// reads the node that is gone and the test program stops.
+    #[test]
+    fn a_text_that_is_a_container_has_a_new_layout_when_a_part_loses_its_generated_box() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.set_stylesheet("page", ".c { container-type: inline-size } .s::before { content: 'ab' }
+                @container (max-width: 150px) { .s::before { content: none } }");
+            let text = doc.create_node(Tag::Text);
+            doc.set_class_list(text, "c");
+            doc.insert_node(doc.root, text, null_mut());
+            let part = doc.create_node(Tag::Text);
+            doc.set_class_list(part, "s");
+            doc.set_text(part, "cd");
+            doc.insert_node(text, part, null_mut());
+            doc.commit(320., 480.);
+            let remembered = |text: *mut Node| {
+                let state = (*text).paragraph.as_ref().unwrap();
+                state.boxes.iter().map(|b| b.0).chain(state.runs.iter().map(|r| r.node)).collect::<Vec<_>>()
+            };
+            let before = remembered(text).len();
+            doc.commit(100., 480.);
+            assert!(remembered(text).len() < before, "SETUP: the generated box is gone");
+            assert!(remembered(text).iter().all(|node| !node.is_null()), "the text has a new layout");
+            remembers_only_its_own(&doc, "after the commit");
         }
     }
 

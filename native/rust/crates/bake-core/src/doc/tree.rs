@@ -198,7 +198,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if !old_parent.is_null() {
             self.forget_moved_press(child);
             if old_parent != parent {
-                inline_text::forget_in_texts(old_parent, Some(child));
+                inline_text::forget_in_texts(old_parent, Some(child), parent);
             }
             if let Some(pos) = (*old_parent).children.iter().position(|&c| c == child) {
                 self.note_child_change(old_parent, pos, (*old_parent).children.len() - pos - 1);
@@ -228,7 +228,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if parent.is_null() || child.is_null() {
             return;
         }
-        inline_text::forget_in_texts(parent, Some(child));
+        inline_text::forget_in_texts(parent, Some(child), std::ptr::null_mut());
         if let Some(pos) = (*parent).children.iter().position(|&c| c == child) {
             self.note_child_change(parent, pos, (*parent).children.len() - pos - 1);
             (*parent).children.remove(pos);
@@ -246,7 +246,7 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         self.note_child_change(parent, 0, 0);
-        inline_text::forget_in_texts(parent, None);
+        inline_text::forget_in_texts(parent, None, std::ptr::null_mut());
         let children: Vec<*mut Node> = std::mem::take(&mut (*parent).children);
         self.rename_by_cleared(&children);
         for child in children {
