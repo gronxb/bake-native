@@ -1,9 +1,9 @@
 // Runs the stylesheet check of @bake-native/compiler with the app's files, the linter and the caches.
 import { readFileSync } from 'node:fs';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { ANDROID_MIN_SDK } from '@bake-native/codegen';
 import { type BundledSheet, checkStylesheets, LOWERED_CSS, lowerCss, type CssLintFinding } from '@bake-native/compiler';
-import { type BuildFinding, classUses, type CssSource, lintCSS } from './build-checks.ts';
+import { type BuildFinding, classUses, type CssSource, lintCSS, namesIn } from './build-checks.ts';
 import { type cssSources, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
 import { cachedProbeLines, cssLintCache, cssLoweringCache, cssLoweringCacheKey } from './dev-cache.ts';
 import { sha256 } from './native-chunks.ts';
@@ -28,7 +28,7 @@ export function checkStyles(
   const seen = new Set<string>();
   // Stylesheets are checked as they are bundled. Their sources as written are not CSS the app has.
   const outside = [...styles.sources.filter((s) => /\.tsrx$/.test(s.file)), ...inline].filter((s) => {
-    const key = `${s.file}:${s.line}:${s.css}`;
+    const key = `${s.file}:${s.line}:${s.column}:${s.css}`;
     return !seen.has(key) && seen.add(key);
   });
   const lintTarget = cssLintTarget(opts, target);
@@ -76,7 +76,8 @@ export function checkStyles(
       return undefined;
     }
   };
-  const display = (path: string) => (isAbsolute(path) ? relative(opts.root, path) : path).replaceAll('\\', '/');
+  const nameOf = namesIn(opts.root);
+  const display = (path: string) => (isAbsolute(path) ? nameOf(path) : path.replaceAll('\\', '/'));
   const sheets = [...styles.sheets.values()];
   const { lowering, findings } = checkStylesheets({
     postcss: postcss(),
