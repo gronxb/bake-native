@@ -1,0 +1,27 @@
+name: Blocks in a text
+on:
+  push:
+    branches: ['keep/1750-*']
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - name: Build
+        run: |
+          set -o pipefail; cargo test --no-run --locked --manifest-path native/rust/Cargo.toml -p bake-text -p bake-core --features bake-core/url-ffi 2>&1 | grep -vE "^ *(Compiling|Downloaded|Downloading|Executable)" | tail -300
+      - name: The new tests
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --no-fail-fast --locked --manifest-path native/rust/Cargo.toml -p bake-text -p bake-core --features bake-core/url-ffi own_line 2>&1 | grep -vE "^test .* ok$|^running 0|^$|0 passed; 0 failed" | tail -200
+          cargo test --no-fail-fast --locked --manifest-path native/rust/Cargo.toml -p bake-text --test own_line 2>&1 | tail -60
+      - name: All tests
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail; cargo test --no-fail-fast --locked --manifest-path native/rust/Cargo.toml -p bake-text -p bake-core --features bake-core/url-ffi 2>&1 | grep -vE "^test .* ok$|^running|^$|^ *(Compiling|Running|Doc-tests)" | tail -300
