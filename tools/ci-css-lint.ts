@@ -94,7 +94,7 @@ export const buildVariables = (env: NodeJS.ProcessEnv): System =>
   Object.fromEntries(
     Object.entries(env)
       .filter(([name]) =>
-        /^(?:CARGO_(?:BUILD|PROFILE|TARGET|UNSTABLE)_|CARGO_(?:ENCODED_RUSTFLAGS|INCREMENTAL)$|RUSTFLAGS$|RUSTC|SOURCE_DATE_EPOCH$|CC$|LD|_?CL_?$|_?LINK_?$)/.test(
+        /^(?:CARGO_(?:BUILD|PROFILE|SOURCE|TARGET|UNSTABLE)_|CARGO_(?:ENCODED_RUSTFLAGS|INCREMENTAL)$|RUSTFLAGS$|RUSTC|SOURCE_DATE_EPOCH$|(?:HOST_|TARGET_)?(?:CC|CXX|AR|CFLAGS|CXXFLAGS|ARFLAGS)(?:_|$)|(?:LIBRARY|COMPILER)_PATH$|LD|_?CL_?$|_?LINK_?$)/.test(
           name,
         ),
       )

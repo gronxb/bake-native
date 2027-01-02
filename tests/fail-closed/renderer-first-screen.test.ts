@@ -49,7 +49,7 @@ export default function App() {
   source('export default function App() { return null; }');
   const empty = build('ios');
   assert.equal(empty.ok, false);
-  assert.match(empty.diagnostics.join('\n'), /no first (frame|commit)|first screen.*empty/i);
+  assert.deepEqual(empty.errors.map(({ id }) => id), ['first-screen-empty']);
   assert.equal(readFileSync(manifestFile, 'utf8'), manifest);
   const bytecode = readFileSync(good.artifacts['app.hbc']);
   assert.equal(createHash('sha256').update(bytecode).digest('hex'), JSON.parse(manifest).files['app.hbc']);

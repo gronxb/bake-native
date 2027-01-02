@@ -21,6 +21,7 @@ mod session;
 use bake_core::baked::BakedError;
 
 pub use dto::DetectedParam;
+pub use first_screen::FirstScreens;
 pub use session::StudioSession;
 
 // ---------------------------------------------------------------------------

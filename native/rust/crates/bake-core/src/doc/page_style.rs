@@ -71,13 +71,6 @@ impl DocCore {
         }
     }
 
-    /// Whether `html`, `body` or `#root` has an animation or a transition. For a tool that only reads styles.
-    pub fn page_has_motion(&self) -> bool {
-        self.css.page_css().is_some_and(|(css, _)| {
-            css.iter().any(|css| !css.motion.animations.is_empty() || !css.motion.transitions.is_empty())
-        })
-    }
-
     /// Sets the boxes of the page, and on `resolved`, the root node's own style, what comes from them.
     pub(super) unsafe fn style_page(&mut self, resolved: &mut StyleComputed, w: f32, h: f32, root_font_size: f32) {
         let page = if self.css.is_empty() { None } else { self.css.page_css() };

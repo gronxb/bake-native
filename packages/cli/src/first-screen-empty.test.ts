@@ -3,11 +3,11 @@ import { createMockHost } from '@bake-native/core/host';
 import { test } from 'vitest';
 import { type BakedScreen, emptyFirstScreens, emptyScreenMessage, unbakeWay } from './first-screen-empty.ts';
 
-const screen = (name: string, readsColorScheme = false): BakedScreen => {
+const screen = (name: string, readsColorScheme = false, css = 'home'): BakedScreen => {
   const mockBn: any = createMockHost({ platform: 'ios' });
   mockBn._stats.readsColorScheme = readsColorScheme;
   return {
-    preview: { mockBn, css: `.${name} { color: red; }` },
+    preview: { mockBn, css: `.${css} { color: réd; }` },
     at: { file: `src/${name}.tsx`, line: 3, column: 8 },
     prefix: `screen "${name}": `,
   };
@@ -15,18 +15,26 @@ const screen = (name: string, readsColorScheme = false): BakedScreen => {
 
 test('the core gets every screen in one call, and its answer becomes an error at the component', () => {
   const calls: Buffer[] = [];
-  const found = emptyFirstScreens([screen('home'), screen('about'), screen('more')], 'ios', (input) => {
+  const screens = [screen('home'), screen('about', false, 'about'), screen('more')];
+  const found = emptyFirstScreens(screens, 'ios', (input) => {
     calls.push(input);
     return '[false,true,true]';
   });
   assert.equal(calls.length, 1);
   const end = calls[0]!.indexOf('\n');
-  const sizes: number[] = JSON.parse(calls[0]!.subarray(0, end).toString());
+  const [sheets, files]: [number[], [number, number][]] = JSON.parse(calls[0]!.subarray(0, end).toString());
   let from = end + 1;
-  for (const [i, name] of ['home', 'about', 'more'].entries()) {
-    const file = calls[0]!.subarray(from, (from += sizes[i]!));
-    assert.ok(file.includes(`.${name} {`), name);
-  }
+  const next = (size: number) => calls[0]!.subarray(from, (from += size));
+  // Two screens have the same styles, which the tool gets once.
+  assert.deepEqual(
+    sheets.map((size) => next(size).toString()),
+    ['.home { color: réd; }', '.about { color: réd; }'],
+  );
+  assert.deepEqual(
+    files.map(([, sheet]) => sheet),
+    [0, 1, 0],
+  );
+  for (const [size] of files) assert.equal(next(size).readUInt32LE(64), 0, 'no CSS in the file');
   assert.equal(from, calls[0]!.length);
   assert.deepEqual(
     found.map((e) => [e.id, e.file, e.line, e.column]),

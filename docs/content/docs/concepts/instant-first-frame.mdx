@@ -96,24 +96,25 @@ Native React and Strong Octane builds require a deterministic default, fallback,
 
 On iOS and Android, the baked screen is all your app shows until JavaScript has run. From the next release, the build fails with `first-screen-empty` when nothing on it can show on any device. The build checks the baked screens for macOS and Windows too.
 
-The error points to the root component. In an app with routes, it also names the route.
+The error points to the component that the screen starts with. If `src/App.tsx` only exports it from another file, the error points to the first line of `src/App.tsx`. In an app with routes, it also names the route. `bake check` reports the error too. `bake dev` reports it only for React apps.
 
 | Passes | Fails when there is nothing else |
 |---|---|
-| Text, text fields, switches and other controls | Text that is empty, transparent or hidden |
+| Text, text fields, switches, `<ActivityIndicator>` | Text that is empty or transparent |
 | An image, a gradient or a shadow | A view without a background or a border |
-| A box or a border in another color than the page | A box or a border in the color that your CSS gives the page |
+| A border, or a box in another color than the page | A box in the color that your CSS gives the page |
 | An inline `<svg>` with a shape | An `<svg>` without a shape |
-| A native view, a `<Header>`, a `<TabBar>` | A native view with `display: none`, or a canvas view: JavaScript draws it |
+| A native view, a `<Header>`, a `<TabBar>` | A canvas view, because JavaScript draws it |
+| | Anything with `display: none`, `opacity: 0` or `visibility: hidden` |
 
-The build stops only when it is certain. So it also passes what can show later or on some devices: text in an `@media` rule, an `animation`, a `transition` or a route parameter.
+The build stops only when it is certain. So it also passes what can show later or on some devices. Examples are text that an `@media` rule or an `animation` can show, and text from a route parameter.
 
-Some empty screens pass too. The build does not know sizes and places, so text under another box counts. So does one color over the whole screen, and a screen that is empty only in dark mode.
+Some empty screens pass too. The build does not know sizes and places, so text under another box counts. So does a white border on a white page, and a screen that is empty only in dark mode.
 
 To repair it, do one of these:
 
 - Render text or a placeholder at once, for example in the `<Suspense>` fallback (React) or the `@pending` branch (Octane).
-- Set `bake: false` on the route in [`createRouter`](/docs/guides/screens), or on the entry in [`screens`](/docs/reference/config-startup#screens).
+- Set `bake: false` on the route in [`createRouter`](/docs/guides/screens), or on the entry in [`screens`](/docs/reference/config-startup#screens). That screen then waits for JavaScript.
 
 If the screen is empty on purpose, set [`allowEmptyFirstScreen: true`](/docs/reference/config-startup#allow-empty-first-screen).
 

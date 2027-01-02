@@ -85,18 +85,27 @@ fn font_faces(css: &str) -> Value {
     )
 }
 
-/// stdin: one line of JSON, the size of each `.baked` file in bytes, then the files one after the other. Gives for
-/// each one whether it certainly shows nothing.
+/// stdin: one line of JSON, then the stylesheets and the `.baked` files, one after the other. The line is
+/// `[[size of each stylesheet], [[size of a file, number of its stylesheet], …]]`, in bytes. Gives for each file whether
+/// it certainly shows nothing.
 fn first_screens(input: &[u8]) -> Result<Value, Box<dyn Error>> {
     let end = input.iter().position(|&b| b == b'\n').ok_or("no line with the sizes of the files")?;
-    let mut files = &input[end + 1..];
+    let (sheets, screens): (Vec<usize>, Vec<(usize, usize)>) = serde_json::from_slice(&input[..end])?;
+    let mut rest = &input[end + 1..];
+    let mut next = |size| -> Result<&[u8], Box<dyn Error>> {
+        let (part, others) = rest.split_at_checked(size).ok_or("the input is cut off")?;
+        rest = others;
+        Ok(part)
+    };
+    let mut styles = Vec::new();
+    for size in sheets {
+        styles.push(bake_wasm::FirstScreens::new(std::str::from_utf8(next(size)?)?));
+    }
     let mut empty = Vec::new();
-    for size in serde_json::from_slice::<Vec<usize>>(&input[..end])? {
-        let (file, rest) = files.split_at_checked(size).ok_or("a screen is cut off")?;
-        files = rest;
+    for (size, sheet) in screens {
         let mut session = bake_wasm::StudioSession::new();
-        session.load_baked(file, None).map_err(|e| format!("a baked first screen does not load: {e:?}"))?;
-        empty.push(session.is_first_screen_empty());
+        session.load_baked(next(size)?, None).map_err(|e| format!("a baked first screen does not load: {e:?}"))?;
+        empty.push(styles.get_mut(sheet).ok_or("no such stylesheet")?.is_empty(&mut session));
     }
     Ok(json!(empty))
 }
@@ -178,6 +187,25 @@ mod tests {
             assert!(ids(target, "@supports not (-bake-native: true) { .a { display: table } }").is_empty(), "{target}");
             // Tailwind puts brackets around the condition in development.
             assert!(ids(target, "@supports (not (-bake-native: true)) { .a { display: table } }").is_empty(), "{target}");
+        }
+    }
+
+    /// What `bake build` gave this tool for the screens of tests/fail-closed/first-screen-empty.test.ts (React, iOS).
+    #[test]
+    fn the_first_screens_of_a_real_build_have_their_answers() {
+        for (name, input, others) in [
+            ("empty", include_bytes!("../tests/fixtures/empty.first-screens").as_slice(), true),
+            ("visible", include_bytes!("../tests/fixtures/visible.first-screens").as_slice(), false),
+        ] {
+            let found = first_screens(input).unwrap_or_else(|e| {
+                panic!("{name}: {e}\nmake the files again: KEEP_FIRST_SCREENS=1 pnpm exec vitest run tests/fail-closed/first-screen-empty.test.ts")
+            });
+            let found = found.as_array().unwrap();
+            assert!(found.len() > 20, "{name}: {}", found.len());
+            // The first one is the default screen, which is empty.
+            for (i, answer) in found.iter().enumerate() {
+                assert_eq!(answer, i == 0 || others, "{name}: screen {i}");
+            }
         }
     }
 

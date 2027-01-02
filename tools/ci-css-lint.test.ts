@@ -88,6 +88,14 @@ test('the variables that change a build count, and the folders do not', () => {
     CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: 'lld',
     RUSTFLAGS: '-g',
     CARGO_INCREMENTAL: '0',
+    CARGO_SOURCE_CRATES_IO_REPLACE_WITH: 'vendored',
+    CC_x86_64_unknown_linux_gnu: 'clang',
+    HOST_CC: 'clang',
+    CXX: 'clang++',
+    AR: 'llvm-ar',
+    CFLAGS: '-O1',
+    LIBRARY_PATH: '/e',
+    COMPILER_PATH: '/f',
   };
   const others = {
     CARGO_TARGET_DIR: '/a',
@@ -95,6 +103,8 @@ test('the variables that change a build count, and the folders do not', () => {
     CARGO_HOME: '/c',
     CARGO_TERM_COLOR: 'never',
     PATH: '/d',
+    ARCH: 'x64',
+    CCACHE_DIR: '/g',
   };
   assert.deepEqual(buildVariables({ ...others, ...env }), env);
 });
@@ -290,6 +300,19 @@ test('pnpm check skips its build only for a tool that a CI job gave with its key
   assert.equal(given.status, 0, given.stdout + given.stderr);
   assert.ok(given.stdout.includes(`not built, this CI job gave ${process.execPath} (css-lint-1)`), given.stdout);
   assert.equal(check(['--no-cache'], { BAKE_CSS_LINT: '/none', BAKE_CSS_LINT_KEY: 'css-lint-1' }).status, 1);
+});
+
+test('a job takes the tool before its first test or build', () => {
+  const jobs = ['fail-closed-and-oracles.yml', 'parity.yml', 'scaffold.yml', 'support-list.yml'].flatMap((name) =>
+    yml(`workflows/${name}`)
+      .split(/\n(?=  [\w-]+:\n)/)
+      .filter((job) => job.includes('actions/css-checker')),
+  );
+  assert.ok(jobs.length > 5);
+  for (const job of jobs) {
+    const before = job.slice(0, job.indexOf('actions/css-checker'));
+    assert.doesNotMatch(before, /vitest run|ci-tests-cli\.ts run|pnpm check(?! --only js-build)|check-catalog/, job.slice(0, 40));
+  }
 });
 
 test('a release builds the tool itself', () => {

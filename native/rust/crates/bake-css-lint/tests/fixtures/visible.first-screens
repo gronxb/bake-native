@@ -1,0 +1,895 @@
+[[26902],[[368,0],[372,0],[384,0],[400,0],[400,0],[404,0],[436,0],[460,0],[440,0],[436,0],[488,0],[528,0],[500,0],[428,0],[408,0],[492,0],[380,0],[368,0],[596,0],[620,0],[632,0],[560,0],[768,0],[376,0],[508,0],[512,0],[416,0],[492,0],[552,0],[636,0],[492,0],[516,0],[428,0],[428,0],[544,0],[596,0],[532,0],[456,0],[496,0],[432,0],[404,0],[384,0],[384,0],[380,0],[384,0],[380,0],[384,0],[388,0],[384,0],[396,0],[380,0],[424,0],[448,0],[472,0],[440,0],[404,0],[416,0],[564,0],[576,0],[476,0],[596,0],[572,0],[612,0],[592,0],[564,0],[440,0],[428,0],[444,0],[392,0],[440,0],[432,0],[384,0],[580,0],[500,0],[376,0],[380,0],[416,0],[416,0],[500,0],[436,0],[484,0],[384,0],[432,0],[384,0],[384,0],[384,0],[428,0],[376,0],[388,0],[440,0],[444,0],[396,0],[380,0],[384,0],[384,0],[432,0],[448,0],[432,0],[384,0],[392,0],[384,0],[492,0],[388,0],[384,0],[380,0],[420,0],[372,0],[388,0],[376,0],[432,0],[388,0],[376,0],[488,0],[464,0],[476,0],[488,0],[592,0],[440,0],[444,0],[444,0],[428,0],[384,0],[524,0],[500,0],[540,0],[592,0],[392,0]]]
+@layer bake-controls;
+@layer bake-controls {
+/* Shared cross-platform baseline for controls that carry the same box geometry on web and native.
+   :where() keeps every rule at (0, 0, 0) specificity so any author selector or inline style wins.
+   A renderer's Switch has the mark `data-bake-switch` on the web, and every native Switch matches it.
+   The look never depends on the role. */
+:where(input[data-bake-switch]:not(.native)) {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+}
+
+/* Native RangeSlider (`<Slider>` on iOS/Android) and CssSlider (`<Slider>` on web/desktop) share
+   the same 160x28 footprint at zero specificity so author width/height/flex always override. */
+:where(.bake-ui-range) {
+  flex: none;
+  width: 160px;
+  height: 28px;
+  margin: 0;
+}
+:where(.bake-ui-slider) {
+  position: relative;
+  flex: none;
+  width: 160px;
+  height: 28px;
+}
+:where(.bake-ui-slider-track) {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 12px;
+  height: 4px;
+  border-radius: 2px;
+  background-color: rgba(120, 120, 128, 0.32);
+}
+:where(.bake-ui-slider-fill) {
+  position: absolute;
+  left: 0;
+  top: 12px;
+  height: 4px;
+  border-radius: 2px;
+  background-color: #007aff;
+}
+:where(.bake-ui-slider-thumb) {
+  position: absolute;
+  top: 2px;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  box-sizing: border-box;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 12px;
+  background-color: #ffffff;
+}
+:where(.bake-ui-slider.bake-ui-disabled) {
+  opacity: 0.4;
+}
+
+/* The universal TextInput. A browser and the core both give a field a background, a color and a font of its
+   own; this one takes those of the place it is in. The rule is here and not in ui.css, because this sheet is
+   in the first cascade layer: a rule or a utility of the app wins. The reset below leaves this field out. */
+:where(.bake-ui-textinput) {
+  margin: 0;
+  border: 1px solid rgba(127, 127, 127, 0.32);
+  background-color: transparent;
+  color: inherit;
+  font-family: inherit;
+}
+
+/* The box of an <ImageBackground>: its picture (IMAGE_BACKGROUND_STYLE, z-index -1) fills this box and stays
+   above its background and below every child. A rule, not a style, so a class such as `absolute` wins. */
+:where(.bake-image-background) {
+  position: relative;
+  isolation: isolate;
+}
+
+/* Web-only resets and visuals. Native controls use host appearance and core UA layout defaults;
+   the `.native` class opts into the browser's own button, checkbox, or text field on web. */
+@supports not (-bake-native: true) {
+  /* List slots lay out their rows like native Views. In block flow an auto-width button shrinks to its content. */
+  :where([data-bake-slot]) {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+  }
+  /* An open <Modal> or <Overlay> is a popover. This undoes the look that the browser gives one. */
+  :where(.bake-modal[popover]) {
+    border: 0;
+    color: inherit;
+    overflow: visible;
+  }
+  /* A Pressable in another one (inner-button.js) starts with what a browser gives each <button>. */
+  :where(bakenative-button) {
+    cursor: default;
+    letter-spacing: normal;
+    text-indent: 0;
+    text-shadow: none;
+    text-transform: none;
+    word-spacing: normal;
+  }
+  /* Pressable inherits typography and supplies its own zero-specificity reset. */
+  button:where(:not(.native):not(.bake-pressable)) {
+    appearance: none;
+    -webkit-appearance: none;
+    font-family: inherit;
+    font-size: 0.875em;
+    line-height: normal;
+    color: inherit;
+    margin: 0;
+    background-color: rgba(127, 127, 127, 0.16);
+    border: 1px solid rgba(127, 127, 127, 0.32);
+    border-radius: 6px;
+    padding: 4px 12px;
+  }
+  input:where(:not(.native):not(.bake-textinput):not(.bake-ui-textinput)):where(:not([type]), [type='text'], [type='search'], [type='email'], [type='password'],
+    [type='number'], [type='tel'], [type='url']),
+  textarea:where(:not(.bake-textinput):not(.bake-ui-textinput)) {
+    appearance: none;
+    -webkit-appearance: none;
+    font-family: inherit;
+    font-size: 0.875em;
+    line-height: normal;
+    color: inherit;
+    background-color: transparent;
+    border: 1px solid rgba(127, 127, 127, 0.32);
+    border-radius: 6px;
+    padding: 4px 8px;
+    margin: 0;
+  }
+  /* No native text area has a handle to drag its size with. */
+  :where(textarea:is(.bake-textinput, .bake-ui-textinput):not(.native)) {
+    resize: none;
+  }
+  /* `placeholderTextColor` of a TextInput. The prop wins over the app's own ::placeholder rules, as on native. */
+  .bake-textinput[style*='--bake-placeholder-color']::placeholder {
+    color: var(--bake-placeholder-color) !important;
+  }
+  button:where(.native),
+  input:where(.native) {
+    margin: 0;
+  }
+  input:where([type='checkbox'], [type='range'], [type='date'], [type='time'], [type='datetime-local'], [type='color']),
+  select,
+  progress,
+  meter {
+    font-family: inherit;
+    font-size: 0.875em;
+    margin: 0;
+  }
+  /* Web Switch size, paint & interaction (keeps `border: 0` web-only so native Switch retains `native_appearance`).
+     A native Switch has the size that its platform draws, which the core gets from the host. */
+  :where(input[data-bake-switch]:not(.native)) {
+    width: 51px;
+    height: 31px;
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    display: inline-block;
+    border: 0;
+    border-radius: 9999px;
+    background-color: rgba(120, 120, 128, 0.32);
+    vertical-align: middle;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+  :where(input[data-bake-switch]:not(.native))::before {
+    content: '';
+    position: absolute;
+    top: 2px;
+    inset-inline-start: 2px;
+    height: calc(100% - 4px);
+    aspect-ratio: 1;
+    border-radius: 9999px;
+    background-color: #ffffff;
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.18),
+      0 0 1px rgba(0, 0, 0, 0.08);
+    transition:
+      inset-inline-start 0.15s ease,
+      transform 0.15s ease;
+  }
+  :where(input[data-bake-switch]:not(.native):checked) {
+    background-color: #34c759;
+  }
+  :where(input[data-bake-switch]:not(.native):checked)::before {
+    inset-inline-start: calc(100% - 2px);
+    transform: translateX(-100%);
+  }
+  :where(input[data-bake-switch]:not(.native):dir(rtl):checked)::before {
+    transform: translateX(100%);
+  }
+  :where(input[data-bake-switch]:not(.native):disabled) {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  :where(input[data-bake-switch]:not(.native):focus-visible) {
+    outline: 2px solid #007aff;
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :where(input[data-bake-switch]:not(.native)),
+    :where(input[data-bake-switch]:not(.native))::before {
+      transition: none;
+    }
+  }
+
+  /* A browser hides `[hidden]` with no more weight than its own sheet, and the `display` above wins over that. */
+  :where(input[data-bake-switch]:not(.native)[hidden]) {
+    display: none;
+  }
+
+  swiftui-host {
+    display: block;
+  }
+
+  /* Pin the open dialog to the bottom of the viewport. */
+  dialog[open] {
+    position: fixed;
+    inset: auto 0 0 0;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 40rem;
+    max-height: 90vh;
+    margin: 0 auto;
+    overflow: auto;
+    padding: 24px 20px 32px;
+    border: 0;
+    border-radius: 20px 20px 0 0;
+    background-color: Canvas;
+    color: CanvasText;
+    z-index: 1000;
+    box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.25);
+  }
+
+  /* A drag on the slider moves the thumb, not the page (pointer capture does not stop panning). */
+  :where(.bake-ui-slider) {
+    touch-action: none;
+  }
+
+  /* Web renders its own header and tab bar. */
+  bake-header,
+  bake-tabbar {
+    display: none;
+  }
+
+  summary {
+    display: block;
+    cursor: pointer;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+}
+/* Native View layout comes from the engine's UA sheet. Keep text defaults
+   below app classes in specificity and let nested runs inherit typography. */
+@supports (-bake-native: true) {
+  bake-image {
+    box-sizing: border-box; object-fit: cover;
+  }
+  :where(bake-textinput, .bake-textinput) {
+    box-sizing: border-box; margin: 0; padding: 0; border: none;
+  }
+  bake-text {
+    box-sizing: border-box; font-family: var(--font-sans, system-ui); font-size: 0.875rem;
+    white-space: pre-wrap;
+  }
+  bake-text bake-text {
+    box-sizing: initial; font-family: inherit; font-size: inherit;
+    white-space: inherit;
+  }
+}
+
+@supports not (-bake-native: true) {
+  :where(.bake-image) {
+    display: block; box-sizing: border-box; object-fit: cover;
+  }
+  :where(.bake-modal) {
+    outline: none;
+  }
+  :where(.bake-pressable) {
+    appearance: none; background-color: transparent; border: none; border-radius: 0;
+    font: inherit; color: inherit; margin: 0;
+    padding: 0; text-align: start; display: flex; flex-direction: column; box-sizing: border-box;
+  }
+  /* The web List reserves its scroll range without inserting a child. */
+  :where(.bake-view[data-bake-virtual])::after {
+    content: ""; display: block; width: 1px; height: var(--bake-virtual-height, 0px); flex-shrink: 0;
+  }
+  /* Keep View in sync with VIEW_UA_DECLARATIONS. */
+  :where(bake-container, .bake-view, .bn-view) {
+    display: flex; flex-direction: column; box-sizing: border-box;
+  }
+  :where(bake-text:not(bake-text bake-text), .bake-text) {
+    display: block; box-sizing: border-box;
+    font-family: var(--font-sans, system-ui); font-size: 0.875rem; white-space: pre-wrap;
+  }
+  :where(bake-textinput, .bake-textinput) {
+    box-sizing: border-box; margin: 0; padding: 0; border: none; font-family: system-ui;
+  }
+  /* The `[hidden]` of the browser loses to the `display` of the rules above. This one loses to a class of the app. */
+  :where(.bake-image, .bake-pressable, bake-container, .bake-view, .bn-view, bake-text, .bake-text):where([hidden]) {
+    display: none;
+  }
+}
+}
+/* CSS-backed Universal UI components use class selectors on native.
+   The native tab bar is fixed to the root viewport. */
+
+/* `matchContents`: a Host is as wide as its content, and never wider than its parent. The limit is for
+   iOS, where the content is one SwiftUI view: layout knows its whole width, not where it can wrap. */
+:where(.bake-ui-host.bake-ui-fit) { width: fit-content; max-width: 100%; }
+
+@supports (-bake-native: true) {
+  :where(.bake-ui-host, .bake-ui-column) { display: flex; flex-direction: column; }
+  :where(.bake-ui-row) { display: flex; flex-direction: row; }
+  .bake-ui-spacer { min-width: 0; min-height: 0; }
+
+  .bake-ui-text { font-size: 0.9375rem; line-height: 1.25rem; max-width: 100%; }
+  .bake-ui-text.bake-ui-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+  .bake-ui-button {
+    font-size: 0.9375rem; line-height: 1.25rem; font-weight: 600; padding: 7px 16px;
+    border-radius: 10px; border: 1px solid #007aff; background-color: #007aff; color: #ffffff;
+  }
+  .bake-ui-button-outlined { background-color: transparent; color: #007aff; }
+  .bake-ui-button-text { background-color: transparent; border-color: transparent; color: #007aff; }
+  .bake-ui-disabled { opacity: 0.4; }
+
+  .bake-ui-toggle {
+    display: flex; flex-direction: row; align-items: center; gap: 12px; font-size: 0.9375rem;
+    line-height: 1.25rem;
+  }
+  .bake-ui-switch {
+    position: relative; flex: none; width: 51px; height: 31px; border-radius: 16px;
+    background-color: rgba(120, 120, 128, 0.32);
+  }
+  .bake-ui-switch.bake-ui-on { background-color: #34c759; }
+  .bake-ui-thumb {
+    position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 14px;
+    background-color: #ffffff;
+  }
+  .bake-ui-switch.bake-ui-on .bake-ui-thumb { left: 22px; }
+  .bake-ui-checkbox {
+    display: flex; align-items: center; justify-content: center; flex: none;
+    box-sizing: border-box; width: 22px; height: 22px; border: 2px solid rgba(120, 120, 128, 0.6);
+    border-radius: 6px;
+  }
+  .bake-ui-checkbox.bake-ui-on { border-color: #007aff; background-color: #007aff; }
+
+  .bake-ui-chevron { flex: none; }
+  .bake-ui-picker-menu {
+    position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0; opacity: 0;
+  }
+
+  /* React's bake-text has a font of its own (primitives.css). In a bar it takes the bar's, as the web's span does. */
+  :where(.bake-ui-header, .bake-ui-tabbar) bake-text {
+    font-family: inherit; font-size: inherit; white-space: inherit;
+  }
+  .bake-ui-sheet {
+    display: flex; flex-direction: column; box-sizing: border-box;
+    width: 100%; max-width: 40rem; max-height: 90dvh; margin: 0 auto;
+    overflow: hidden;
+    border-top: 1px solid rgba(127, 127, 127, 0.25);
+    border-radius: 20px 20px 0 0;
+    background-color: #ffffff; color: #1c1c1e;
+    box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.2);
+  }
+  .bake-ui-sheet-body {
+    display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0;
+    box-sizing: border-box; overflow-y: auto;
+    padding: 20px 20px calc(24px + env(safe-area-inset-bottom));
+  }
+  @media (prefers-color-scheme: dark) {
+    .bake-ui-sheet {
+      background-color: #1c1c1e;
+      color: #f2f2f7;
+    }
+  }
+}
+
+/* Keep web defaults at the specificity of the underlying element. */
+@supports not (-bake-native: true) {
+  :where(.bake-ui-host) {
+    display: block;
+  }
+  :where(.bake-ui-host.bake-ui-light) {
+    color-scheme: light;
+  }
+  :where(.bake-ui-host.bake-ui-dark) {
+    color-scheme: dark;
+  }
+
+  :where(.bake-ui-column) {
+    display: flex;
+    flex-direction: column;
+  }
+  :where(.bake-ui-row) {
+    display: flex;
+    flex-direction: row;
+  }
+  :where(.bake-ui-spacer) {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* Text sizes are in rem: they follow the system text size on native targets and the browser's
+     font size on the web (16px = 1rem by default, so the default look is unchanged). The tab bar
+     keeps px, as its fixed height does. */
+  /* max-width: a label is never wider than its container, so a one-line or clamped label (in a
+     Column, whose children are only as wide as their content) ends in its ellipsis at the
+     container's edge, as a SwiftUI Text does, instead of running past it and being cut off. */
+  :where(.bake-ui-text) {
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+    max-width: 100%;
+  }
+  :where(.bake-ui-text.bake-ui-line) {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* Button: filled (default), outlined, text. */
+  button:where(.bake-ui-button) {
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+    font-weight: 600;
+    padding: 7px 16px;
+    border-radius: 10px;
+    border: 1px solid #007aff;
+    background-color: #007aff;
+    color: #ffffff;
+  }
+  button:where(.bake-ui-button-outlined) {
+    background-color: transparent;
+    color: #007aff;
+  }
+  button:where(.bake-ui-button-text) {
+    background-color: transparent;
+    border-color: transparent;
+    color: #007aff;
+  }
+  :where(.bake-ui-disabled) {
+    opacity: 0.4;
+  }
+
+  /* Switch and Checkbox: the control with its label. Both are drawn here (no platform control),
+     so they are the same size and look on every target. */
+  :where(.bake-ui-toggle) {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+  }
+  :where(.bake-ui-switch) {
+    position: relative;
+    flex: none;
+    width: 51px;
+    height: 31px;
+    border-radius: 16px;
+    background-color: rgba(120, 120, 128, 0.32);
+  }
+  :where(.bake-ui-switch.bake-ui-on) {
+    background-color: #34c759;
+  }
+  :where(.bake-ui-thumb) {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 27px;
+    height: 27px;
+    border-radius: 14px;
+    background-color: #ffffff;
+  }
+  :where(.bake-ui-switch.bake-ui-on .bake-ui-thumb) {
+    left: 22px;
+  }
+  :where(.bake-ui-checkbox) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    box-sizing: border-box;
+    width: 22px;
+    height: 22px;
+    border: 2px solid rgba(120, 120, 128, 0.6);
+    border-radius: 6px;
+  }
+  :where(.bake-ui-checkbox.bake-ui-on) {
+    border-color: #007aff;
+    background-color: #007aff;
+  }
+  :where(.bake-ui-check) {
+    display: block;
+  }
+
+  /* The parts of the Picker's field, which has one rule for all targets below. */
+  :where(.bake-ui-chevron) {
+    display: block;
+    flex: none;
+  }
+  select:where(.bake-ui-picker-menu) {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+  }
+
+  /* The browser's own look of a field. Its shared rule is below. */
+  input:where(.bake-ui-textinput),
+  textarea:where(.bake-ui-textinput) {
+    appearance: none;
+    -webkit-appearance: none;
+  }
+
+  /* Header and tab bar: only what a browser needs beside the shared rules below. */
+  /* Safari before 18 knows only the prefixed name. */
+  :where(.bake-ui-header) {
+    -webkit-backdrop-filter: blur(20px);
+  }
+  :where(.bake-ui-header.bake-ui-header-transparent) {
+    -webkit-backdrop-filter: none;
+  }
+  /* A browser gives a button a font of its own; a native container has none. */
+  button:where(.bake-ui-header-item) {
+    font: inherit;
+  }
+
+  :where(.bake-ui-sheet) {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 40rem;
+    max-height: 90vh;
+    margin: 0 auto;
+    overflow-y: auto;
+    padding: 24px 20px calc(32px + env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0;
+    background-color: #ffffff;
+    color: #1c1c1e;
+    box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.25);
+  }
+  @media (prefers-color-scheme: dark) {
+    :where(.bake-ui-sheet) {
+      background-color: #1c1c1e;
+      color: #f2f2f7;
+    }
+  }
+}
+
+/* Header and tab bar on web, macOS and Windows: one definition. A size, color or gap of a bar belongs here;
+   ui-bars.test.ts lists the few rules the two blocks above may have. The rules have no specificity, so a
+   class or a prop of the app wins. Where a default has the weight of one element, a second selector has it too:
+   `button` for controls.css on the web, `bake-text` for React's primitives.css on native. */
+:where(.bake-ui-header) {
+  position: sticky;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 900;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  flex-shrink: 0;
+  padding: 0 16px;
+  box-sizing: border-box;
+  background-color: rgba(249, 249, 249, 0.85);
+  backdrop-filter: blur(20px);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+  color: #1d1d1f;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+:where(.bake-ui-header.bake-ui-header-transparent) {
+  position: fixed;
+  background-color: transparent;
+  backdrop-filter: none;
+  border-bottom-width: 0;
+}
+:where(.bake-ui-header.bake-ui-header-no-shadow) {
+  border-bottom-width: 0;
+}
+:where(.bake-ui-header-title-wrap) {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+:where(.bake-ui-header-title),
+bake-text:where(.bake-ui-header-title) {
+  font-size: 17px;
+  font-weight: 600;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:where(.bake-ui-header-title.bake-ui-header-title-large),
+bake-text:where(.bake-ui-header-title.bake-ui-header-title-large) {
+  font-size: 28px;
+  font-weight: 700;
+  text-align: left;
+}
+:where(.bake-ui-header-subtitle),
+bake-text:where(.bake-ui-header-subtitle) {
+  font-size: 12px;
+  line-height: 15px;
+  opacity: 0.7;
+  text-align: center;
+}
+:where(.bake-ui-header-item),
+button:where(.bake-ui-header-item) {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-width: 0;
+  background-color: transparent;
+  color: #007aff;
+  cursor: pointer;
+}
+:where(.bake-ui-header-item.bake-ui-header-item-icon),
+button:where(.bake-ui-header-item.bake-ui-header-item-icon) {
+  padding: 0;
+}
+:where(.bake-ui-header-item.bake-ui-disabled),
+button:where(.bake-ui-header-item.bake-ui-disabled) {
+  cursor: default;
+}
+:where(.bake-ui-header-item-icon-svg) {
+  width: 24px;
+  height: 24px;
+}
+:where(.bake-ui-header-badge),
+bake-text:where(.bake-ui-header-badge) {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background-color: #ff3b30;
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Reserve space in the page for the bar fixed to the bottom of the viewport. */
+:where(.bake-ui-tabbar-space) {
+  height: 57px;
+}
+:where(.bake-ui-tabbar-space.bake-ui-unlabeled) {
+  height: 45px;
+}
+:where(.bake-ui-tabbar) {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 900;
+  display: flex;
+  flex-direction: row;
+  box-sizing: border-box;
+  height: 57px;
+  padding: 6px 8px;
+  border-top: 1px solid rgba(127, 127, 127, 0.25);
+  background-color: #f9f9f9;
+}
+:where(.bake-ui-tabbar.bake-ui-unlabeled) {
+  height: 45px;
+}
+:where(.bake-ui-tab) {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 0;
+  font-size: 11px;
+  line-height: 14px;
+  cursor: pointer;
+}
+:where(.bake-ui-tab.bake-ui-disabled) {
+  cursor: default;
+}
+:where(.bake-ui-tab-label) {
+  align-self: stretch;
+  text-align: center;
+}
+:where(.bake-ui-tab-icon) {
+  width: 24px;
+  height: 24px;
+}
+:where(.bake-ui-badge),
+bake-text:where(.bake-ui-badge) {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  margin-left: 6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background-color: #ff3b30;
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+@media (prefers-color-scheme: dark) {
+  :where(.bake-ui-header) {
+    background-color: rgba(28, 28, 30, 0.85);
+    border-bottom-color: rgba(255, 255, 255, 0.14);
+    color: #f5f5f7;
+  }
+  :where(.bake-ui-header.bake-ui-header-transparent) {
+    background-color: transparent;
+  }
+  :where(.bake-ui-header-item),
+  button:where(.bake-ui-header-item) {
+    color: #0a84ff;
+  }
+  :where(.bake-ui-tabbar) {
+    background-color: #1c1c1e;
+  }
+}
+
+/* `hidden` hides these parts on every target: their own `display` above wins over the user agent's
+   `[hidden] { display: none }`. With no specificity, as the user agent's rule loses to every rule of the
+   app, a `display` of the app's own shows the part. */
+:where(.bake-ui-host, .bake-ui-column, .bake-ui-row):where([hidden]) {
+  display: none;
+}
+
+/* Picker: the field drawn here (the selected label and a chevron), a transparent select over it
+   for the platform's menu. The field takes a class of the app, so this look has no specificity:
+   a rule of the app wins over it on every target. */
+:where(.bake-ui-picker) {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex: none;
+  box-sizing: border-box;
+  height: 2.125rem;
+  padding: 0 10px;
+  gap: 10px;
+  border: 1px solid rgba(127, 127, 127, 0.32);
+  border-radius: 8px;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+/* TextInput: one size and shape on every target. Its background, color, font and border are in controls.css. */
+input:where(.bake-ui-textinput),
+textarea:where(.bake-ui-textinput) {
+  align-self: stretch;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+:root { --changing: 0; }
+body { margin: 0; background: white; }
+.card { width: 40px; height: 40px; }
+.both { background: black; }
+.light { background: white; }
+.both-page { background: white; }
+.page-color { color: white; }
+@keyframes blink { 50%, 54% { opacity: 1; } 49%, 55% { opacity: 0; } }
+.blink { opacity: 0; animation: blink 100ms; }
+.boxed { opacity: 0; }
+@media (min-width: 900px) { .card, .boxed { opacity: 1; } }
+.cover { position: absolute; inset: 0; background: white; }
+@keyframes enter { from { opacity: 0; } }
+@keyframes leave { to { opacity: 0; } }
+.enter { animation: enter 300ms; }
+.leave { opacity: 0; animation: leave 300ms; }
+@media (prefers-color-scheme: dark) {
+  .both { background: white; }
+  .light { background: black; }
+  .not-light { display: none; }
+  .night { display: flex; }
+}
+.off { display: none; }
+.clear { opacity: 0; }
+.unseen { visibility: hidden; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+.transparent { color: transparent; }
+.generated-later::before { content: 'Loading'; opacity: 0; }
+.half { animation-duration: 1s; }
+.schemes { color-scheme: light dark; }
+.canvas { background: Canvas; }
+.mixed { background: color-mix(in srgb, Canvas 50%, white); }
+.either { background: light-dark(white, black); }
+.wide-letters { width: 40px; height: 40px; font-size: 0; border: 1em solid red; }
+.by-window { font-size: calc(10vw - 50px); }
+.states:hover { background: red; }
+.fades:hover { opacity: 0; }
+.feature { background: red; }
+.featured-away { visibility: hidden; }
+@media (orientation: landscape) { .fades { visibility: hidden; } }
+@media (prefers-color-scheme: dark) { .fades { display: none; } }
+.group:active .in-group { background: red; }
+.generated-state:focus-within::before { content: 'Loading'; }
+:root { --red: red; --zero: 0; }
+.generated-wide::after { content: 'Loading'; display: none; }
+@media (min-width: 900px) { .generated-wide::after { display: block; } }
+@media (min-width: 700px) {
+  .show-fade { display: flex; animation: fade 1s both; }
+  .generated-later::before { animation: fade 1s both; }
+  .half { animation-name: fade; }
+  .back { animation: revert-layer; }
+  .wide-letters { font-size: 16px; }
+}
+@media (prefers-color-scheme: dark) { .night-scheme { color-scheme: dark; } }
+.narrow { width: 0; overflow: hidden; }
+.tiny { font-size: 0; }
+@media (min-width: 600px) { .narrow { width: 100px; } .tiny { font-size: 16px; } }
+.named { animation: var(--name) 1s forwards; }
+.described { animation: described 1s forwards; }
+@media (prefers-reduced-motion: no-preference) {
+  .fade { animation: fade 1s forwards; }
+  .move { transition: opacity 1s; }
+  :root { --name: fade; }
+  @keyframes described { to { opacity: 1; } }
+}
+@media (pointer: coarse) { .touch { display: flex; } .hidden-by-touch { opacity: 0; } }
+@media (hover: hover) { .mouse { display: flex; } :root { --changing: 1; } }
+@media (min-width: 1024px) { .wide { display: flex; } .padded { padding: 32px; } }
+@media (max-width: 20em) { .small { display: flex; } }
+@media (orientation: landscape) { .side { display: flex; } }
+@media (min-width: 420px) and (prefers-color-scheme: dark) { .night-wide { display: flex; } }
+@layer app { .in-layer { opacity: 0; @media (min-width: 420px) { opacity: 1; } } }
+@supports not (-bake-native: true) { .web { display: flex; } }
+.padded { padding: env(safe-area-inset-top) 2rem; }
+.generated::before { content: 'Loading'; }
+.hide-generated::before { display: none; }/*$vite$:1*/BN2B                  ÃC  SDP   à   L      L     	   \      \             ÿÿÿÿ                                                                                            	                                               Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0                   BN2B                  ÃC  SDP   à   L      L     	   `      `             ÿÿÿÿ                                                                                           	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loading                BN2B                  ÃC  SDP   à   X      X     
+   l      l             ÿÿÿÿ                                                                                           	                                            Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @           idbn-screen-0Loading                BN2B                  ÃC  SDP   à   L      L  .   	   |      |             ÿÿÿÿ                                                                                      0    	                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0bake-textinput{"multiline":false}                  BN2B                  ÃC  SDP   à   L      L     	   h      h             ÿÿÿÿ                                                                                           	                                               Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0checkedfalse                                  BN2B                  ÃC  SDP   à   p      p        €      €             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@2       àÿïAidbn-screen-0                   BN2B                  ÃC  SDP   à   d      d  '      Œ      Œ             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@idbn-screen-0styleborder:1px solid red;                                BN2B                  ÃC  SDP   à   d      d  >      ¤      ¤             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@idbn-screen-0stylebackground-image:linear-gradient(red, blue);                              ,   BN2B                  ÃC  SDP   à   d      d  +                         ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@idbn-screen-0stylebox-shadow:0 2px 8px red;                                BN2B                  ÃC  SDP   à   d      d  (      Œ      Œ             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@idbn-screen-0styleoutline:2px solid red;                               BN2B                  ÃC  SDP   à   L      L  ^   	   ¬      ¬             ÿÿÿÿ                                                                                     
+      	                                  B           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0<svg width="24" height="24"><path d="M2 2h20" stroke="red"/></svg>height24width24                     O      U         W      \      BN2B                  ÃC  SDP   à   L      L  …   	   Ô      Ô             ÿÿÿÿ                                                                                     
+      	                                  i           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0<svg width="24" height="24"><defs><circle id="dot" cx="12" cy="12" r="6"/></defs><use href="#dot"/></svg>height24width24                      v      |         ~      ƒ      BN2B                  ÃC  SDP   à   X      X  _   
+   ¸      ¸             ÿÿÿÿ                                                                                     
+      	                                 C           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @2       àÿïAidbn-screen-0<svg width="24" height="24" style="background-color:red"><g/></svg>height24width24                    P      V         X      ]      BN2B                  ÃC  SDP     |      |     	   ˜      ˜             ÿÿÿÿ                                                                                            	                                           	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0boxedLoading                   BN2B                  ÃC  SDP   à   d     t        „      „             ÿÿÿÿ                                                                                           	                                            Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@          ÀA  ÀAidbn-screen-0                   BN2B                  ÃC  SDP   à   d      d  r      Ø      Ø             ÿÿÿÿ                                                                                           	                                e           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@idbn-screen-0{"src":"","poster":"","muted":false,"loop":false,"autoplay":false,"controls":true,"playsInline":true}                  BN2B                  ÃC  SDP   à   X      X     
+   h      h             ÿÿÿÿ                                                                                          	    TŸ                                      Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         i@idbn-screen-0{}                 BN2B                  ÃC  SDP   à   L      L     	   \      \             ÿÿÿÿ                                                                                          	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0                   BN2B                  ÃC  SDP   à   L      L  ô   	   @      @             ÿÿÿÿ                                                                                           	                                 ç           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0{"title":"Home","subtitle":null,"largeTitle":false,"transparent":false,"blurEffect":null,"backgroundColor":null,"tintColor":null,"titleColor":null,"shadowVisible":true,"backTitle":null,"hidden":false,"leftItems":[],"rightItems":[]}                BN2B                  ÃC  SDP   à   L      L  
+  	   X      X             ÿÿÿÿ                                                                                           	                                 ı           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0{"title":"","subtitle":null,"largeTitle":false,"transparent":false,"blurEffect":null,"backgroundColor":null,"tintColor":null,"titleColor":null,"shadowVisible":true,"backTitle":null,"hidden":false,"leftItems":[],"rightItems":[{"id":"add","title":"Add"}]}                  BN2B                  ÃC  SDP   à   L      L    	   d      d             ÿÿÿÿ                                                                                           	                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0{"title":"Home","subtitle":null,"largeTitle":false,"transparent":false,"blurEffect":null,"backgroundColor":null,"tintColor":null,"titleColor":null,"shadowVisible":true,"backTitle":null,"hidden":false,"leftItems":[],"rightItems":[{"id":"a","title":"A","hidden":true}]}                BN2B                  ÃC  SDP   à   L      L  Ï   	                      ÿÿÿÿ                                                                                           	     	                            Â           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0{"items":[{"id":"home","title":"Home","disabled":false}],"selected":"home","tintColor":null,"inactiveTintColor":null,"backgroundColor":null,"labeled":true,"hidden":false,"minimizeBehavior":null}                 BN2B                  ÃC  SDP     |      |  m  	   ì      ì             ÿÿÿÿ                                                                                            	                                           	                                 T          Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0bake-ui-host{"id":4,"kind":"host","props":{},"text":"","children":[{"id":5,"kind":"vstack","props":{"alignment":"leading","spacing":0,"modifiers":[{"$type":"frame","maxWidth":"infinity","maxHeight":"infinity","alignment":"topLeading"}]},"text":"","children":[{"id":6,"kind":"bake-text","props":{},"text":"Inside SwiftUI","children":[]}]}],"answered":0}                   BN2B                  ÃC  SDP   à   L      L     	   d      d             ÿÿÿÿ                                                                                            	                          	                   Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0card both                  BN2B                  ÃC  SDP   à   ”      ”  ?      Ô      Ô             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         D@         D@         D@          D@!         D@2     àÿÿÿïAidbn-screen-0stylebox-shadow:0 4px 6px -1px rgba(0, 0, 0, 0.1);                             -   BN2B                  ÃC  SDP   à   d      d  t      Ø      Ø             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @                      idbn-screen-0styleborder-top:10px solid transparent;border-bottom:10px solid transparent;border-left:16px solid red;                            b   BN2B                  ÃC  SDP   à   |      |        Œ      Œ             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         à?2       àÿïAZ 	      €V@idbn-screen-0                   BN2B                  ÃC  SDP   à   L      L  d   	   °      °             ÿÿÿÿ                                                                                     
+      	                                  F           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0<svg width="5000" height="24"><path d="M2 2h4900" stroke="red"/></svg>height24width5000                   S      Y         [      `      BN2B                  ÃC  SDP   p                                     ÿÿÿÿ                                                                                            	                                              	                                            
+                                            
+                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @"         ğ?        @Ÿ@2     àÿÿÿïAidbn-screen-0Hello                  BN2B                  ÃC  SDP      T      T        h      h             ÿÿÿÿ                                                                                            	                                              	                                              	                                                                                                                                      Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         4@          4À"           '         ğ?        @Ÿ@2     àÿÿÿïAidbn-screen-0Hello                  BN2B                  ÃC  SDP   @  Ä      Ä        Ø      Ø             ÿÿÿÿ                                                                                            	                                             
+                                                                                         Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @4         ğ?4           idbn-screen-0Hello                  BN2B                  ÃC  SDP   @  Ü      Ü        ğ      ğ             ÿÿÿÿ                                                                                            	                                                                                                                                      Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @           (         ğ?"         ğ?#         T@idbn-screen-0Hello                  BN2B                  ÃC  SDP     |      |     	   ˜      ˜             ÿÿÿÿ                                                                                            	                                           	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0enterWelcome                   BN2B                  ÃC  SDP     |      |     	   ˜      ˜             ÿÿÿÿ                                                                                            	                                           	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0blinkWelcome                   BN2B                  ÃC  SDP   p  ô      ô                           ÿÿÿÿ                                                                                            	                                              	                                                                                                                                     Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @"         ğ?'         $@idbn-screen-0Hellocover                 BN2B                  ÃC  SDP   p  0      0        @      @             ÿÿÿÿ                                                                                            	                                              	                                             
+                                              
+                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         ‰@         I@         (@"         ğ?#        À‚@&         P@2       àÿïAidbn-screen-0                   BN2B                  ÃC  SDP   à   X      X  €   
+   Ø      Ø             ÿÿÿÿ                                                                                     
+      	                                 f           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @(           idbn-screen-0<svg width="1" height="1" style="overflow:visible"><circle cx="100" cy="100" r="30" fill="red"/></svg>height1width1                   s      y         z            BN2B                  ÃC  SDP   à   d      d  <                           ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@idbn-screen-0stylebox-shadow:0 0 0 2px white, 0 0 0 4px red;                            *   BN2B                  ÃC  SDP   à   L      L  {   	   È      È             ÿÿÿÿ                                                                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0coverstylebackground-image:linear-gradient(white, white 20%, white 40%, red 50%, white 60%, white 80%, white);                             d   BN2B                  ÃC  SDP   à   X      X  /   
+   ˆ      ˆ             ÿÿÿÿ                                                                                           	                                            Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @_           idbn-screen-0Hellostyletext-shadow:0 0 4px red;                                BN2B                  ÃC  SDP   à   p      p        €      €             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@2     ÀßßÿïAidbn-screen-0                   BN2B                  ÃC  SDP   à   L      L     	   l      l             ÿÿÿÿ                                                                                           	                        	                   Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingoff touch                   BN2B                  ÃC  SDP   à   L      L     	   l      l             ÿÿÿÿ                                                                                           	                        	                   Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingoff mouse                   BN2B                  ÃC  SDP   à   L      L     	   h      h             ÿÿÿÿ                                                                                           	                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingoff wide                BN2B                  ÃC  SDP   à   L      L     	   l      l             ÿÿÿÿ                                                                                           	                        	                   Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingoff small                   BN2B                  ÃC  SDP   à   L      L     	   h      h             ÿÿÿÿ                                                                                           	                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingoff side                BN2B                  ÃC  SDP   à   L      L     	   l      l             ÿÿÿÿ                                                                                           	                        	                   Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingoff night                   BN2B                  ÃC  SDP   à   L      L  "   	   p      p             ÿÿÿÿ                                                                                           	                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingoff night-wide                  BN2B                  ÃC  SDP   à   L      L     	   l      l             ÿÿÿÿ                                                                                           	                        	                   Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingnot-light                   BN2B                  ÃC  SDP   à   L      L  ,   	   x      x             ÿÿÿÿ                                                                                           	                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingoff wide hidden-by-touch                BN2B                  ÃC  SDP   à   L      L     	   h      h             ÿÿÿÿ                                                                                           	                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingin-layer                BN2B                  ÃC  SDP   à   L      L  1   	   €      €             ÿÿÿÿ                                                                                           	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingstyleopacity:var(--changing);                                  BN2B                  ÃC  SDP   à   d      d  2      ˜      ˜             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @        €V@2       àÿïAidbn-screen-0stylewidth:env(safe-area-inset-left);                                  BN2B                  ÃC  SDP   à   |      |  4      °      °             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         D@         D@"         ğ?2       àÿïAidbn-screen-0styletop:40px;left:calc(100vw - 500px);                            "   BN2B                  ÃC  SDP   à   ”      ”        ¤      ¤             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @        €V@         D@"         ğ?#         D@&         Œ@2       àÿïAidbn-screen-0                   BN2B                  ÃC  SDP   à   p      p        €      €             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         ‰@         Š@2       àÿïAidbn-screen-0                   BN2B                  ÃC  SDP   à   |      |        Œ      Œ             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         Y@         D@!         YÀ2       àÿïAidbn-screen-0                   BN2B                  ÃC  SDP   p                                     ÿÿÿÿ                                                                                            	                                              	                                                                                                                                      Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @"         ğ?#                   @Ÿ@2     àÿÿÿïAidbn-screen-0Hello                  BN2B                  ÃC  SDP   p                ,      ,             ÿÿÿÿ                                                                                            	                                              	                                                                                                                                      Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         4@          4À3   ÍÌÌÌÌÌì?        @Ÿ@2     àÿÿÿïAidbn-screen-0Hello                  BN2B                  ÃC  SDP   @  ¬      ¬     	   È      È             ÿÿÿÿ                                                                                            	                                             	                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingcover                   BN2B                  ÃC  SDP   @            )      ,      ,             ÿÿÿÿ                                                                                            	                                              	                                                                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @        €V@        €V@"         ğ?#        ÀX@&        ÀX@        Y@2       àÿïAidbn-screen-0styleborder:4px solid white;                                  BN2B                  ÃC  SDP                   (      (             ÿÿÿÿ                                                                                            	                                                                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @"         ğ?#           $           %           &           (         ğ?5         D@"         ğ?#           $           %           &           2       àÿïAidbn-screen-0                   BN2B                  ÃC  SDP             0      <      <             ÿÿÿÿ                                                                                            	                                                                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @"         ğ?#           $           %           &           (         ğ?"         ğ?#           $           %           &           2       àÿïAidbn-screen-0styleborder:20px solid transparent;                               BN2B                  ÃC  SDP   @  ô      ô  1      (      (             ÿÿÿÿ                                                                                            	                                             	                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @        Y@         Y@"         ğ?#           &           2     àÿÿÿïAidbn-screen-0Hellostyletext-shadow:0 200px 0 red;                                  BN2B                  ÃC  SDP   @                                     ÿÿÿÿ                                                                                            	                                             	                                                                                         Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @`        @c         ^@        Y@         ^@"         ğ?#           &           2     àÿÿÿïAidbn-screen-0gjpqy                  BN2B                  ÃC  SDP   à   ”      ”        ¤      ¤             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @"         ğ?#           $           %           &           2       àÿïAidbn-screen-0                   BN2B                  ÃC  SDP   à   ˆ      ˆ        ˜      ˜             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@"         ğ?&         ŒÀ2       àÿïAidbn-screen-0                   BN2B                  ÃC  SDP     ”      ”        ¨      ¨             ÿÿÿÿ                                                                                            	                                                                                         Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @X           Y           idbn-screen-0Loading                BN2B                  ÃC  SDP   à   d      d        t      t             ÿÿÿÿ                                                                                          	    TŸ                                      Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @                      idbn-screen-0{}                 BN2B                  ÃC  SDP     ”      ”        ¤      ¤             ÿÿÿÿ                                                                                           	                                             	                                            Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @2       àÿïA_           idbn-screen-0Hi                 BN2B                  ÃC  SDP     ˆ      ˆ     
+   œ      œ             ÿÿÿÿ                                                                                           	                                             	                                            Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @2       àÿïAidbn-screen-0Â Â                    BN2B                  ÃC  SDP   à   X      X     
+   l      l             ÿÿÿÿ                                                                                           	                                            Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @f         ğ?idbn-screen-0Â Â                    BN2B                  ÃC  SDP   à   L      L  §   	   ô      ô             ÿÿÿÿ                                                                                     
+      	                                  Z           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0<svg width="24" height="24" style="background-image:linear-gradient(red, blue)"><g/></svg>height24stylebackground-image:linear-gradient(red, blue);width24                    g      m         o      t   ,             ¥      BN2B                  ÃC  SDP   à   L      L  i   	   ¸      ¸             ÿÿÿÿ                                                                                     
+      	                                  M           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0<svg width="24" height="24"><circle cx="12" cy="12" r="6" fill="none"/></svg>height24width24                      Z      `         b      g      BN2B                  ÃC  SDP   à   L      L     	   d      d             ÿÿÿÿ                                                                                            	                          	                   Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0generated                  BN2B                  ÃC  SDP   à   L      L     	   h      h             ÿÿÿÿ                                                                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0generated-wide                 BN2B                  ÃC  SDP   à   L      L  )   	   x      x             ÿÿÿÿ                                                                                           	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Â styleborder:1px solid red;                                  BN2B                  ÃC  SDP   à   L      L  ,   	   x      x             ÿÿÿÿ                                                                                           	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Â styletext-shadow:0 0 9px red;                               BN2B                  ÃC  SDP     |      |  ;   	   ¸      ¸             ÿÿÿÿ                                                                                            	                                             	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0style--zero:1;Loadingstyleopacity:var(--zero);                             	      "      '      BN2B                  ÃC  SDP   à   X      X  2   
+   Œ      Œ             ÿÿÿÿ                                                                                           	                                            Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @3           idbn-screen-0Loadingstyletransition:opacity 300ms;                                 BN2B                  ÃC  SDP     ˆ      ˆ  2   
+   ¼      ¼             ÿÿÿÿ                                                                                            	                                            
+       +                                      Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @3           idbn-screen-0styletransition:opacity 300ms;Loading                                 BN2B                  ÃC  SDP   à   L      L     	   l      l             ÿÿÿÿ                                                                                           	                        
+                   Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingclear fade                  BN2B                  ÃC  SDP     |      |     	   œ      œ             ÿÿÿÿ                                                                                            	                          
+                 	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0clear fadeLoading                  BN2B                  ÃC  SDP   à   L      L     	   l      l             ÿÿÿÿ                                                                                           	                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingunseen fade                 BN2B                  ÃC  SDP   à   L      L     	   l      l             ÿÿÿÿ                                                                                           	                        
+                   Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingclear move                  BN2B                  ÃC  SDP   à   L      L     	   l      l             ÿÿÿÿ                                                                                           	                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingclear named                 BN2B                  ÃC  SDP     |      |     	   ˜      ˜             ÿÿÿÿ                                                                                            	                                           	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0narrowLoading                  BN2B                  ÃC  SDP   à   L      L     	   d      d             ÿÿÿÿ                                                                                           	                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingtiny                BN2B                  ÃC  SDP   à   L      L  #   	   p      p             ÿÿÿÿ                                                                                           	                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingclear described                 BN2B                  ÃC  SDP     |      |  '   	   ¤      ¤             ÿÿÿÿ                                                                                            	                                           	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0off clear show-fadeLoading                 BN2B                  ÃC  SDP     ˆ      ˆ     
+   ¨      ¨             ÿÿÿÿ                                                                                            	                          
+                 	                                            Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @4           idbn-screen-0clear fadeLoading                  BN2B                  ÃC  SDP   à   L      L  *   	   x      x             ÿÿÿÿ                                                                                           	                                           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingclear transparent fade                  BN2B                  ÃC  SDP   à   L      L     	   h      h             ÿÿÿÿ                                                                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0generated-later                BN2B                  ÃC  SDP   à   L      L     	   l      l             ÿÿÿÿ                                                                                           	                        
+                   Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingclear half                  BN2B                  ÃC  SDP   à   L      L     	   l      l             ÿÿÿÿ                                                                                           	                        
+                   Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingclear back                  BN2B                  ÃC  SDP   à   d      d  $      ˆ      ˆ             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@idbn-screen-0styleoutline:1px solid;                               BN2B                  ÃC  SDP   à   d      d  1      ˜      ˜             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@idbn-screen-0styleoutline:1px solid currentcolor;                                  BN2B                  ÃC  SDP   à   d      d  #      ˆ      ˆ             ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@idbn-screen-0styleborder:1px solid;                                BN2B                  ÃC  SDP   à   L      L      	   l      l             ÿÿÿÿ                                                                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0card schemes canvas                BN2B                  ÃC  SDP   à   L      L  %   	   t      t             ÿÿÿÿ                                                                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0card night-scheme canvas                   BN2B                  ÃC  SDP   à   L      L     	   l      l             ÿÿÿÿ                                                                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0card schemes mixed                 BN2B                  ÃC  SDP     ¸      ¸         Ø      Ø             ÿÿÿÿ                                                                                            	                                                                                        Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         "@         "@         "@         "@2       àÿïAidbn-screen-0fadescard both-page                BN2B                  ÃC  SDP   à   L      L  #   	   p      p             ÿÿÿÿ                                                                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0card both-page feature                 BN2B                  ÃC  SDP   à   L      L      	   l      l             ÿÿÿÿ                                                                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0card schemes either                BN2B                  ÃC  SDP   à   L      L     	   h      h             ÿÿÿÿ                                                                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0wide-letters                   BN2B                  ÃC  SDP   à   L      L  0   	   |      |             ÿÿÿÿ                                                                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0cardstylebackground:var(/**/--red);                               BN2B                  ÃC  SDP   à   L      L     	   `      `             ÿÿÿÿ                                                                                           	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0áš€áš€                 BN2B                  ÃC  SDP   à   L      L  #   	   p      p             ÿÿÿÿ                                                                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0wide-letters by-window                 BN2B                  ÃC  SDP   à   L      L     	   d      d             ÿÿÿÿ                                                                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0card states                BN2B                  ÃC  SDP     |      |     	   œ      œ             ÿÿÿÿ                                                                                            	                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0groupcard in-group                 BN2B                  ÃC  SDP   à   L      L  !   	   p      p             ÿÿÿÿ                                                                                            	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0card generated-state                   BN2B                  ÃC  SDP   à   L      L     	   d      d             ÿÿÿÿ                                                                                            	                          
+                   Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0card light                 BN2B                  ÃC  SDP   à   d      d  E      ¬      ¬             ÿÿÿÿ                                                                                           	                                            Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@idbn-screen-0https://example.com/a.pngaltsrchttps://example.com/a.png                      &                 )      ,      BN2B                  ÃC  SDP   à   L      L  E   	   ”      ”             ÿÿÿÿ                                                                                           	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0https://example.com/a.pngaltsrchttps://example.com/a.png                      &                 )      ,      BN2B                  ÃC  SDP   à   X      X  E   
+                        ÿÿÿÿ                                                                                           	                                            Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@idbn-screen-0https://example.com/a.pngaltsrchttps://example.com/a.png                      &                 )      ,      BN2B                  ÃC  SDP   à   d      d  E      ¬      ¬             ÿÿÿÿ                                                                                           	                                            Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @        Y@        Y@idbn-screen-0https://example.com/a.pngaltsrchttps://example.com/a.png                      &                 )      ,      BN2B                  ÃC  SDP   à   L      L  ğ   	   <      <             ÿÿÿÿ                                                                                           	                                 ã           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0{"title":"","subtitle":null,"largeTitle":false,"transparent":false,"blurEffect":null,"backgroundColor":null,"tintColor":null,"titleColor":null,"shadowVisible":true,"backTitle":null,"hidden":false,"leftItems":[],"rightItems":[]}                BN2B                  ÃC  SDP   à   d      d  )                         ÿÿÿÿ                                                                                            	                                              Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@idbn-screen-0styleborder:1px solid white;                                  BN2B                  ÃC  SDP     ”      ”        ¨      ¨             ÿÿÿÿ                                                                                            	                                                                                         Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @           (         ğ?idbn-screen-0Loading                BN2B                  ÃC  SDP     ”      ”        ¨      ¨             ÿÿÿÿ                                                                                            	                                                                                         Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @"         ğ?&         ŒÀidbn-screen-0Loading                BN2B                  ÃC  SDP     |      |     	   ˜      ˜             ÿÿÿÿ                                                                                            	                                           	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0leaveWelcome                   BN2B                  ÃC  SDP   à   L      L     	   l      l             ÿÿÿÿ                                                                                           	                        
+                   Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0Loadingpage-color                  BN2B                  ÃC  SDP   à   L      L  ƒ   	   Ğ      Ğ             ÿÿÿÿ                                                                                     
+      	                                  g           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0<svg width="24" height="24"><g visibility="hidden"><circle cx="12" cy="12" r="6" fill="red"/></g></svg>height24width24                    t      z         |            BN2B                  ÃC  SDP   à   L      L  j   	   ¸      ¸             ÿÿÿÿ                                                                                     
+      	                                  N           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0<svg width="24" height="24"><circle cx="1000" cy="12" r="6" fill="red"/></svg>height24width24                     [      a         c      h      BN2B                  ÃC  SDP   à   L      L  “   	   à      à             ÿÿÿÿ                                                                                     
+      	                                  w           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @idbn-screen-0<svg width="24" height="24"><circle cx="12" cy="12" r="6" fill="red"/><rect width="24" height="24" fill="white"/></svg>height24width24                    „      Š         Œ      ‘      BN2B                  ÃC  SDP   à   d      d  ¯                         ÿÿÿÿ                                                                                           	                                 N           Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@idbn-screen-0data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7altsrcdata:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7                    [                 ^      a   N   BN2B                  ÃC  SDP   à   d      d        t      t             ÿÿÿÿ                                                                                          	                                             Y@        Y@"                   Y@        Y@"         ğ?#           &           (          @         8@         8@idbn-screen-0                   

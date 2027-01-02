@@ -53,11 +53,19 @@ export function emptyFirstScreens(
   // A render that asked for the color scheme made this tree for light mode alone. In dark mode it can make another.
   const screens = baked.filter(({ preview }) => !preview.mockBn._stats.readsColorScheme);
   if (!screens.length) return [];
-  const files = screens.map(({ preview: { mockBn, css } }) =>
-    encodeBaked(mockBn._root, { cssSource: frameCss(css, mockBn._stats.stylesheets ?? []) }),
-  );
-  const sizes = JSON.stringify(files.map((file) => file.length));
-  const empty: boolean[] = JSON.parse(run(Buffer.concat([Buffer.from(`${sizes}\n`), ...files])));
+  // The screens of an app share most stylesheets, so the tool gets and reads each one once.
+  const sheets = new Map<string, number>();
+  const files: Uint8Array[] = [];
+  const sizes = screens.map(({ preview: { mockBn, css } }) => {
+    const sheet = frameCss(css, mockBn._stats.stylesheets ?? []);
+    if (!sheets.has(sheet)) sheets.set(sheet, sheets.size);
+    const file = encodeBaked(mockBn._root);
+    files.push(file);
+    return [file.length, sheets.get(sheet)];
+  });
+  const css = [...sheets.keys()].map((sheet) => Buffer.from(sheet));
+  const line = JSON.stringify([css.map((sheet) => sheet.length), sizes]);
+  const empty: boolean[] = JSON.parse(run(Buffer.concat([Buffer.from(`${line}\n`), ...css, ...files])));
   return screens
     .filter((_, i) => empty[i])
     .map(({ at, prefix, unbake }) => ({
