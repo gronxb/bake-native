@@ -1,0 +1,22 @@
+name: Which repair one range needs
+on: { push: { branches: [keep/1755-range-1] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, A: b2e12afb39d474cc0e4187126c5febe68e674d35, G: 7fc625e85dde68a03f3620fe472510882a40d81e, F: 424e66674a42cd7226f408a351181059dfc7a0a4, C: "--locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi", ALL: ABCDEGHIKLMNQSUWXYZ2, KEPT: ABCDGILNQUWXZ, MAIN: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b }
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'
+      - name: The range of an empty grid, with one more repair each
+        run: |
+          T=native/rust/crates/bake-core/tests; cp $T/empty_grid_ranges.rs "$RUNNER_TEMP/"; say() { echo "RANGE $1: $(grep -E '^test ' r.txt | awk '{print $2, $NF}' | xargs)"; grep -E '^    ".*not \[' r.txt | sed "s/^/RANGE $1 /" || true; grep -A9 '^error' r.txt | head -20 || true; }
+          go() { cargo test --no-fail-fast $C --test empty_grid_ranges > r.txt 2>&1 || true; say "$1"; }
+          go F2
+          for s in "$MAIN main" "79e79f7e81d251ad8972d3d990174a571e55708e F1" "$A A"; do git checkout -q -f ${s% *}; git rev-parse HEAD; cp "$RUNNER_TEMP/empty_grid_ranges.rs" $T/; go ${s#* }; rm $T/empty_grid_ranges.rs; done
+          git checkout -q -f $G; git rev-parse HEAD; cp "$RUNNER_TEMP/empty_grid_ranges.rs" $T/; REST=$(tr -d "$KEPT" <<< "$ALL"); echo "OFF IN F2 $REST"
+          OFF=$REST go switched-F2; for o in $(fold -w1 <<< "$REST"); do OFF=$(tr -d "$o" <<< "$REST") go "F2+$o"; done; OFF= go all
