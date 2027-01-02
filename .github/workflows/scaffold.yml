@@ -52,13 +52,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/node-and-pnpm
 
-      # starter-fields.test.ts needs Chromium, which this job does not install. The `Unit Tests (Linux)`
-      # jobs of parity.yml run it.
-      - name: Unit tests for scaffold check
-        run: >-
-          pnpm exec vitest run tools/check-scaffold.test.ts packages/create-bake-app/test/
-          --exclude '**/starter-fields.test.ts'
-
       - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
 
       - name: Restore cargo cache (bake-css-lint)
@@ -68,11 +61,20 @@ jobs:
           shared-key: ci-js-rules-tools
           save-if: false
 
-      - name: Fetch prebuilt hermesc and build bake-css-lint from source
+      # Before the first test: Vitest builds the tool when there is none (tools/vitest-css-lint.ts).
+      # The tool of the checked-out sources, so a change of bake-css or @bake-native/compiler is never tested
+      # against a published one.
+      - uses: ./.github/actions/css-checker
+
+      # starter-fields.test.ts needs Chromium, which this job does not install. The `Unit Tests (Linux)`
+      # jobs of parity.yml run it.
+      - name: Unit tests for scaffold check
+        run: >-
+          pnpm exec vitest run tools/check-scaffold.test.ts packages/create-bake-app/test/
+          --exclude '**/starter-fields.test.ts'
+
+      - name: Fetch prebuilt hermesc
         id: toolchain
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
-          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
         run: |
           dir="$RUNNER_TEMP/bake-toolchain"
           mkdir -p "$dir"
@@ -83,14 +85,8 @@ jobs:
           stage="$RUNNER_TEMP/bake-bin"
           mkdir -p "$stage"
           cp "$bin/hermesc" "$stage/hermesc"
-          # Always build bake-css-lint from the checked-out commit so PRs changing bake-css or
-          # @bake-native/compiler are never tested against a stale published npm binary.
-          host=$(rustc -vV | sed -n 's/^host: //p')
-          cargo build --manifest-path native/rust/Cargo.toml --release --locked --target host-tuple -p bake-css-lint --bin bake-css-lint
-          cp "$CARGO_TARGET_DIR/$host/release/bake-css-lint" "$stage/bake-css-lint"
-          chmod +x "$stage/hermesc" "$stage/bake-css-lint"
+          chmod +x "$stage/hermesc"
           echo "BAKE_HERMESC=$stage/hermesc" >> "$GITHUB_ENV"
-          echo "BAKE_CSS_LINT=$stage/bake-css-lint" >> "$GITHUB_ENV"
 
       - name: Pack, scaffold, install, build, and dev-HMR all templates
         run: node tools/check-scaffold.ts

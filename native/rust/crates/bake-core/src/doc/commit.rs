@@ -79,6 +79,11 @@ impl DocCore {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
+    /// Gives every node its computed style, without layout and without the host. For a tool that only reads styles.
+    pub unsafe fn restyle(&mut self, w: f32, h: f32) {
+        self.prepare_commit(w, h, &mut CommitStats::default());
+    }
+
     pub unsafe fn commit(&mut self, w: f32, h: f32) -> CommitStats {
         let _committing = committing::Committing::enter(std::ptr::from_mut(self).cast_const().cast());
         self.viewport_w = w;
