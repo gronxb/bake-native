@@ -685,7 +685,7 @@ fn compute_grid<Tree: LayoutGridContainer>(
             fitted = Some(f32_max(room, sum));
             inner_node_size.width = fitted;
             given = available_grid_space;
-        } else if sum > room && (!crate::on(b'f') ^ true || columns.iter().any(|track| track.max_track_sizing_function.is_fr())) {
+        } else if sum > room && crate::on(b'm') && (!crate::on(b'f') ^ true || columns.iter().any(|track| track.max_track_sizing_function.is_fr())) {
             is_narrowest = true;
             given.width = AvailableSpace::Definite(0.0);
         } else {

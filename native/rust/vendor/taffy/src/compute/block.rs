@@ -538,7 +538,7 @@ pub fn compute_block_layout(
         // BAKE patch 28: a parent that measures itself also has to know the margin that goes through the upper edge, and whether
         // the margins of a box without a height go through all of it.
         if let Size { width: Some(width), height: Some(height) } = styled_based_known_dimensions {
-            if !inputs.vertical_margins_are_collapsible.start || height > 0.0 && !has_margin_at_start(tree, node_id) {
+            if !crate::on(b'n') || !inputs.vertical_margins_are_collapsible.start || height > 0.0 && !has_margin_at_start(tree, node_id) {
                 return LayoutOutput::from_outer_size(Size { width, height });
             }
         }
@@ -713,7 +713,7 @@ fn compute_inner(
     // Short-circuit if computing size and both dimensions known
     // BAKE patch 28: not if margins go through its upper edge.
     if let (RunMode::ComputeSize, Some(container_outer_height)) = (run_mode, known_dimensions.height) {
-        if !own_margins_collapse_with_children.start
+        if !crate::on(b'n') || !own_margins_collapse_with_children.start
             || container_outer_height > 0.0 && !has_margin_at_start(tree, node_id)
         {
             give_back_item_list(tree, items);

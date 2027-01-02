@@ -87,7 +87,7 @@ impl Default for TaffyLayout {
 impl TaffyLayout {
     pub fn new() -> Self {
         let mut tree = TaffyTree::new();
-        tree.is_empty_grid = Some(is_empty_grid);
+        if taffy::on(b'l') { tree.is_empty_grid = Some(is_empty_grid); }
         // Keep exact coordinates so platform hosts snap to physical pixels
         // (prevents 0.5dp hairlines from rounding out of bounds).
         tree.disable_rounding();
