@@ -1,0 +1,39 @@
+name: Acceptance probe of one exact commit
+on:
+  push:
+    branches: ['keep/review-1752-acc-4']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: Repo, fetch-depth: 2, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: Repo/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install and build
+        run: |
+          set -euo pipefail
+          test "$(git -C Repo rev-parse HEAD)" = 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b; test "$(git -C Repo rev-parse HEAD~1)" = d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+          L="$RUNNER_TEMP/logs"; W="$RUNNER_TEMP/AccProbe"; mkdir -p "$L" "$W"
+          printf '%s\n' "LOGS=$L" "WORK=$W" "REPO=$PWD/Repo" "P=$PWD/review/probe" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal; rustup default stable
+          cd Repo; pnpm install --frozen-lockfile > "$L/install.log"; pnpm check --only js-build --no-cache > "$L/js.log"
+      - name: Same bytes
+        if: ${{ !cancelled() }}
+        run: set -o pipefail; node "$P/linux.mjs" 2>&1 | tee "$LOGS/linux.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-linux, path: '${{ runner.temp }}/logs', retention-days: 7 }
