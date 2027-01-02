@@ -270,6 +270,13 @@ impl Cache {
     /// Try to retrieve a cached result from the cache
     #[inline]
     pub fn get(&self, input: &LayoutInput) -> Option<LayoutOutput> {
+        self.get_for(input, || false)
+    }
+
+    /// BAKE patch 28: [`Self::get`] for a box of which `has_percent_height` tells whether its height takes from that of its parent.
+    /// A block measures its children without telling them its height as room, so this is where another one shows.
+    #[inline]
+    pub(crate) fn get_for(&self, input: &LayoutInput, has_percent_height: impl Fn() -> bool) -> Option<LayoutOutput> {
         if self.mode != CacheMode::from(input) {
             return None;
         }
@@ -285,6 +292,7 @@ impl Cache {
                         && entry.key.known_dimensions_are_definite == key.known_dimensions_are_definite
                         && (entry.key.x_axis_parent_size() == key.x_axis_parent_size())
                         && entry.key.size_is_valid_for(&key)
+                        && (entry.key.parent_size() == key.parent_size() || !crate::on(b'Z') || !has_percent_height())
                     {
                         let used = self.recently_used_entries.load(Ordering::Relaxed);
                         self.recently_used_entries.store(used | 1 << index, Ordering::Relaxed);

@@ -331,9 +331,7 @@ pub(super) fn is_empty_grid(node: Option<&*mut Node>) -> bool {
     // SAFETY: the node is alive for the duration of compute() on the main thread. The boxes of the page have none.
     let Some(node) = node.and_then(|&node| unsafe { node.as_ref() }) else { return true };
     matches!(node.effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_SCROLL)
-        && node.control.is_none()
         && node.custom.is_none()
-        && node.image_natural_size.is_none()
         && node.text.as_deref().is_none_or(str::is_empty)
 }
 
