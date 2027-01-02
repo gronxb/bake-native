@@ -154,6 +154,16 @@ const COULD_SHOW = {
   'an image as high as a box without a height':
     '<Image source={{ uri: "https://example.com/a.png" }} style={{ width: "100%", height: "100%" }} />',
   'a header without a title': '<Header title="" />',
+  // They are above the page or in a bar of the system, so a box around them does not hide them.
+  'a modal in a clear box': '<View style={{ opacity: 0 }}><Modal visible><Text>Hello</Text></Modal></View>',
+  'an overlay in a hidden box':
+    "<View style={{ visibility: 'hidden' }}><View><Overlay visible><Text>Hello</Text></Overlay></View></View>",
+  'a header in a clear box': '<View style={{ opacity: 0 }}><Header title="Home" /></View>',
+  'SwiftUI in a clear box': '<View style={{ opacity: 0 }}><Host><Text>Inside SwiftUI</Text></Host></View>',
+  // Blanks that do not fit end with an ellipsis.
+  'blanks in one line': "<Text numberOfLines={1} style={{ width: 40 }}>{'\\u00a0'.repeat(60)}</Text>",
+  'blanks in a box that cuts them off':
+    "<Text style={{ width: 40, overflow: 'hidden', textOverflow: 'ellipsis' }}>{'\\u00a0'.repeat(60)}</Text>",
 };
 
 const none = (body: string, setup = '', options = '') => ({ body, setup, options });
@@ -202,6 +212,12 @@ const EMPTY = {
     '<View className="boxed"><Text style={{ opacity: 0 }}>Loading</Text></View>',
   ),
   'a canvas': none('<CustomView customTypeId={6} style={{ width: 24, height: 24 }} />'),
+  'a modal in a box that is not displayed': none(
+    "<View style={{ display: 'none' }}><Modal visible><Text>Hello</Text></Modal></View>",
+  ),
+  'blanks in one line of clear text': none(
+    "<Text numberOfLines={1} style={{ width: 40, color: 'transparent' }}>{'\\u00a0'.repeat(60)}</Text>",
+  ),
   'a native view that is not displayed': none(`<WebView ${web} style={{ height: 200, display: 'none' }} />`),
 };
 
@@ -362,7 +378,7 @@ for (const [renderer, suffix, before, after] of [
       ];
       const path = (i: number) => `/screen-${i}`;
       const code = `import { useState } from '${renderer}';
-import { Chart, CustomView, Image, List, Switch, Text, TextInput, View, WebView } from '@bake-native/${renderer}';
+import { Chart, CustomView, Image, List, Modal, Overlay, Switch, Text, TextInput, View, WebView } from '@bake-native/${renderer}';
 import { Header, Host, TabBar } from '@bake-native/${renderer}/ui';
 import { createRouter, route, RouterProvider } from '@bake-native/${renderer}-router';
 import './styles.css';
