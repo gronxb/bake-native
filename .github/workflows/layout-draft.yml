@@ -1,0 +1,55 @@
+name: Layout repairs, one at a time
+on: { push: { branches: [keep/1755-alone-6] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, MAIN: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, A: b2e12afb39d474cc0e4187126c5febe68e674d35, B: 7fc625e85dde68a03f3620fe472510882a40d81e, C: "--locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi", ALL: ABCDEGHIKLMNQSUWXYZ2, GROUPS_ON: "CEHY2 ABDGIKLMNQSUWXZ ABCDEGHIKLMNQSUWXYZ2 A B C D E G H I K L M N Q S W X Y Z 2 E2 U UY" }
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable
+      - name: Places
+        run: |
+          P="$RUNNER_TEMP/probe"; O="$RUNNER_TEMP/o"; mkdir -p "$O/sets" "$O/n" "$O/r"; cp "$P"/sets/*.json "$O/sets/"; export CARGO_PROFILE_TEST_OPT_LEVEL=2
+          for s in blocked now; do
+            [ $s = now ] && git checkout -q -f $B || git checkout -q -f $A; git rev-parse HEAD 'HEAD^{tree}'
+            if [ $s = blocked ]; then for p in gw ge_mg gb_gs ag gz mz gy ns ra_pp_px ep charts charts_text charts_random edges edge_map; do OUT="$O/sets" python3 "$P/kit/pages/$p.py" > /dev/null; done; SEED=55004 OUT="$O/sets" python3 "$P/kit/pages/edges.py"
+              python3 -c "import json;d=json.load(open('$O/sets/charts-edges-55004.json'));json.dump([p for p in d if p['id']!='d6827'],open('$O/sets/charts-edges2.json','w'))"; fi
+            bash "$P/patch.sh"; cp "$P"/zz_chart.rs "$P"/zz3.rs "$P"/zz_count.rs native/rust/crates/bake-core/tests/
+            cargo test --no-run $C --test zz_chart --test zz3 --test zz_count > build.txt 2>&1 || { tail -40 build.txt; exit 1; }; tail -4 build.txt; mkdir -p "$RUNNER_TEMP/$s"; for t in zz_chart zz3 zz_count; do cp "$(sed -n "s|.*Executable tests/$t.rs (\(.*\))|\1|p" build.txt)" "$RUNNER_TEMP/$s/$t"; done; sha256sum "$RUNNER_TEMP/$s"/*
+          done
+          cat > "$RUNNER_TEMP/one.sh" <<'E1'
+          set -euo pipefail; IFS=: read -r on t s <<< "$1"; D="$O/$on"; mkdir -p "$D/n" "$D/r"; L="$RUNNER_TEMP/$on-$t-$s.log"; BIN="$RUNNER_TEMP/now"
+          case $on in blocked) BIN="$RUNNER_TEMP/blocked" ;; none) export OFF=$ALL ;; *) export OFF=$(tr -d "$on" <<< "$ALL") ;; esac
+          case $t in zz3) export OUT="$D/r" SIDE=new SET=$s P="$O/sets" ;; zz_count) export P="$O/sets/charts-$s.json" OUT="$D/n/count-$s.tsv" ;; *) export P="$O/sets/$s.json" OUT="$D/n/${s#charts-}.tsv" ;; esac
+          cd native/rust/crates/bake-core; "$BIN/$t" > "$L" 2>&1 || { echo "STOPPED $on $t $s"; grep -A4 panicked "$L" | head -8; exit 1; }
+          E1
+          for t in zz_chart zz3 zz_count; do cmp -s "$RUNNER_TEMP/blocked/$t" "$RUNNER_TEMP/now/$t" && { echo "SAME PROGRAM $t"; exit 1; }; done
+          cat > "$RUNNER_TEMP/same.py" <<'E3'
+          import sys,os,glob
+          o=sys.argv[1]; bad=pages=0
+          for f in sorted(glob.glob(o+'/blocked/?/*.tsv')):
+              g=f.replace('/blocked/','/none/')
+              if not os.path.exists(g): print('MISSING',g); bad+=1; continue
+              a,b=open(f).read().split('\n'),open(g).read().split('\n'); d=[(x,y) for x,y in zip(a,b) if x!=y]; bad+=len(d)+abs(len(a)-len(b)); pages+=len(a)
+              if d: print('DIFFERS',os.path.basename(f),len(d),'of',len(a)); [print('  A   ',x[:500]+'\n  none',y[:500]) for x,y in d[:20]]
+          print('ALL OFF = BLOCKED' if not bad else 'ALL OFF DIFFERS FROM BLOCKED',bad,'of',pages); sys.exit(bad>0)
+          E3
+          export O; date; for on in blocked none $ALL; do for s in zz_chart:charts-boat zz_count:boat zz3:q; do echo $on:$s; done; done | xargs -P 4 -n 1 bash "$RUNNER_TEMP/one.sh"
+          python3 "$RUNNER_TEMP/same.py" "$O" || touch "$RUNNER_TEMP/bad"; cmp -s "$O/none/n/boat.tsv" "$O/$ALL/n/boat.tsv" && { echo "THE SWITCHES DO NOTHING"; exit 1; }
+          run() { for s in map edges more edges2 boat; do echo $1:zz_chart:charts-$s; echo $1:zz_count:$s; done; for s in gw ge mg gb gs ag gz gy mz ns ra pp px ep q rd yr rt; do echo $1:zz3:$s; done; }
+          date; { run blocked; run none; for g in $GROUPS_ON; do run $g; done; } | xargs -P 4 -n 1 bash "$RUNNER_TEMP/one.sh" || echo SOME-STOPPED > "$RUNNER_TEMP/bad"; date
+          python3 "$RUNNER_TEMP/same.py" "$O" || touch "$RUNNER_TEMP/bad"
+          python3 - "$O" <<'E2'
+          import sys,os,glob
+          o=sys.argv[1]
+          for d in glob.glob(o+'/*'):
+              if os.path.basename(d) in('blocked','sets','n','r'): continue
+              for f in glob.glob(d+'/?/*.tsv'):
+                  old=set(open(f.replace(d,o+'/blocked',1))); new=[l for l in open(f) if l not in old]; open(f,'w').writelines(new)
+          E2
+          wc -l "$O"/none/?/* | tail -1; rm -r "$O/sets"; tar cJf "$RUNNER_TEMP/o.txz" -C "$O" .; sha256sum "$RUNNER_TEMP/o.txz"; echo BEGIN-DATA; base64 -w 30000 "$RUNNER_TEMP/o.txz"; echo END-DATA; test ! -e "$RUNNER_TEMP/bad"
