@@ -499,3 +499,19 @@ result reaches its minimum. Fixed gaps and shares below the minimum leave it int
 
 Remove when upstream passes the fractional track cases in
 `bake-core/tests/grid_placement.rs` without this change.
+
+## 29. A limit does not go through the ratio into an axis with a size of its own
+
+**Files:** `src/compute/flexbox.rs`, `src/compute/grid/mod.rs`, `src/compute/grid/alignment.rs`,
+`src/compute/grid/types/grid_item.rs`, `src/compute/oof.rs`
+
+Patch 8 does this for blocks and leaves. Flex containers, flex items, grids, grid items and absolute boxes still turned a minimum
+height into a minimum width where the style gives a width. So `width: 100%; aspect-ratio: 16 / 9; min-height: 300px` became
+533 px wide in a card with 358 px of room. Each of these places now uses `Size::maybe_transfer_aspect_ratio` with the size
+of the style (CSS Sizing 4 §5.1). A flex item stores the size from the ratio as its main size, so `size_style` tells it apart.
+
+A grid does this only when it finds its own size. When the box around it gives the size, the grid does not look at its `width` and
+`height`, and the limit through the ratio is all that bounds the height of its tracks. So it is used as before there, and a
+`display: grid` box with a ratio and a limit is still too wide or too high in a flex row or column.
+
+Remove when upstream passes `bake-core/tests/ratio_limits.rs` without this change.
