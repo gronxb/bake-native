@@ -1,0 +1,55 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-18g']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  rand:
+    strategy: { fail-fast: false, matrix: { part: ['m7', 'm8', 'ws'] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { PART_ID: '${{ matrix.part }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '5c50cbdbee0e7f8f00e56860ad0f3e1d3e1b64ed', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '6cc2037dae04fd1d501dca7fa64789a77924809d', path: old, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '5c50cbdbee0e7f8f00e56860ad0f3e1d3e1b64ed'
+          test "$(git -C parent rev-parse HEAD)" = 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd'
+          test "$(git -C old rev-parse HEAD)" = '6cc2037dae04fd1d501dca7fa64789a77924809d'
+          git -C head update-ref refs/remotes/origin/main 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc
+          rustup toolchain install stable --profile minimal && rustup default stable
+          (cd head && pnpm install --frozen-lockfile > $L/install-head.log 2>&1 && pnpm build > $L/js-head.log 2>&1) || { tail -30 $L/js-head.log $L/install-head.log; exit 1; }
+          (cd parent && pnpm install --frozen-lockfile > $L/install-parent.log 2>&1 && pnpm build > $L/js-parent.log 2>&1) || { tail -30 $L/js-parent.log $L/install-parent.log; exit 1; }
+          (cd old && pnpm install --frozen-lockfile > $L/install-old.log 2>&1 && pnpm build > $L/js-old.log 2>&1) || { tail -30 $L/js-old.log $L/install-old.log; exit 1; }
+          (cd head; cargo build --locked --release --manifest-path "$PWD/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          (cd parent; cargo build --locked --release --manifest-path "$PWD/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          (cd old; cargo build --locked --release --manifest-path "$PWD/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"; cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Random apps; the old commit is known to say errors twice
+        if: ${{ !cancelled() }}
+        run: |
+          TR='head parent old'; set +e; go() { n=$1; [ $RB/$n.json -ef $L/$n.json ] || cp $RB/$n.json $L/; for s in $TR; do STEP=12 node $P/run.mjs $s $RB/$n.json $L/$n-$s.json > $L/$n-$s.log 2>&1 & done; wait; }
+          if [ $PART_ID = ws ]; then cp $P/adv.json $RB/; node $P/webstyle.mjs gen $RB/ws.json; for n in adv ws; do go $n; done; node $P/webstyle.mjs judge $L/ws.json parent=$L/ws-parent.json head=$L/ws-head.json | tee $L/judge-ws.txt | cut -c1-600
+          node $P/mix.mjs gen 40317 100 $RB/m9.json; L2=m9; else L2=$PART_ID; [ $L2 = m7 ] && S=40117 || S=40217; node $P/mix.mjs gen $S 200 $RB/$L2.json; fi
+          n=$L2; go $n; N=12 node $P/mix.mjs judge $L/$n.json head=$L/$n-head.json parent=$L/$n-parent.json old=$L/$n-old.json 2>&1 | tee $L/judge-$n.txt | cut -c1-400 | head -120; TREES=head,parent node $P/lostclass2.mjs $L $n 2>&1 | tee $L/lost-$n.txt | cut -c1-400
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'rand-${{ matrix.part }}', path: '${{ runner.temp }}/logs', retention-days: 7 }
