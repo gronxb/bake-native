@@ -76,10 +76,10 @@ impl TextAlignWord {
 }
 
 /// The side as all hosts read it: 0 is the start of the direction and 2 its end.
-fn host_number(side: u8, word: TextAlignWord, rtl: bool, field: bool) -> u8 {
+fn host_number(side: u8, word: TextAlignWord, rtl: bool, field: impl FnOnce() -> bool) -> u8 {
     match (side, word) {
-        (_, TextAlignWord::LeftOrStart) if rtl => if field { HOST_FIELD_LEFT_OR_START } else { 0 },
-        (_, TextAlignWord::RightOrEnd) if rtl => if field { HOST_FIELD_RIGHT_OR_END } else { 2 },
+        (_, TextAlignWord::LeftOrStart) if rtl => if field() { HOST_FIELD_LEFT_OR_START } else { 0 },
+        (_, TextAlignWord::RightOrEnd) if rtl => if field() { HOST_FIELD_RIGHT_OR_END } else { 2 },
         (0 | 2, _) if rtl => 2 - side,
         _ => side,
     }
@@ -91,8 +91,8 @@ impl InheritedStyle {
         self.text_align = self.text_align_word.side(self.text_align, self.direction == 1);
     }
 
-    /// `field`: for an `<input>` or a `<textarea>`.
-    pub(crate) fn host_text_align(&self, field: bool) -> u8 {
+    /// `field`: whether this is for an `<input>` or a `<textarea>`. Asked only where that makes a difference.
+    pub(crate) fn host_text_align(&self, field: impl FnOnce() -> bool) -> u8 {
         host_number(self.text_align, self.text_align_word, self.direction == 1, field)
     }
 
@@ -141,7 +141,7 @@ mod tests {
             let (side, kind) = TextAlignWord::of_number(number);
             let got = [false, true].map(|rtl| kind.side(side, rtl));
             assert_eq!(got, sides, "{word}");
-            let sent = |field| [host_number(got[0], kind, false, field), host_number(got[1], kind, true, field)];
+            let sent = |field| [host_number(got[0], kind, false, || field), host_number(got[1], kind, true, || field)];
             assert_eq!(sent(false), text, "{word}");
             assert_eq!(sent(true), field, "{word}, in a field");
         }
