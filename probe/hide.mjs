@@ -1,0 +1,8 @@
+// `first`: UIKit keeps the last name that is not empty. `second`: an empty name clears it. Each at the steps that show.
+import { readFileSync } from 'node:fs'; const D = process.argv[2], rd = (f) => readFileSync(`${D}/hide-${f}.jsonl`, 'utf8').trim().split('\n').map((l) => JSON.parse(l)); const H = rd('head'), P = rd('parent'), n = {}, ex = {}; const add = (k, e) => { n[k] = (n[k] ?? 0) + 1; ex[k] ??= JSON.stringify(e); };
+console.log('ROWS', H.length, JSON.stringify(Object.fromEntries(['toggle', 'range', 'select', 'spinner', 'progress'].map((k) => [k, H.filter((h) => h.kind === k).length]))));
+for (const [i, h] of H.entries()) { const p = P[i], e = h.steps.length - 1, by = h.by === 'attribute' ? 'attribute' : `words (${h.by})`; const at = `${h.how} | ${by} | ${h.order}`; const ok = (x, r) => x.steps[e][r] === x.steps[e].want; const line = { kind: h.kind, fixed: h.fixed, parent: p.steps.map((s) => s.sent), here: h.steps.map((s) => s.sent) };
+  add(`END ${at} | parent ${ok(p, 'first') ? 'right' : 'WRONG'} | c41fafe0 ${ok(h, 'first') ? 'right' : 'WRONG'} | 93f5d753 ${ok(h, 'second') ? 'right' : 'WRONG'}`, line);
+  const hid = (x) => x.steps.filter((s, j) => j && s.hidden && x.steps[j - 1].hidden).reduce((m, s) => m + s.sent.length, 0); add(`SENT WHILE HIDDEN ${h.how} | ${by} | parent ${hid(p)} | here ${hid(h)}`, line);
+  for (let j = 0; j <= e; j++) if (!h.steps[j].hidden) { const r = (x, k) => x.steps[j][k] === h.steps[j].want; add(`SHOWN STEPS parent ${r(p, 'first') ? 'right' : 'WRONG'}, 93f5d753 ${r(h, 'second') ? 'right' : 'WRONG'}`, line); } }
+for (const k of Object.keys(n).sort()) console.log(String(n[k]).padStart(5), k, /parent right.*WRONG/.test(k) ? ex[k] : '');
