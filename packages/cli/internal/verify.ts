@@ -153,6 +153,7 @@ async function verifyCommand(input: InferValue<typeof options>) {
           fontSettings: config?.fontSettings,
           locales: config?.locales ?? [],
           unbaked: config ? !config.bake : false,
+          allowEmptyFirstScreen: config?.config.allowEmptyFirstScreen,
           direct: config?.direct ?? { on: true, exclude: [] },
           hermesc: buildTargets.length > 1 ? defaultHermesc() : undefined,
           hermescFlags: '-O',

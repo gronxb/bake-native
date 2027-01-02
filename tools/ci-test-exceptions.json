@@ -39,41 +39,6 @@
       "issue": 1166
     },
     {
-      "file": "tests/fail-closed/renderer-first-screen.test.ts",
-      "test": "a Suspense fallback needs visible first content even inside an empty layout wrapper",
-      "reason": "the build no longer reports an empty first screen",
-      "error": "an empty Suspense fallback builds without first-screen-empty",
-      "issue": 1167
-    },
-    {
-      "file": "tests/fail-closed/renderer-first-screen.test.ts",
-      "test": "React requires visible baked content in both device color schemes",
-      "reason": "the build no longer reports an empty first screen",
-      "error": "has a blank baked screen",
-      "issue": 1167
-    },
-    {
-      "file": "tests/fail-closed/renderer-first-screen.test.ts",
-      "test": "React requires content above a viewport cover and before an image loads",
-      "reason": "the build no longer reports an empty first screen",
-      "error": "no first-screen-empty for",
-      "issue": 1167
-    },
-    {
-      "file": "tests/fail-closed/renderer-first-screen.test.ts",
-      "test": "React requires visible first-frame ink alongside device-shaped SVG text",
-      "reason": "the build no longer reports an empty first screen",
-      "error": "no first-screen-empty for",
-      "issue": 1167
-    },
-    {
-      "file": "tests/fail-closed/renderer-first-screen.test.ts",
-      "test": "React box measurements keep a visible baked default and declare the parent-relative host event",
-      "reason": "the build no longer reports an empty first screen",
-      "error": "builds without first-screen-empty",
-      "issue": 1167
-    },
-    {
       "file": "tests/fail-closed/renderer-rules.test.ts",
       "test": "React native view bindings follow the generated spec and report unsupported uses at the authored element",
       "reason": "product bug: a native view that an app declares itself does not build for iOS",
