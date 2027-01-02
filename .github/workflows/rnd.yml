@@ -1,0 +1,25 @@
+name: Random texts with blocks
+on:
+  push:
+    branches: ['keep/1750-rnd-*']
+permissions:
+  contents: read
+jobs:
+  rnd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 4 }
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - name: Before and after
+        run: |
+          T=native/rust/crates/bake-core/src/doc
+          git worktree add -q ../old HEAD^^
+          for d in . ../old; do cp .probe/rnd_tests.rs $d/$T/inline_text/own_line_tests.rs; cp .probe/cases.txt $d/$T/inline_text/own-line-cases.txt; done
+          printf '#[cfg(test)]\nmod own_line_tests;\n' >> ../old/$T/inline_text.rs
+          sed -i 's/assert_eq!((&all.0, &all.1), (&once.0, &once.1).*/assert!(all.0 == once.0 \&\& all.1 == once.1);/' ../old/$T/names.rs; git -C ../old diff --stat
+          run() { cargo test --locked --manifest-path $1/native/rust/Cargo.toml --target-dir "$RUNNER_TEMP/t-$2" -p bake-core --lib random_texts -- --nocapture > "$RUNNER_TEMP/$2" 2>&1 || { grep -E "^error" -A8 "$RUNNER_TEMP/$2" | head -60; touch "$RUNNER_TEMP/bad"; }; }
+          run ../old old & run . new & wait
+          for t in old new; do echo "## $t"; grep -a -oE "R[0-9]+ \| .*" "$RUNNER_TEMP/$t"; done; [ ! -e "$RUNNER_TEMP/bad" ]
