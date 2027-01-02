@@ -1,0 +1,20 @@
+// native-only refusals on web, smallest cases. node refs.mjs > cases.json
+const app = (body, view, imp = 'View') => `import { ${imp} } from '@bake-native/octane';\nimport { useRef } from 'octane';\n\nexport function App() @{\n  const box = useRef(null);\n${body}\n  ${view}\n}\n`;
+const A = { 'src/App.tsrx': '' }, C = [];
+const add = (name, src, more = {}) => C.push({ name, targets: ['web'], files: { 'src/App.tsrx': src, ...more } }), V = (n, b, v, i) => add(n, app(b, v, i));
+V('read', '  const go = () => { console.log(box.current.scrollTop); };', '<View ref={box} onClick={go}>a</View>');
+V('write', '  const go = () => { box.current.scrollTop = 3; };', '<View ref={box} onClick={go}>a</View>');
+V('rect', '  const go = () => { console.log(box.current.getBoundingClientRect()); };', '<View ref={box} onClick={go}>a</View>');
+V('lower-view', '  const go = () => { console.log(box.current.scrollTop); };', '<view ref={box} onClick={go}>a</view>');
+V('text', '  const go = () => { console.log(box.current.innerHTML); };', '<Text ref={box} onClick={go}>a</Text>', 'Text');
+V('fnref', '', '<View ref={(el) => { if (el) el.scrollTop = 1; }}>a</View>');
+V('event', '  const go = (e) => { console.log(e.currentTarget.scrollTop); };', '<View onClick={go}>a</View>');
+V('event-prop', '  const go = (e) => { console.log(e.foo, e.movementX); };', '<View onClick={go}>a</View>');
+V('with-tag', '  const go = () => { console.log(box.current.scrollTop); };', '<View ref={box} onClick={go}><marquee>x</marquee></View>');
+V('with-input', '  const go = () => { console.log(box.current.scrollTop); };', '<View ref={box} onClick={go}><input type="color" /></View>');
+V('two-in-one', '  const go = () => { console.log(box.current.scrollTop); box.current.innerHTML = "x"; };', '<View ref={box} onClick={go}>a</View>');
+V('ok', '  const go = () => { box.current.measureInWindow(() => {}); };', '<View ref={box} onClick={go}>a</View>');
+V('div', '  const go = () => { console.log(box.current.scrollTop); };', '<div ref={box} onClick={go}>a</div>');
+add('react-read', `import { View } from '@bake-native/react';\nimport { useRef } from 'react';\n\nexport function App() {\n  const box = useRef<any>(null);\n  const go = () => { console.log(box.current.scrollTop); };\n  return <View ref={box} onClick={go}>a</View>;\n}\n`);
+C.at(-1).files = { 'src/App.tsx': C.at(-1).files['src/App.tsrx'] };
+console.log(JSON.stringify(C));
