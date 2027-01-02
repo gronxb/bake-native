@@ -1,0 +1,2535 @@
+{
+ "groups": {
+  "white": {
+   "css": "body{background:#fff}@keyframes f{from{opacity:0}to{opacity:1}}@keyframes red{to{background-color:red}}@keyframes tc{to{color:red}}\n.animText{opacity:0}@media (prefers-reduced-motion:no-preference){.animText{animation:f 1s forwards}}\n.animParent{opacity:0}@media (prefers-reduced-motion:no-preference){.animParent{animation:f 1s forwards}}\n.animName{opacity:0;animation-duration:1s;animation-fill-mode:forwards}@media (min-width:600px){.animName{animation-name:f}}\n.animDur{opacity:0;animation-name:f;animation-fill-mode:forwards}@media (min-width:600px){.animDur{animation-duration:1s}}\n.animFill{opacity:0;animation:f 0s}@media (min-width:600px){.animFill{animation-fill-mode:forwards}}\n.animIter{opacity:0;animation:f 1s 0}@media (min-width:600px){.animIter{animation-iteration-count:infinite}}\n:root{--av:none}@media (min-width:600px){:root{--av:f 1s forwards}}.animVar{opacity:0;animation:var(--av)}\n.animKfInside{opacity:0;animation:inside 1s forwards}@media (min-width:600px){@keyframes inside{to{opacity:1}}}\n.animBothInside{opacity:0}@media (min-width:600px){@keyframes inside2{to{opacity:1}}.animBothInside{animation:inside2 1s forwards}}\n.animNoneOutside{opacity:0;animation:none}@media (min-width:600px){.animNoneOutside{animation:f 1s forwards}}\n@keyframes vis{to{opacity:1;color:red}}.animVis{opacity:0;color:transparent}@media (min-width:600px){.animVis{animation:vis 1s forwards}}\n.animBeforeOp::before{content:\"x\";opacity:0}@media (min-width:600px){.animBeforeOp::before{animation:f 1s forwards}}\n@layer a{.animLayer{opacity:0}@media (min-width:600px){.animLayer{animation:f 1s forwards}}}\n.animNested{opacity:0;@media (min-width:600px){animation:f 1s forwards}}\n.trans{opacity:0}@media (min-width:600px){.trans{transition:opacity 1s}}\n.transProp{opacity:0;transition-duration:1s;transition-property:none}@media (min-width:600px){.transProp{transition-property:opacity}}\n@layer l1{.allRevertLayerAnim{animation:f 1s forwards}}@layer l2{.allRevertLayerAnim{opacity:0;animation:none}@media (min-width:600px){.allRevertLayerAnim{animation:revert-layer}}}\n@layer l1{.rlBg{background:red;height:40px}}@layer l2{.rlBg{background:none}@media (min-width:600px){.rlBg{background:revert-layer}}}\n@layer l1{.rlBorder{border:2px solid red;height:40px}}@layer l2{.rlBorder{border:none}@media (min-width:600px){.rlBorder{border:revert-layer}}}\n:root{--v1:0}@media (min-width:600px){:root{--v1:1}}.varCond{opacity:var(--v1)}\n.vp1{--v2:0}@media (min-width:600px){.vp1{--v2:1}}.varParent{opacity:var(--v2)}\n@media (min-width:600px){.varFallback{--v3:1}}.varFallback{opacity:var(--v3,0)}\n:root{--v4:transparent;--v5:var(--v4)}@media (min-width:600px){:root{--v4:red}}.varSecond{color:var(--v5)}\n:root{--v6:0}@media (min-width:600px){:root{--v6:initial}}.varUnsetCond{opacity:var(--v6,1)}\n@media (min-width:600px){.vip{--v7:1}}\n:root{--v8:0}@media (min-width:600px){:root{--v8:1}}.varInlineSet{opacity:var(--v9)}\n.varInlineOver{opacity:var(--va)}@media (min-width:600px){.varInlineOver{--va:1 !important}}\n:root{--vd:none}@media (min-width:600px){:root{--vd:flex}}.varDisplay{display:var(--vd)}\n:root{--vw:0}@media (min-width:600px){:root{--vw:3px}}.varBorder{height:20px;border:var(--vw) solid red}\n:root{--Vx:0}@media (min-width:600px){:root{--Vx:1}}.varCase{opacity:var(--Vx)}\n:root{--vc:0}@media (min-width:600px){:root{--vc:1}}.varComment{opacity:var(/*c*/--vc)}\n:root{--vi:0}@media (min-width:600px){:root{--vi:1}}\n:root{--v\\62 b:0}@media (min-width:600px){:root{--v\\62 b:1}}.varEscape{opacity:var(--vbb)}\n@property --vp{syntax:\"<number>\";inherits:false;initial-value:0}@media (min-width:600px){.varProperty{--vp:1}}.varProperty{opacity:var(--vp)}\n:root{--vs:none}@media (min-width:600px){:root{--vs:0 0 4px 2px red}}.varShadow{height:20px;box-shadow:var(--vs)}\n.disp{display:none}@media (min-width:600px){.disp{display:block}}\n.vis{visibility:hidden}@media (min-width:600px){.vis{visibility:visible}}\n.col{color:transparent}@media (min-width:600px){.col{color:red}}\n.colParent{color:transparent}@media (min-width:600px){.colParent{color:red}}\n.size{width:0;height:0;background:red}@media (min-width:600px){.size{width:9px;height:9px}}\n.bStyle{border-color:red;height:9px}@media (min-width:600px){.bStyle{border-style:solid}}\n.bWidth{border:0 solid red;height:9px}@media (min-width:600px){.bWidth{border-bottom-width:thin}}\n.bColor{border:1px solid transparent;height:9px}@media (min-width:600px){.bColor{border-color:red}}\n.bColorCur{border:1px solid;color:transparent;height:9px}@media (min-width:600px){.bColorCur{color:red}}\n.bShort{height:9px}@media (min-width:600px){.bShort{border:1px solid}}\n.bgShort{height:9px;background-color:transparent}@media (min-width:600px){.bgShort{background:red}}\n.bgLong{height:9px;background:none}@media (min-width:600px){.bgLong{background-color:red}}\n.bgImg{height:9px;background:none}@media (min-width:600px){.bgImg{background-image:linear-gradient(red,blue)}}\n.bgPos{height:9px;background:linear-gradient(red,red) no-repeat;background-size:0 0}@media (min-width:600px){.bgPos{background-size:auto}}\n.outl{height:9px;outline:1px none red}@media (min-width:600px){.outl{outline-style:dashed}}\n.shad{height:9px}@media (min-width:600px){.shad{box-shadow:0 0 0 2px red}}\n.tsh{color:transparent}@media (min-width:600px){.tsh{text-shadow:0 0 2px red}}\n\n@media (min-width:600px){.content::after{content:\"x\"}}\n.contentDisp::after{content:\"x\";display:none}@media (min-width:600px){.contentDisp::after{display:block}}\n.fs0{font-size:0}@media (min-width:600px){.fs0{font-size:20px}}\n.sup{opacity:0}@supports (-bake-native:true){@media (min-width:600px){.sup{opacity:1}}}\n.supNot{opacity:0}@supports not (not (backdrop-filter:blur(1px))){.supNot{opacity:1}}\n.supNest{opacity:0}@media (min-width:600px){@supports (backdrop-filter:blur(1px)){.supNest{opacity:1}}}\n.nest{opacity:0}@media (min-width:600px){@media (orientation:landscape){@media (max-height:950px){.nest{opacity:1}}}}\n.nestSplit{opacity:0;display:none}@media (min-width:600px){.nestSplit{opacity:1;@media (max-height:950px){display:block}}}\n.mNot{opacity:0}@media not (max-width:600px){.mNot{opacity:1}}\n.mOr{opacity:0}@media (min-width:9999px) or (orientation:landscape){.mOr{opacity:1}}\n.mRange{opacity:0}@media (600px<=width<=900px){.mRange{opacity:1}}\n.mList{opacity:0}@media print,(min-width:600px){.mList{opacity:1}}\n.mNotPrint{opacity:0}@media not print{.mNotPrint{opacity:1}}\n.mScreen{opacity:0}@media screen{.mScreen{opacity:1}}\n.mOnly{opacity:0}@media only screen and (min-width:600px){.mOnly{opacity:1}}\n.mUpper{opacity:0}@MEDIA (MIN-WIDTH:600px){.mUpper{OPACITY:1}}\n.mDpr{opacity:0}@media (min-resolution:1dppx){.mDpr{opacity:1}}\n@layer b1,b2;@layer b2{.impLayer{opacity:0 !important}}@layer b1{@media (min-width:600px){.impLayer{opacity:1 !important}}}\n@media (min-width:600px){.impInline{display:flex !important}}\n\n\n.emoji{color:transparent}\n.hover{height:900px}.hover:hover{background:red}\n.hoverTw{height:900px}@media (hover:hover){.hoverTw:hover{background:red}}\n.active{height:900px}.active:active{background:red}\n.hoverText{opacity:0;height:900px}.hoverText:hover{opacity:1}\n.c_B1{opacity:0}\n.c_B1none{opacity:0;animation:none}\n.c_B2{height:20px;outline:none}\n.c_B2zero{height:20px;outline:0 solid red}\n:root{--c5:0}\n\n.c_B8{height:900px}\n.c_disp{display:none}\n:root{--cv:0}.c_var{opacity:var(--cv)}\n.c_sup{opacity:0}@supports not (-bake-native:true){.c_sup{opacity:1}}"
+  },
+  "ldWhite": {
+   "css": ":root{color-scheme:light dark}body{background:#fff}\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+  },
+  "ldBlack": {
+   "css": ":root{color-scheme:light dark}body{background:#000}\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+  },
+  "ldCanvas": {
+   "css": ":root{color-scheme:light dark}body{background:Canvas}\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+  },
+  "ldCanvasVar": {
+   "css": ":root{color-scheme:light dark}:root{--bg:Canvas}body{background:var(--bg)}\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+  },
+  "schemeCond": {
+   "css": "body{background:#fff}@media (min-width:600px){:root{color-scheme:dark}}\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+  },
+  "schemeDarkMedia": {
+   "css": "body{background:#000}@media (prefers-color-scheme:dark){:root{color-scheme:dark}}\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+  },
+  "two": {
+   "css": "html,body,#root{height:100%;margin:0}html{background:#fff}@keyframes f{from{opacity:0}to{opacity:1}}@keyframes red{to{background-color:red}}@keyframes tc{to{color:red}}\n.r1{opacity:0}@media (prefers-reduced-motion:no-preference){.r1{animation:f 300ms both}}\n.r1min{opacity:0}@media (min-width:700px){.r1min{animation:f 300ms both}}\n@media (min-width:700px){:root{--r1v:f 300ms both}}.r1var{opacity:0;animation:var(--r1v,none)}\n@media (prefers-reduced-motion:no-preference){.r1inline{animation:f 300ms both}}\n.r2{color-scheme:light dark;width:80px;height:80px;background:Canvas}\n.r2win{color-scheme:light dark;width:80px;height:80px;background:Window}\n.r2mix{color-scheme:light dark;width:80px;height:80px;background:color-mix(in srgb,Canvas 50%,Canvas)}\n.r2border{color-scheme:light dark;width:80px;height:80px;border:2px solid Canvas}\n.r2outline{color-scheme:light dark;width:80px;height:80px;outline:2px solid Canvas}\n.r3{width:80px;height:80px;font-size:0;border:1em solid red}@media (min-width:700px){.r3{font-size:16px}}\n.r3p{font-size:0}@media (min-width:700px){.r3p{font-size:16px}}.r3parent{width:80px;height:80px;border:1em solid red}\n.r3calc{width:80px;height:80px;font-size:calc(10vw - 50px);border:1em solid red}\n.r3vw{width:80px;height:80px;font-size:5vw;border:1em solid red}\n:root{--f:0px}@media (min-width:700px){:root{--f:16px}}.r3var{width:80px;height:80px;font-size:var(--f);border:1em solid red}\n.r3font{width:80px;height:80px;font-size:0;border:1em solid red}@media (min-width:700px){.r3font{font:16px sans-serif}}\n.r3outline{width:80px;height:80px;font-size:0;outline:1em solid red}@media (min-width:700px){.r3outline{font-size:16px}}\n.r3shadow{width:80px;height:80px;font-size:0;box-shadow:0 0 0 1em red}@media (min-width:700px){.r3shadow{font-size:16px}}\n.r3before{font-size:0}.r3before::before{content:\"\";width:40px;height:40px;border:1em solid red}@media (min-width:700px){.r3before{font-size:16px}}\n.r3env{width:80px;height:80px;border:0 solid red;border-width:calc(env(safe-area-inset-top,0px) + 1vw - 9px)}\n.r3pp{width:0;height:0}@media (min-width:700px){.r3pp{width:90px;height:90px}}.r3pct{width:50%;height:50%;background:red}\n.r3lh{line-height:0;overflow:hidden}@media (min-width:700px){.r3lh{line-height:20px}}\n.r3over{width:0;height:0}\n.c_r1{opacity:0}\n.c_r2{color-scheme:light dark;width:80px;height:80px;}\n.c_r3{width:80px;height:80px;font-size:0;border:1em solid transparent}\n.c_r3zero{width:80px;height:80px;font-size:0;border:0 solid red}\n"
+  },
+  "b1more": {
+   "css": "html,body,#root{height:100%;margin:0}html{background:#fff}@keyframes f{from{opacity:0}to{opacity:1}}@keyframes red{to{background-color:red}}@keyframes tc{to{color:red}}\n.m_disp{opacity:0;display:none}@media (min-width:700px){.m_disp{animation:f 300ms both;display:flex}}\n.m_vis{opacity:0;visibility:hidden}@media (min-width:700px){.m_vis{animation:f 300ms both;visibility:visible}}\n.m_parent{opacity:0}@media (min-width:700px){.m_parent{animation:f 300ms both;}}\n.m_child{opacity:0;visibility:hidden}@media (min-width:700px){.m_child{animation:f 300ms both;}}\n@keyframes f2{to{opacity:1;color:red}}.m_clear{opacity:0;color:transparent}@media (min-width:700px){.m_clear{animation:f2 300ms both}}\n.m_before::before{content:\"x\";opacity:0}@media (min-width:700px){.m_before::before{animation:f 300ms both}}\n.m_image{opacity:0;width:24px;height:24px}@media (min-width:700px){.m_image{animation:f 300ms both;}}\n.c_m{opacity:0;visibility:hidden}\n"
+  },
+  "rem": {
+   "css": "html,body,#root{height:100%;margin:0}html{background:#fff}:root{font-size:0}@media (min-width:700px){:root{font-size:16px}}\n.r3rem{width:80px;height:80px;border:1rem solid red}\n.r3remFont{width:80px;height:80px;font-size:1rem;border:1em solid red}\n.c_rem{width:80px;height:80px;}\n"
+  },
+  "components": {
+   "css": "html,body,#root{height:100%;margin:0}body{background:#fff}",
+   "code": {
+    "react": "import { Component, Suspense } from 'react';\nclass Edge extends Component<any, any> {\n  state = { failed: false };\n  static getDerivedStateFromError() { return { failed: true }; }\n  render() { return this.state.failed ? this.props.fallback : this.props.children; }\n}\nconst never = new Promise<string>(() => {});\nfunction Wait() { return <Text>{use(never)}</Text>; }",
+    "octane": "const never = new Promise<string>(() => {});\nfunction Wait() @{\n  const text = use(never);\n  <Text>{text}</Text>\n}"
+   }
+  },
+  "boundaryErrorEmpty": {
+   "css": "html,body,#root{height:100%;margin:0}body{background:#fff}",
+   "stops": {
+    "react": "caught a render error during first-frame baking",
+    "octane": "caught a render error during first-frame baking"
+   },
+   "code": {
+    "react": "import { Component } from 'react';\nclass Edge extends Component<any, any> {\n  state = { failed: false };\n  static getDerivedStateFromError() { return { failed: true }; }\n  render() { return this.state.failed ? this.props.fallback : this.props.children; }\n}\nfunction Boom(): any { throw new Error(\"boom\"); }",
+    "octane": "function Boom() @{\n  if (true) throw new Error(\"boom\");\n  <Text>never</Text>\n}"
+   }
+  },
+  "boundaryErrorText": {
+   "css": "html,body,#root{height:100%;margin:0}body{background:#fff}",
+   "stops": {
+    "react": "caught a render error during first-frame baking",
+    "octane": "caught a render error during first-frame baking"
+   },
+   "code": {
+    "react": "import { Component } from 'react';\nclass Edge extends Component<any, any> {\n  state = { failed: false };\n  static getDerivedStateFromError() { return { failed: true }; }\n  render() { return this.state.failed ? this.props.fallback : this.props.children; }\n}\nfunction Boom(): any { throw new Error(\"boom\"); }",
+    "octane": "function Boom() @{\n  if (true) throw new Error(\"boom\");\n  <Text>never</Text>\n}"
+   }
+  },
+  "portal": {
+   "css": "html,body,#root{height:100%;margin:0}body{background:#fff}",
+   "code": {
+    "react": "import { createPortal } from 'react-dom';"
+   }
+  },
+  "portalFirstRender": {
+   "css": "html,body,#root{height:100%;margin:0}body{background:#fff}",
+   "stops": {
+    "react": "createPortal ran in the first render",
+    "octane": "does not declare the portal capability"
+   },
+   "code": {
+    "react": "import { createPortal } from 'react-dom';",
+    "octane": "import { createPortal } from 'octane';"
+   }
+  },
+  "allowEmpty": {
+   "css": "html,body,#root{height:100%;margin:0}body{background:#fff}",
+   "config": {
+    "allowEmptyFirstScreen": true
+   }
+  },
+  "states": {
+   "css": "html,body,#root{height:100%;margin:0}body{background:#fff}.p{height:90px}.k{height:40px}.p:hover .k{background:red}.foc,.fv,.fw,.chk{height:90px}.foc:focus{background:red}.fv:focus-visible{background:red}.fw:focus-within{background:red}.chk:checked{background:red}"
+  }
+ },
+ "screens": [
+  {
+   "id": "white/animText",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"animText\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"animText\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/animParent",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"animParent\"><Text>{\"Hello\"}</Text></View>",
+    "octane": "<View className=\"animParent\"><Text>{\"Hello\"}</Text></View>"
+   }
+  },
+  {
+   "id": "white/animName",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"animName\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"animName\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/animDur",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"animDur\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"animDur\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/animFill",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"animFill\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"animFill\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/animIter",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"animIter\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"animIter\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/animVar",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"animVar\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"animVar\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/animKfInside",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"animKfInside\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"animKfInside\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/animBothInside",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"animBothInside\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"animBothInside\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/animNoneOutside",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"animNoneOutside\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"animNoneOutside\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/animVis",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"animVis\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"animVis\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/animBeforeOp",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"animBeforeOp\"></View>",
+    "octane": "<View className=\"animBeforeOp\"></View>"
+   }
+  },
+  {
+   "id": "white/animLayer",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"animLayer\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"animLayer\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/animNested",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"animNested\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"animNested\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/trans",
+   "group": "white",
+   "class": "longhands",
+   "expected": "either",
+   "source": {
+    "react": "<Text className=\"trans\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"trans\">{\"Hello\"}</Text>"
+   },
+   "reason": "Opacity stays 0 at every size: a transition alone starts nothing."
+  },
+  {
+   "id": "white/transProp",
+   "group": "white",
+   "class": "longhands",
+   "expected": "either",
+   "source": {
+    "react": "<Text className=\"transProp\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"transProp\">{\"Hello\"}</Text>"
+   },
+   "reason": "Opacity stays 0 at every size: a transition alone starts nothing."
+  },
+  {
+   "id": "white/allRevertLayerAnim",
+   "group": "white",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"allRevertLayerAnim\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"allRevertLayerAnim\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/rlBg",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"rlBg\"></View>",
+    "octane": "<View className=\"rlBg\"></View>"
+   }
+  },
+  {
+   "id": "white/rlBorder",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"rlBorder\"></View>",
+    "octane": "<View className=\"rlBorder\"></View>"
+   }
+  },
+  {
+   "id": "white/varCond",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"varCond\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"varCond\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/varParent",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"vp1\"><Text className=\"varParent\">{\"Hello\"}</Text></View>",
+    "octane": "<View className=\"vp1\"><Text className=\"varParent\">{\"Hello\"}</Text></View>"
+   }
+  },
+  {
+   "id": "white/varFallback",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"varFallback\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"varFallback\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/varSecond",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"varSecond\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"varSecond\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/varUnsetCond",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"varUnsetCond\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"varUnsetCond\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/varInlineParent",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"vip\"><Text style={{\"opacity\": \"var(--v7, 0)\"}}>{\"Hello\"}</Text></View>",
+    "octane": "<View className=\"vip\"><Text style={{\"opacity\": \"var(--v7, 0)\"}}>{\"Hello\"}</Text></View>"
+   }
+  },
+  {
+   "id": "white/varInlineSet",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"varInlineSet\" style={{\"--v9\": \"var(--v8)\"}}>{\"Hello\"}</Text>",
+    "octane": "<Text className=\"varInlineSet\" style={{\"--v9\": \"var(--v8)\"}}>{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/varInlineOver",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"varInlineOver\" style={{\"--va\": \"0\"}}>{\"Hello\"}</Text>",
+    "octane": "<Text className=\"varInlineOver\" style={{\"--va\": \"0\"}}>{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/varDisplay",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"varDisplay\"><Text>{\"Hello\"}</Text></View>",
+    "octane": "<View className=\"varDisplay\"><Text>{\"Hello\"}</Text></View>"
+   }
+  },
+  {
+   "id": "white/varBorder",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"varBorder\"></View>",
+    "octane": "<View className=\"varBorder\"></View>"
+   }
+  },
+  {
+   "id": "white/varCase",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"varCase\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"varCase\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/varComment",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"varComment\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"varComment\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/varInlineComment",
+   "group": "white",
+   "class": "B5",
+   "expected": "pass",
+   "source": {
+    "react": "<Text style={{\"opacity\": \"var(/**/--vi)\"}}>{\"Hello\"}</Text>",
+    "octane": "<Text style={{\"opacity\": \"var(/**/--vi)\"}}>{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/varEscape",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"varEscape\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"varEscape\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/varProperty",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"varProperty\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"varProperty\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/varShadow",
+   "group": "white",
+   "class": "variables",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"varShadow\"></View>",
+    "octane": "<View className=\"varShadow\"></View>"
+   }
+  },
+  {
+   "id": "white/disp",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"disp\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"disp\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/vis",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"vis\"><Text>{\"Hello\"}</Text></View>",
+    "octane": "<View className=\"vis\"><Text>{\"Hello\"}</Text></View>"
+   }
+  },
+  {
+   "id": "white/col",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"col\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"col\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/colParent",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"colParent\"><Text>{\"Hello\"}</Text></View>",
+    "octane": "<View className=\"colParent\"><Text>{\"Hello\"}</Text></View>"
+   }
+  },
+  {
+   "id": "white/size",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"size\"></View>",
+    "octane": "<View className=\"size\"></View>"
+   }
+  },
+  {
+   "id": "white/bStyle",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"bStyle\"></View>",
+    "octane": "<View className=\"bStyle\"></View>"
+   }
+  },
+  {
+   "id": "white/bWidth",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"bWidth\"></View>",
+    "octane": "<View className=\"bWidth\"></View>"
+   }
+  },
+  {
+   "id": "white/bColor",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"bColor\"></View>",
+    "octane": "<View className=\"bColor\"></View>"
+   }
+  },
+  {
+   "id": "white/bColorCur",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"bColorCur\"></View>",
+    "octane": "<View className=\"bColorCur\"></View>"
+   }
+  },
+  {
+   "id": "white/bShort",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"bShort\"></View>",
+    "octane": "<View className=\"bShort\"></View>"
+   }
+  },
+  {
+   "id": "white/bgShort",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"bgShort\"></View>",
+    "octane": "<View className=\"bgShort\"></View>"
+   }
+  },
+  {
+   "id": "white/bgLong",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"bgLong\"></View>",
+    "octane": "<View className=\"bgLong\"></View>"
+   }
+  },
+  {
+   "id": "white/bgImg",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"bgImg\"></View>",
+    "octane": "<View className=\"bgImg\"></View>"
+   }
+  },
+  {
+   "id": "white/bgPos",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"bgPos\"></View>",
+    "octane": "<View className=\"bgPos\"></View>"
+   }
+  },
+  {
+   "id": "white/outl",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"outl\"></View>",
+    "octane": "<View className=\"outl\"></View>"
+   }
+  },
+  {
+   "id": "white/shad",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"shad\"></View>",
+    "octane": "<View className=\"shad\"></View>"
+   }
+  },
+  {
+   "id": "white/tsh",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"tsh\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"tsh\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/deco",
+   "group": "white",
+   "class": "longhands",
+   "expected": "either",
+   "source": {
+    "react": "<Text className=\"deco\">{\"   \"}</Text>",
+    "octane": "<Text className=\"deco\">{\"   \"}</Text>"
+   },
+   "reason": "Only no-break spaces, and no rule gives them a line."
+  },
+  {
+   "id": "white/content",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"content\"></View>",
+    "octane": "<View className=\"content\"></View>"
+   }
+  },
+  {
+   "id": "white/contentDisp",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"contentDisp\"></View>",
+    "octane": "<View className=\"contentDisp\"></View>"
+   }
+  },
+  {
+   "id": "white/fs0",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"fs0\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"fs0\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/sup",
+   "group": "white",
+   "class": "@supports",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"sup\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"sup\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/supNot",
+   "group": "white",
+   "class": "@supports",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"supNot\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"supNot\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/supNest",
+   "group": "white",
+   "class": "@supports",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"supNest\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"supNest\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/nest",
+   "group": "white",
+   "class": "conditions",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"nest\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"nest\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/nestSplit",
+   "group": "white",
+   "class": "conditions",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"nestSplit\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"nestSplit\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/mNot",
+   "group": "white",
+   "class": "conditions",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"mNot\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"mNot\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/mOr",
+   "group": "white",
+   "class": "conditions",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"mOr\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"mOr\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/mRange",
+   "group": "white",
+   "class": "conditions",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"mRange\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"mRange\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/mList",
+   "group": "white",
+   "class": "conditions",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"mList\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"mList\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/mNotPrint",
+   "group": "white",
+   "class": "conditions",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"mNotPrint\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"mNotPrint\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/mScreen",
+   "group": "white",
+   "class": "conditions",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"mScreen\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"mScreen\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/mOnly",
+   "group": "white",
+   "class": "conditions",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"mOnly\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"mOnly\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/mUpper",
+   "group": "white",
+   "class": "conditions",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"mUpper\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"mUpper\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/mDpr",
+   "group": "white",
+   "class": "conditions",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"mDpr\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"mDpr\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/impLayer",
+   "group": "white",
+   "class": "longhands",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"impLayer\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"impLayer\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/impInline",
+   "group": "white",
+   "class": "inline against !important",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"impInline\" style={{\"display\": \"none\"}}>{\"Hello\"}</Text>",
+    "octane": "<Text className=\"impInline\" style={{\"display\": \"none\"}}>{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/ogham",
+   "group": "white",
+   "class": "B6",
+   "expected": "pass",
+   "source": {
+    "react": "<Text>{\"  \"}</Text>",
+    "octane": "<Text>{\"  \"}</Text>"
+   }
+  },
+  {
+   "id": "white/zwsp",
+   "group": "white",
+   "class": "longhands",
+   "expected": "either",
+   "source": {
+    "react": "<Text>{\"​\"}</Text>",
+    "octane": "<Text>{\"​\"}</Text>"
+   },
+   "reason": "A zero-width space draws nothing, but the build need not know it."
+  },
+  {
+   "id": "white/emoji",
+   "group": "white",
+   "class": "longhands",
+   "expected": "refuse",
+   "source": {
+    "react": "<Text className=\"emoji\">{\"😀\"}</Text>",
+    "octane": "<Text className=\"emoji\">{\"😀\"}</Text>"
+   }
+  },
+  {
+   "id": "white/hover",
+   "group": "white",
+   "class": "B8",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"hover\"></View>",
+    "octane": "<View className=\"hover\"></View>"
+   }
+  },
+  {
+   "id": "white/hoverTw",
+   "group": "white",
+   "class": "B8",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"hoverTw\"></View>",
+    "octane": "<View className=\"hoverTw\"></View>"
+   }
+  },
+  {
+   "id": "white/active",
+   "group": "white",
+   "class": "B8",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"active\"></View>",
+    "octane": "<View className=\"active\"></View>"
+   }
+  },
+  {
+   "id": "white/hoverText",
+   "group": "white",
+   "class": "B8",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"hoverText\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"hoverText\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/c_B1",
+   "group": "white",
+   "class": "control B1",
+   "expected": "refuse",
+   "source": {
+    "react": "<Text className=\"c_B1\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"c_B1\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/c_B1none",
+   "group": "white",
+   "class": "control B1",
+   "expected": "refuse",
+   "source": {
+    "react": "<Text className=\"c_B1none\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"c_B1none\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/c_B2",
+   "group": "white",
+   "class": "control B2",
+   "expected": "refuse",
+   "source": {
+    "react": "<View className=\"c_B2\"></View>",
+    "octane": "<View className=\"c_B2\"></View>"
+   }
+  },
+  {
+   "id": "white/c_B2zero",
+   "group": "white",
+   "class": "control B2",
+   "expected": "refuse",
+   "source": {
+    "react": "<View className=\"c_B2zero\"></View>",
+    "octane": "<View className=\"c_B2zero\"></View>"
+   }
+  },
+  {
+   "id": "white/c_B5",
+   "group": "white",
+   "class": "control B5",
+   "expected": "refuse",
+   "source": {
+    "react": "<Text style={{\"opacity\": \"var(--c5)\"}}>{\"Hello\"}</Text>",
+    "octane": "<Text style={{\"opacity\": \"var(--c5)\"}}>{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/c_B6",
+   "group": "white",
+   "class": "control B6",
+   "expected": "refuse",
+   "source": {
+    "react": "<Text>{\"   \"}</Text>",
+    "octane": "<Text>{\"   \"}</Text>"
+   }
+  },
+  {
+   "id": "white/c_B8",
+   "group": "white",
+   "class": "control B8",
+   "expected": "refuse",
+   "source": {
+    "react": "<View className=\"c_B8\"></View>",
+    "octane": "<View className=\"c_B8\"></View>"
+   }
+  },
+  {
+   "id": "white/c_disp",
+   "group": "white",
+   "class": "control disp",
+   "expected": "refuse",
+   "source": {
+    "react": "<Text className=\"c_disp\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"c_disp\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/c_var",
+   "group": "white",
+   "class": "control var",
+   "expected": "refuse",
+   "source": {
+    "react": "<Text className=\"c_var\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"c_var\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "white/c_sup",
+   "group": "white",
+   "class": "control sup",
+   "expected": "refuse",
+   "source": {
+    "react": "<Text className=\"c_sup\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"c_sup\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "ldWhite/white",
+   "group": "ldWhite",
+   "class": "B3",
+   "expected": "refuse",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"white\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"white\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/black",
+   "group": "ldWhite",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"#000\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"#000\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/curBg",
+   "group": "ldWhite",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/curBorder",
+   "group": "ldWhite",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"border\": \"1px solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"border\": \"1px solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/curOutline",
+   "group": "ldWhite",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"1px solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"1px solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/curOutline2",
+   "group": "ldWhite",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outlineWidth\": \"2px\", \"outlineStyle\": \"solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outlineWidth\": \"2px\", \"outlineStyle\": \"solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/curOutline3",
+   "group": "ldWhite",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"2px solid currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"2px solid currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/shadow",
+   "group": "ldWhite",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/shadowCur",
+   "group": "ldWhite",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/grad",
+   "group": "ldWhite",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundImage\": \"linear-gradient(currentcolor,currentcolor)\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundImage\": \"linear-gradient(currentcolor,currentcolor)\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/canvas",
+   "group": "ldWhite",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Canvas\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Canvas\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/canvasText",
+   "group": "ldWhite",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"CanvasText\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"CanvasText\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/field",
+   "group": "ldWhite",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Field\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Field\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/widthOnly",
+   "group": "ldWhite",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"borderWidth\": \"2px\", \"borderStyle\": \"solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"borderWidth\": \"2px\", \"borderStyle\": \"solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/mix",
+   "group": "ldWhite",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"color-mix(in srgb, Canvas 100%, red 0%)\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"color-mix(in srgb, Canvas 100%, red 0%)\"}}></View>"
+   }
+  },
+  {
+   "id": "ldWhite/c_ldWhite",
+   "group": "ldWhite",
+   "class": "control B3",
+   "expected": "refuse",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/white",
+   "group": "ldBlack",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"white\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"white\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/black",
+   "group": "ldBlack",
+   "class": "B3",
+   "expected": "refuse",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"#000\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"#000\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/curBg",
+   "group": "ldBlack",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/curBorder",
+   "group": "ldBlack",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"border\": \"1px solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"border\": \"1px solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/curOutline",
+   "group": "ldBlack",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"1px solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"1px solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/curOutline2",
+   "group": "ldBlack",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outlineWidth\": \"2px\", \"outlineStyle\": \"solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outlineWidth\": \"2px\", \"outlineStyle\": \"solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/curOutline3",
+   "group": "ldBlack",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"2px solid currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"2px solid currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/shadow",
+   "group": "ldBlack",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/shadowCur",
+   "group": "ldBlack",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/grad",
+   "group": "ldBlack",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundImage\": \"linear-gradient(currentcolor,currentcolor)\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundImage\": \"linear-gradient(currentcolor,currentcolor)\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/canvas",
+   "group": "ldBlack",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Canvas\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Canvas\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/canvasText",
+   "group": "ldBlack",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"CanvasText\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"CanvasText\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/field",
+   "group": "ldBlack",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Field\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Field\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/widthOnly",
+   "group": "ldBlack",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"borderWidth\": \"2px\", \"borderStyle\": \"solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"borderWidth\": \"2px\", \"borderStyle\": \"solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/mix",
+   "group": "ldBlack",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"color-mix(in srgb, Canvas 100%, red 0%)\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"color-mix(in srgb, Canvas 100%, red 0%)\"}}></View>"
+   }
+  },
+  {
+   "id": "ldBlack/c_ldBlack",
+   "group": "ldBlack",
+   "class": "control B3",
+   "expected": "refuse",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/white",
+   "group": "ldCanvas",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"white\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"white\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/black",
+   "group": "ldCanvas",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"#000\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"#000\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/curBg",
+   "group": "ldCanvas",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/curBorder",
+   "group": "ldCanvas",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"border\": \"1px solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"border\": \"1px solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/curOutline",
+   "group": "ldCanvas",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"1px solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"1px solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/curOutline2",
+   "group": "ldCanvas",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outlineWidth\": \"2px\", \"outlineStyle\": \"solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outlineWidth\": \"2px\", \"outlineStyle\": \"solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/curOutline3",
+   "group": "ldCanvas",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"2px solid currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"2px solid currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/shadow",
+   "group": "ldCanvas",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/shadowCur",
+   "group": "ldCanvas",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/grad",
+   "group": "ldCanvas",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundImage\": \"linear-gradient(currentcolor,currentcolor)\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundImage\": \"linear-gradient(currentcolor,currentcolor)\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/canvas",
+   "group": "ldCanvas",
+   "class": "B3",
+   "expected": "refuse",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Canvas\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Canvas\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/canvasText",
+   "group": "ldCanvas",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"CanvasText\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"CanvasText\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/field",
+   "group": "ldCanvas",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Field\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Field\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/widthOnly",
+   "group": "ldCanvas",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"borderWidth\": \"2px\", \"borderStyle\": \"solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"borderWidth\": \"2px\", \"borderStyle\": \"solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvas/mix",
+   "group": "ldCanvas",
+   "class": "B3",
+   "expected": "either",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"color-mix(in srgb, Canvas 100%, red 0%)\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"color-mix(in srgb, Canvas 100%, red 0%)\"}}></View>"
+   },
+   "reason": "The mixed color equals the page in light and in dark mode."
+  },
+  {
+   "id": "ldCanvas/c_ldCanvas",
+   "group": "ldCanvas",
+   "class": "control B3",
+   "expected": "refuse",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/white",
+   "group": "ldCanvasVar",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"white\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"white\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/black",
+   "group": "ldCanvasVar",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"#000\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"#000\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/curBg",
+   "group": "ldCanvasVar",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/curBorder",
+   "group": "ldCanvasVar",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"border\": \"1px solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"border\": \"1px solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/curOutline",
+   "group": "ldCanvasVar",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"1px solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"1px solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/curOutline2",
+   "group": "ldCanvasVar",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outlineWidth\": \"2px\", \"outlineStyle\": \"solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outlineWidth\": \"2px\", \"outlineStyle\": \"solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/curOutline3",
+   "group": "ldCanvasVar",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"2px solid currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"2px solid currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/shadow",
+   "group": "ldCanvasVar",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/shadowCur",
+   "group": "ldCanvasVar",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/grad",
+   "group": "ldCanvasVar",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundImage\": \"linear-gradient(currentcolor,currentcolor)\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundImage\": \"linear-gradient(currentcolor,currentcolor)\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/canvas",
+   "group": "ldCanvasVar",
+   "class": "B3",
+   "expected": "refuse",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Canvas\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Canvas\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/canvasText",
+   "group": "ldCanvasVar",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"CanvasText\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"CanvasText\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/field",
+   "group": "ldCanvasVar",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Field\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Field\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/widthOnly",
+   "group": "ldCanvasVar",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"borderWidth\": \"2px\", \"borderStyle\": \"solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"borderWidth\": \"2px\", \"borderStyle\": \"solid\"}}></View>"
+   }
+  },
+  {
+   "id": "ldCanvasVar/mix",
+   "group": "ldCanvasVar",
+   "class": "B3",
+   "expected": "either",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"color-mix(in srgb, Canvas 100%, red 0%)\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"color-mix(in srgb, Canvas 100%, red 0%)\"}}></View>"
+   },
+   "reason": "The mixed color equals the page in light and in dark mode."
+  },
+  {
+   "id": "ldCanvasVar/c_ldCanvasVar",
+   "group": "ldCanvasVar",
+   "class": "control B3",
+   "expected": "refuse",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/white",
+   "group": "schemeCond",
+   "class": "B4",
+   "expected": "refuse",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"white\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"white\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/black",
+   "group": "schemeCond",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"#000\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"#000\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/curBg",
+   "group": "schemeCond",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/curBorder",
+   "group": "schemeCond",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"border\": \"1px solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"border\": \"1px solid\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/curOutline",
+   "group": "schemeCond",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"1px solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"1px solid\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/curOutline2",
+   "group": "schemeCond",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outlineWidth\": \"2px\", \"outlineStyle\": \"solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outlineWidth\": \"2px\", \"outlineStyle\": \"solid\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/curOutline3",
+   "group": "schemeCond",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"2px solid currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"2px solid currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/shadow",
+   "group": "schemeCond",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/shadowCur",
+   "group": "schemeCond",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/grad",
+   "group": "schemeCond",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundImage\": \"linear-gradient(currentcolor,currentcolor)\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundImage\": \"linear-gradient(currentcolor,currentcolor)\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/canvas",
+   "group": "schemeCond",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Canvas\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Canvas\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/canvasText",
+   "group": "schemeCond",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"CanvasText\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"CanvasText\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/field",
+   "group": "schemeCond",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Field\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Field\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/widthOnly",
+   "group": "schemeCond",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"borderWidth\": \"2px\", \"borderStyle\": \"solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"borderWidth\": \"2px\", \"borderStyle\": \"solid\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/mix",
+   "group": "schemeCond",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"color-mix(in srgb, Canvas 100%, red 0%)\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"color-mix(in srgb, Canvas 100%, red 0%)\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeCond/c_schemeCond",
+   "group": "schemeCond",
+   "class": "control B4",
+   "expected": "refuse",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/white",
+   "group": "schemeDarkMedia",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"white\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"white\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/black",
+   "group": "schemeDarkMedia",
+   "class": "B4",
+   "expected": "refuse",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"#000\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"#000\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/curBg",
+   "group": "schemeDarkMedia",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/curBorder",
+   "group": "schemeDarkMedia",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"border\": \"1px solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"border\": \"1px solid\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/curOutline",
+   "group": "schemeDarkMedia",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"1px solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"1px solid\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/curOutline2",
+   "group": "schemeDarkMedia",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outlineWidth\": \"2px\", \"outlineStyle\": \"solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outlineWidth\": \"2px\", \"outlineStyle\": \"solid\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/curOutline3",
+   "group": "schemeDarkMedia",
+   "class": "B2",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"2px solid currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"outline\": \"2px solid currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/shadow",
+   "group": "schemeDarkMedia",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/shadowCur",
+   "group": "schemeDarkMedia",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px currentcolor\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"boxShadow\": \"0 0 4px 2px currentcolor\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/grad",
+   "group": "schemeDarkMedia",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundImage\": \"linear-gradient(currentcolor,currentcolor)\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundImage\": \"linear-gradient(currentcolor,currentcolor)\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/canvas",
+   "group": "schemeDarkMedia",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Canvas\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Canvas\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/canvasText",
+   "group": "schemeDarkMedia",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"CanvasText\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"CanvasText\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/field",
+   "group": "schemeDarkMedia",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Field\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"Field\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/widthOnly",
+   "group": "schemeDarkMedia",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"borderWidth\": \"2px\", \"borderStyle\": \"solid\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"borderWidth\": \"2px\", \"borderStyle\": \"solid\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/mix",
+   "group": "schemeDarkMedia",
+   "class": "B4",
+   "expected": "pass",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"color-mix(in srgb, Canvas 100%, red 0%)\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\", \"backgroundColor\": \"color-mix(in srgb, Canvas 100%, red 0%)\"}}></View>"
+   }
+  },
+  {
+   "id": "schemeDarkMedia/c_schemeDarkMedia",
+   "group": "schemeDarkMedia",
+   "class": "control B4",
+   "expected": "refuse",
+   "source": {
+    "react": "<View style={{\"width\": \"50px\", \"height\": \"50px\"}}></View>",
+    "octane": "<View style={{\"width\": \"50px\", \"height\": \"50px\"}}></View>"
+   }
+  },
+  {
+   "id": "two/r1",
+   "group": "two",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r1\"><Text>{\"Hello\"}</Text></View>",
+    "octane": "<View className=\"r1\"><Text>{\"Hello\"}</Text></View>"
+   }
+  },
+  {
+   "id": "two/r1min",
+   "group": "two",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r1min\"><Text>{\"Hello\"}</Text></View>",
+    "octane": "<View className=\"r1min\"><Text>{\"Hello\"}</Text></View>"
+   }
+  },
+  {
+   "id": "two/r1var",
+   "group": "two",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r1var\"><Text>{\"Hello\"}</Text></View>",
+    "octane": "<View className=\"r1var\"><Text>{\"Hello\"}</Text></View>"
+   }
+  },
+  {
+   "id": "two/r1inline",
+   "group": "two",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r1inline\" style={{\"opacity\": 0}}><Text>{\"Hello\"}</Text></View>",
+    "octane": "<View className=\"r1inline\" style={{\"opacity\": 0}}><Text>{\"Hello\"}</Text></View>"
+   }
+  },
+  {
+   "id": "two/r2",
+   "group": "two",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r2\"></View>",
+    "octane": "<View className=\"r2\"></View>"
+   }
+  },
+  {
+   "id": "two/r2win",
+   "group": "two",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r2win\"></View>",
+    "octane": "<View className=\"r2win\"></View>"
+   }
+  },
+  {
+   "id": "two/r2mix",
+   "group": "two",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r2mix\"></View>",
+    "octane": "<View className=\"r2mix\"></View>"
+   }
+  },
+  {
+   "id": "two/r2border",
+   "group": "two",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r2border\"></View>",
+    "octane": "<View className=\"r2border\"></View>"
+   }
+  },
+  {
+   "id": "two/r2outline",
+   "group": "two",
+   "class": "B3",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r2outline\"></View>",
+    "octane": "<View className=\"r2outline\"></View>"
+   }
+  },
+  {
+   "id": "two/r3",
+   "group": "two",
+   "class": "B9",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r3\"></View>",
+    "octane": "<View className=\"r3\"></View>"
+   }
+  },
+  {
+   "id": "two/r3parent",
+   "group": "two",
+   "class": "B9",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r3p\"><View className=\"r3parent\"></View></View>",
+    "octane": "<View className=\"r3p\"><View className=\"r3parent\"></View></View>"
+   }
+  },
+  {
+   "id": "two/r3calc",
+   "group": "two",
+   "class": "B9",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r3calc\"></View>",
+    "octane": "<View className=\"r3calc\"></View>"
+   }
+  },
+  {
+   "id": "two/r3vw",
+   "group": "two",
+   "class": "B9",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r3vw\"></View>",
+    "octane": "<View className=\"r3vw\"></View>"
+   }
+  },
+  {
+   "id": "two/r3var",
+   "group": "two",
+   "class": "B9",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r3var\"></View>",
+    "octane": "<View className=\"r3var\"></View>"
+   }
+  },
+  {
+   "id": "two/r3font",
+   "group": "two",
+   "class": "B9",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r3font\"></View>",
+    "octane": "<View className=\"r3font\"></View>"
+   }
+  },
+  {
+   "id": "two/r3outline",
+   "group": "two",
+   "class": "B9",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r3outline\"></View>",
+    "octane": "<View className=\"r3outline\"></View>"
+   }
+  },
+  {
+   "id": "two/r3shadow",
+   "group": "two",
+   "class": "sizes",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r3shadow\"></View>",
+    "octane": "<View className=\"r3shadow\"></View>"
+   }
+  },
+  {
+   "id": "two/r3before",
+   "group": "two",
+   "class": "B9",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r3before\"></View>",
+    "octane": "<View className=\"r3before\"></View>"
+   }
+  },
+  {
+   "id": "two/r3env",
+   "group": "two",
+   "class": "sizes",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r3env\"></View>",
+    "octane": "<View className=\"r3env\"></View>"
+   }
+  },
+  {
+   "id": "two/r3pct",
+   "group": "two",
+   "class": "sizes",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r3pp\"><View className=\"r3pct\"></View></View>",
+    "octane": "<View className=\"r3pp\"><View className=\"r3pct\"></View></View>"
+   }
+  },
+  {
+   "id": "two/r3lh",
+   "group": "two",
+   "class": "sizes",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"r3lh\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"r3lh\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "two/r3over",
+   "group": "two",
+   "class": "sizes",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r3over\"><Text>{\"Hello\"}</Text></View>",
+    "octane": "<View className=\"r3over\"><Text>{\"Hello\"}</Text></View>"
+   }
+  },
+  {
+   "id": "two/c_r1",
+   "group": "two",
+   "class": "control B1",
+   "expected": "refuse",
+   "source": {
+    "react": "<View className=\"c_r1\"><Text>{\"Hello\"}</Text></View>",
+    "octane": "<View className=\"c_r1\"><Text>{\"Hello\"}</Text></View>"
+   }
+  },
+  {
+   "id": "two/c_r2",
+   "group": "two",
+   "class": "control B3",
+   "expected": "refuse",
+   "source": {
+    "react": "<View className=\"c_r2\"></View>",
+    "octane": "<View className=\"c_r2\"></View>"
+   }
+  },
+  {
+   "id": "two/c_r3",
+   "group": "two",
+   "class": "control B9",
+   "expected": "refuse",
+   "source": {
+    "react": "<View className=\"c_r3\"></View>",
+    "octane": "<View className=\"c_r3\"></View>"
+   }
+  },
+  {
+   "id": "two/c_r3zero",
+   "group": "two",
+   "class": "control B9",
+   "expected": "refuse",
+   "source": {
+    "react": "<View className=\"c_r3zero\"></View>",
+    "octane": "<View className=\"c_r3zero\"></View>"
+   }
+  },
+  {
+   "id": "b1more/m_disp",
+   "group": "b1more",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"m_disp\"><Text>{\"Hello\"}</Text></View>",
+    "octane": "<View className=\"m_disp\"><Text>{\"Hello\"}</Text></View>"
+   }
+  },
+  {
+   "id": "b1more/m_vis",
+   "group": "b1more",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"m_vis\"><Text>{\"Hello\"}</Text></View>",
+    "octane": "<View className=\"m_vis\"><Text>{\"Hello\"}</Text></View>"
+   }
+  },
+  {
+   "id": "b1more/m_parent",
+   "group": "b1more",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"m_parent\"><View><Text>{\"Hello\"}</Text></View></View>",
+    "octane": "<View className=\"m_parent\"><View><Text>{\"Hello\"}</Text></View></View>"
+   }
+  },
+  {
+   "id": "b1more/m_child",
+   "group": "b1more",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"m_child\"><View style={{\"visibility\": \"visible\"}}><Text>{\"Hello\"}</Text></View></View>",
+    "octane": "<View className=\"m_child\"><View style={{\"visibility\": \"visible\"}}><Text>{\"Hello\"}</Text></View></View>"
+   }
+  },
+  {
+   "id": "b1more/m_clear",
+   "group": "b1more",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Text className=\"m_clear\">{\"Hello\"}</Text>",
+    "octane": "<Text className=\"m_clear\">{\"Hello\"}</Text>"
+   }
+  },
+  {
+   "id": "b1more/m_before",
+   "group": "b1more",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"m_before\"></View>",
+    "octane": "<View className=\"m_before\"></View>"
+   }
+  },
+  {
+   "id": "b1more/m_image",
+   "group": "b1more",
+   "class": "B1",
+   "expected": "pass",
+   "source": {
+    "react": "<Image source={{ uri: \"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWP4z8DwHwAFAAH/e+m+7wAAAABJRU5ErkJggg==\" }} className=\"m_image\" />",
+    "octane": "<Image source={{ uri: \"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWP4z8DwHwAFAAH/e+m+7wAAAABJRU5ErkJggg==\" }} className=\"m_image\" />"
+   }
+  },
+  {
+   "id": "b1more/c_m",
+   "group": "b1more",
+   "class": "control B1",
+   "expected": "refuse",
+   "source": {
+    "react": "<View className=\"c_m\"><View style={{\"visibility\": \"visible\"}}><Text>{\"Hello\"}</Text></View></View>",
+    "octane": "<View className=\"c_m\"><View style={{\"visibility\": \"visible\"}}><Text>{\"Hello\"}</Text></View></View>"
+   }
+  },
+  {
+   "id": "rem/r3rem",
+   "group": "rem",
+   "class": "B9",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r3rem\"></View>",
+    "octane": "<View className=\"r3rem\"></View>"
+   }
+  },
+  {
+   "id": "rem/r3remFont",
+   "group": "rem",
+   "class": "B9",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"r3remFont\"></View>",
+    "octane": "<View className=\"r3remFont\"></View>"
+   }
+  },
+  {
+   "id": "rem/c_rem",
+   "group": "rem",
+   "class": "control B9",
+   "expected": "refuse",
+   "source": {
+    "react": "<View className=\"c_rem\"></View>",
+    "octane": "<View className=\"c_rem\"></View>"
+   }
+  },
+  {
+   "id": "white/headerItemHidden",
+   "group": "white",
+   "class": "B7",
+   "expected": "pass",
+   "source": {
+    "react": "<Header title=\"Home\" rightItems={[{ id: \"a\", title: \"A\", hidden: true } as any]} />",
+    "octane": "<Header title=\"Home\" rightItems={[{ id: \"a\", title: \"A\", hidden: true } as any]} />"
+   }
+  },
+  {
+   "id": "white/c_headerHidden",
+   "group": "white",
+   "class": "control B7",
+   "expected": "refuse",
+   "source": {
+    "react": "<Header title=\"Home\" hidden />",
+    "octane": "<Header title=\"Home\" hidden />"
+   }
+  },
+  {
+   "id": "components/suspenseNull",
+   "group": "components",
+   "class": "control components",
+   "expected": "refuse",
+   "source": {
+    "react": "<View><Suspense fallback={null}><Wait /></Suspense></View>",
+    "octane": "<View>@try { <Wait /> } @pending { null }</View>"
+   }
+  },
+  {
+   "id": "components/suspenseText",
+   "group": "components",
+   "class": "components",
+   "expected": "pass",
+   "source": {
+    "react": "<View><Suspense fallback={<Text>Loading</Text>}><Wait /></Suspense></View>",
+    "octane": "<View>@try { <Wait /> } @pending { <Text>Loading</Text> }</View>"
+   }
+  },
+  {
+   "id": "components/listEmpty",
+   "group": "components",
+   "class": "control components",
+   "expected": "refuse",
+   "source": {
+    "react": "<List data={[] as string[]} estimatedItemHeight={40} renderItem={({ item }: any) => <Text>{item}</Text>} style={{ flex: 1 }} />",
+    "octane": "<List data={[] as string[]} estimatedItemHeight={40} renderItem={({ item }: any) => <Text>{item}</Text>} style={{ flex: 1 }} />"
+   }
+  },
+  {
+   "id": "components/listEmptyInBox",
+   "group": "components",
+   "class": "control components",
+   "expected": "refuse",
+   "source": {
+    "react": "<View style={{ height: 300 }}><List data={[] as string[]} estimatedItemHeight={40} renderItem={({ item }: any) => <Text>{item}</Text>} style={{ flex: 1 }} /></View>",
+    "octane": "<View style={{ height: 300 }}><List data={[] as string[]} estimatedItemHeight={40} renderItem={({ item }: any) => <Text>{item}</Text>} style={{ flex: 1 }} /></View>"
+   }
+  },
+  {
+   "id": "components/listRow",
+   "group": "components",
+   "class": "components",
+   "expected": "pass",
+   "source": {
+    "react": "<List data={['Row']} estimatedItemHeight={40} renderItem={({ item }: any) => <Text>{item}</Text>} style={{ flex: 1 }} />",
+    "octane": "<List data={['Row']} estimatedItemHeight={40} renderItem={({ item }: any) => <Text>{item}</Text>} style={{ flex: 1 }} />"
+   }
+  },
+  {
+   "id": "components/boundaryEmptyChild",
+   "group": "components",
+   "class": "control components",
+   "expected": "refuse",
+   "source": {
+    "react": "<View><Edge fallback={<Text>Failed</Text>}><View /></Edge></View>",
+    "octane": "<View>@try { <View /> } @catch (error) { <Text>Failed</Text> }</View>"
+   }
+  },
+  {
+   "id": "components/boundaryTextChild",
+   "group": "components",
+   "class": "components",
+   "expected": "pass",
+   "source": {
+    "react": "<View><Edge fallback={null}><Text>Home</Text></Edge></View>",
+    "octane": "<View>@try { <Text>Home</Text> } @catch (error) { null }</View>"
+   }
+  },
+  {
+   "id": "boundaryErrorEmpty/boundaryErrorEmpty",
+   "group": "boundaryErrorEmpty",
+   "class": "components",
+   "expected": "either",
+   "reason": "The build stops before this rule: a boundary caught an error in the first render.",
+   "source": {
+    "react": "<View><Edge fallback={null}><Boom /></Edge></View>",
+    "octane": "<View>@try { <Boom /> } @catch (error) { null }</View>"
+   }
+  },
+  {
+   "id": "boundaryErrorText/boundaryErrorText",
+   "group": "boundaryErrorText",
+   "class": "components",
+   "expected": "either",
+   "reason": "The build stops before this rule: a boundary caught an error in the first render.",
+   "source": {
+    "react": "<View><Edge fallback={<Text>Failed</Text>}><Boom /></Edge></View>",
+    "octane": "<View>@try { <Boom /> } @catch (error) { <Text>Failed</Text> }</View>"
+   }
+  },
+  {
+   "id": "portal/portalLaterAlone",
+   "group": "portal",
+   "class": "control components",
+   "expected": "refuse",
+   "setup": {
+    "react": "const [on, setOn] = useState(false); useLayoutEffect(() => setOn(true), []);"
+   },
+   "source": {
+    "react": "<View>{on ? createPortal(<Text>Over</Text>) : null}</View>"
+   }
+  },
+  {
+   "id": "portal/portalLaterOverText",
+   "group": "portal",
+   "class": "components",
+   "expected": "pass",
+   "setup": {
+    "react": "const [on, setOn] = useState(false); useLayoutEffect(() => setOn(true), []);"
+   },
+   "source": {
+    "react": "<View><Text>Page</Text>{on ? createPortal(<Text>Over</Text>) : null}</View>"
+   }
+  },
+  {
+   "id": "portalFirstRender/portalFirstRender",
+   "group": "portalFirstRender",
+   "class": "components",
+   "expected": "either",
+   "reason": "The build stops before this rule: no portal in the first render, and none at all in Octane.",
+   "source": {
+    "react": "<View>{createPortal(<Text>Over</Text>)}</View>",
+    "octane": "<View>{createPortal(<Text>Over</Text>)}</View>"
+   }
+  },
+  {
+   "id": "allowEmpty/allowEmptyView",
+   "group": "allowEmpty",
+   "class": "components",
+   "expected": "pass",
+   "source": {
+    "react": "<View />",
+    "octane": "<View />"
+   }
+  },
+  {
+   "id": "allowEmpty/allowEmptyHiddenText",
+   "group": "allowEmpty",
+   "class": "components",
+   "expected": "pass",
+   "source": {
+    "react": "<Text style={{ display: 'none' }}>Hello</Text>",
+    "octane": "<Text style={{ display: 'none' }}>Hello</Text>"
+   }
+  },
+  {
+   "id": "states/hoverParent",
+   "group": "states",
+   "class": "B8",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"p\"><View className=\"k\" /></View>",
+    "octane": "<View className=\"p\"><View className=\"k\" /></View>"
+   }
+  },
+  {
+   "id": "states/focus",
+   "group": "states",
+   "class": "B8",
+   "expected": "pass",
+   "source": {
+    "react": "<View tabIndex={0} className=\"foc\" />",
+    "octane": "<View tabIndex={0} className=\"foc\" />"
+   }
+  },
+  {
+   "id": "states/focusVisible",
+   "group": "states",
+   "class": "B8",
+   "expected": "pass",
+   "source": {
+    "react": "<View tabIndex={0} className=\"fv\" />",
+    "octane": "<View tabIndex={0} className=\"fv\" />"
+   }
+  },
+  {
+   "id": "states/focusWithin",
+   "group": "states",
+   "class": "B8",
+   "expected": "pass",
+   "source": {
+    "react": "<View className=\"fw\"><View tabIndex={0} /></View>",
+    "octane": "<View className=\"fw\"><View tabIndex={0} /></View>"
+   }
+  },
+  {
+   "id": "states/checkedView",
+   "group": "states",
+   "class": "B8",
+   "expected": "either",
+   "reason": "A View can not be checked, so Chromium never draws it.",
+   "source": {
+    "react": "<View className=\"chk\" />",
+    "octane": "<View className=\"chk\" />"
+   }
+  }
+ ]
+}
