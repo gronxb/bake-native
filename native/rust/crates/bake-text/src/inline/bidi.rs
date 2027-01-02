@@ -34,7 +34,7 @@ impl InlineParagraph {
             items.iter().map(|item| match item {
                 InlineItem::Text { text, .. } => text.as_str(),
                 InlineItem::Atomic { .. } => "\u{FFFC}",
-                InlineItem::Break { .. } => "\n",
+                InlineItem::Block { .. } | InlineItem::Break { .. } => "\n",
                 InlineItem::Open(_) | InlineItem::Close(_) => "",
             })
         };
@@ -203,7 +203,7 @@ fn joined_edges(items: &[InlineItem]) -> impl Iterator<Item = (usize, usize)> + 
             }
             edge.map(|first| (first, i))
         }
-        InlineItem::Atomic { .. } | InlineItem::Break { .. } => {
+        InlineItem::Atomic { .. } | InlineItem::Block { .. } | InlineItem::Break { .. } => {
             before = None;
             None
         }
