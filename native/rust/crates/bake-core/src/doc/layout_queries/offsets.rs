@@ -346,6 +346,23 @@ mod tests {
         }
     }
 
+    /// Until the next commit a part keeps the place it has on the screen, also when it moves inside its text. It makes no
+    /// difference whether someone asked before the move.
+    #[test]
+    fn a_part_that_moves_inside_its_text_has_its_old_place_until_the_next_commit() {
+        for asked in [false, true] {
+            let mut doc = doc_with(LINES);
+            unsafe {
+                let (_, spans) = paragraph(&mut doc, &[("", "abcdef"), ("", "abc abcdefgh")]);
+                if asked {
+                    assert_eq!(doc.offset_box(spans[1]).offset.x, 72.);
+                }
+                doc.insert_node(spans[0], spans[1], std::ptr::null_mut());
+                assert_eq!(doc.offset_box(spans[1]).offset.x, 72., "asked before: {asked}");
+            }
+        }
+    }
+
     /// A paragraph with a span for each class and text.
     unsafe fn paragraph(doc: &mut Doc<MockHostConfig>, spans: &[(&str, &str)]) -> (*mut Node, Vec<*mut Node>) {
         let root = doc.root;

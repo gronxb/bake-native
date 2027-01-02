@@ -1,0 +1,33 @@
+name: Texts of one exact commit
+on:
+  push:
+    branches: ['keep/1728-look-a']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  RUST_MIN_STACK: 67108864
+defaults:
+  run: { shell: bash }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '7394f250ea9ff27ffa7c851b96ccac223b4c618a', path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '6e535f249814b2197ea226cd6d03ce15f719ea31', path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'd5e83917d0d024d918b165c0d34a1fe2f3c5771f', path: new, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mine, persist-credentials: false }
+      - name: Run
+        run: |
+          W=$PWD; T=$RUNNER_TEMP; L=$T/logs; mkdir -p "$L"; export W T L
+          test "$(git -C main rev-parse HEAD)" = 7394f250ea9ff27ffa7c851b96ccac223b4c618a; echo "main $(git -C main rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C old rev-parse HEAD)" = 6e535f249814b2197ea226cd6d03ce15f719ea31; echo "old $(git -C old rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C new rev-parse HEAD)" = d5e83917d0d024d918b165c0d34a1fe2f3c5771f; echo "new $(git -C new rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          bash mine/probe/run.sh
