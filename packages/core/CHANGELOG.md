@@ -1,5 +1,39 @@
 # @bake-native/core
 
+## 0.17.0
+
+### Minor Changes
+
+- 2b96f6c: **Breaking change.** On iOS and Android, CSS `@media` and `matchMedia()` now answer `hover: none` and `pointer: coarse`, as Chromium does on a phone. They answered `hover` and `fine` before, so styles for touch, such as Tailwind's `pointer-coarse:`, were missing. macOS and Windows still answer `hover` and `fine`.
+  
+  Content that only `@media (hover: hover)` shows, without a `:hover`, disappears on phones, also in a new build of the app whose bundle did not change. To keep it, show it without the media query, or add the same style in `@media (hover: none)`.
+  
+  The answer comes from the installed app, not from the JavaScript bundle: an older app with a new bundle stays as it was. A mouse at a tablet, a stylus and Mac Catalyst get the answers for touch too. Bake Studio answers for a mouse, also at the size of a phone.
+
+### Patch Changes
+
+- 8571692: Android: `BakeViewHost.invokeViewCommand`, called from Kotlin with the ID of a removed node, no longer reaches a newer node that uses the same slot.
+- 8c93f4e: On native platforms, a line can now break directly beside an inline block or an inline image, as in Chromium. A word that touches one no longer runs out of a narrow box. Inside `white-space: nowrap` the line stays whole.
+- bf8796a: On native, `clientWidth` and `clientHeight` no longer include the border, `clientLeft` and `clientTop` are the widths of the left and top border, and `offsetLeft`, `offsetTop` and `offsetParent` count from the nearest positioned parent, as on the web. Reading one of these members now takes one call into the core instead of three.
+- 577a8e5: macOS and Windows: Space presses a focused button once, when the key goes up, also while the key is held, as in Chromium. Enter with Ctrl, Alt or Meta no longer presses, and Enter no longer changes a `Switch`.
+- 339c5bf: On native platforms, `offsetLeft`, `offsetTop` and `offsetParent` now match Chromium for more elements. A `position: fixed` element inside a `<Modal>` no longer counts the boxes around the modal. A `position`, a `transform` or a `backdrop-filter` on `body` or `#root` now counts as in a browser. Reading the offsets of every `<Text>` in a long paragraph no longer gets slower with the square of their number.
+- e9f9df8: On iOS, Android, macOS and Windows, a `text-shadow` without a color, or with `currentColor`, now has the color of each text that inherits it, as on the web. Before, every text got the color of the element that declares the shadow.
+- 0c8de7a: A long text is broken into lines faster: the work grows with its length, and no longer with its length times its number of lines. Long runs of flags no longer take time with the square of their length either.
+- 9724c79: An event listener that throws no longer changes what the event does, as in the DOM. The other listeners still run, and `preventDefault()` counts also when it was called before the throw or by a parent. So a checkbox, a radio button, a switch and its label end in the same state with and without the throw. The error is in the host log as `Uncaught …` with its stack, and `bake dev` opens its error view for it.
+  
+  `stopPropagation()` in a capture listener of the pressed element now also stops its bubble listeners, such as `onClick`, as in the DOM.
+- 883f12d: When a listener throws, a controlled field or checkbox now goes back to the value of the app, as it does when the listener returns. Before, it kept the refused input of the user. The value is on the screen at once, also on iOS and Android, where the change could wait for the next event. The error still reaches the app unchanged. `keyup` is now cancelable, as in the browser: `event.preventDefault()` sets `event.defaultPrevented`.
+- 92b7b56: An update that a listener made no longer stays off the screen when the listener then throws. Waiting microtasks, such as a scheduled commit, now run once the outermost call from the host has ended, also after an error, as in a browser. An event that arrives while a listener runs, for example from `video.play()`, no longer splits the updates of that listener into two commits.
+  
+  Errors are handled as in a browser too:
+  
+  - Each error of a microtask reaches the console, also after a timer or an animation frame that threw, and the other microtasks still run.
+  - `preventDefault()` keeps its effect when a microtask of the same event throws.
+  - A media query listener that throws no longer swallows the `layout` event.
+- c7101e8: The accessible name of a button, link, heading or label no longer gets a space inside a word that has a second style, such as "un**believ**able". Separate boxes still get a space between them, as in Chromium. Options, tooltips, `menuitemcheckbox` and `menuitemradio` now give iOS and Android the name from their content.
+- 2ce545f: `overflow: clip` beside an axis that is `auto`, `scroll` or `hidden` stays `clip`, as in Chromium. The clipped axis no longer scrolls by touch, by wheel or from a script. A change from `hidden` to `clip` or back moves the scroll range without a new layout, and sticky boxes inside keep their place.
+- 404e885: On macOS and Windows, a button no longer runs when Space is let go after the window lost focus while the key was held, as on the web.
+
 ## 0.16.0
 
 ### Minor Changes

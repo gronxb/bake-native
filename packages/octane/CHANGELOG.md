@@ -1,5 +1,32 @@
 # @bake-native/octane
 
+## 0.17.0
+
+### Patch Changes
+
+- fcac1e0: The Octane build now reports an attribute written twice on `View` or `Text`, such as `<View class="a" class="b">`. It also reports one written on both sides of a spread. A single attribute after a spread still overrides the spread value.
+- 2ccd0bf: `@bake-native/react` and `@bake-native/octane` now export `KeyboardEventLike`, the type of the event that `onKeyDown` and `onKeyUp` handlers receive. `KeyboardEvent` is still the event of the software keyboard.
+- Updated dependencies [8571692]
+- Updated dependencies [8c93f4e]
+- Updated dependencies [bf8796a]
+- Updated dependencies [8a45931]
+- Updated dependencies [577a8e5]
+- Updated dependencies [16b2003]
+- Updated dependencies [339c5bf]
+- Updated dependencies [e9f9df8]
+- Updated dependencies [0c8de7a]
+- Updated dependencies [9724c79]
+- Updated dependencies [883f12d]
+- Updated dependencies [92b7b56]
+- Updated dependencies [c7101e8]
+- Updated dependencies [2ce545f]
+- Updated dependencies [2b96f6c]
+- Updated dependencies [404e885]
+- Updated dependencies [0904d9c]
+- Updated dependencies [305f58d]
+  - @bake-native/core@0.17.0
+  - bake-native@0.17.0
+
 ## 0.16.0
 
 ### Patch Changes
