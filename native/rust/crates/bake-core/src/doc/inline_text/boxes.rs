@@ -233,7 +233,7 @@ pub(super) unsafe fn any_child_has_inline_box_paint(
     p: &super::ParagraphState,
     ptr: *const Node,
 ) -> bool {
-    for &(child_ptr, _) in &p.boxes {
+    for &(child_ptr, _) in p.boxes.iter().filter(|(child, _)| !child.is_null()) {
         let child = &*child_ptr;
         if super::is_text_run(child) {
             continue;
