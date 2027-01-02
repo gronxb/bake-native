@@ -1,0 +1,63 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-18d']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  win:
+    strategy: { fail-fast: false, matrix: { part: ['rows', 'tests'] } }
+    runs-on: windows-2022
+    defaults: { run: { shell: bash } }
+    timeout-minutes: 60
+    env: { PART_ID: '${{ matrix.part }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '5c50cbdbee0e7f8f00e56860ad0f3e1d3e1b64ed', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '5c50cbdbee0e7f8f00e56860ad0f3e1d3e1b64ed'
+          test "$(git -C parent rev-parse HEAD)" = 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd'
+          git -C head update-ref refs/remotes/origin/main 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd'
+          git config --global core.longpaths true
+          RUNNER_TEMP="$(cygpath -m "$RUNNER_TEMP")"; L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$(cygpath -m "$PWD")"; echo "P=$(cygpath -m "$PWD")/review/probe"; } >> "$GITHUB_ENV"
+          export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$(ls -d "/c/Program Files/Microsoft Visual Studio/2022/"*/VC/Tools/MSVC/*/bin/Hostx64/x64/link.exe | tail -1 | cygpath -m -f -)"; echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal && rustup default stable
+          (cd head && pnpm install --frozen-lockfile > $L/install-head.log 2>&1 && pnpm build > $L/js-head.log 2>&1) || { tail -30 $L/js-head.log $L/install-head.log; exit 1; }
+          (cd parent && pnpm install --frozen-lockfile > $L/install-parent.log 2>&1 && pnpm build > $L/js-parent.log 2>&1) || { tail -30 $L/js-parent.log $L/install-parent.log; exit 1; }
+          (cd head; cargo build --locked --release --manifest-path "$(cygpath -m "$PWD")/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          (cd parent; cargo build --locked --release --manifest-path "$(cygpath -m "$PWD")/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund @bake-native/toolchain-win32-x64@latest; cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-win32-x64/bin/hermesc.exe $RUNNER_TEMP/hermesc.exe; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc.exe" >> "$GITHUB_ENV"
+      - name: Rows
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; [ $PART_ID = rows ] || exit 0; cp $P/pairs2.json $L/; node $P/delta.mjs gen $L/delta.json 0/14; node $P/mix.mjs gen 40117 40 $L/m7.json
+          for n in pairs2 m7 delta; do for s in head parent; do STEP=12 node $P/run.mjs $s $L/$n.json $L/$n-$s.json > $L/$n-$s.log 2>&1 & done; wait; done
+          node $P/want.mjs $L/pairs2.json head=$L/pairs2-head.json parent=$L/pairs2-parent.json 2>&1 | tee $L/judge-pairs2.txt | cut -c1-300 | tail -30; N=20 node $P/delta.mjs judge $L/delta.json head=$L/delta-head.json 2>&1 | tee $L/judge-delta.txt | cut -c1-600
+          N=8 node $P/mix.mjs judge $L/m7.json head=$L/m7-head.json parent=$L/m7-parent.json 2>&1 | tee $L/judge-m7.txt | cut -c1-400
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; [ $PART_ID = tests ] || exit 0; T="packages/cli/test/refused-and-broken.test.ts packages/cli/test/every-error.test.ts packages/cli/test/imported-css.test.ts packages/cli/test/web-support.test.ts packages/cli/test/intrinsic-tags.test.ts packages/cli/src/build-errors.test.ts packages/cli/src/file-lookup.test.ts packages/cli/src/dev/round.test.ts packages/octane/src/lower-views.test.ts tests/built-in-views/built-in-views.test.ts"
+          for s in head parent; do F=; for t in $T; do [ -e $s/$t ] && F="$F $t"; done; (cd $s; timeout 900 pnpm exec vitest run --maxWorkers=3 --reporter=default --reporter=json --outputFile.json=$L/t-$s.json $F > $L/t-$s.log 2>&1; echo "== $s exit $?"; grep -E 'Tests  |Test Files' $L/t-$s.log); done; true
+      - name: Bundles
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; [ $PART_ID = tests ] || exit 0; mv parent was-parent; git clone -q head cur; for s in parent:c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd head:5c50cbdbee0e7f8f00e56860ad0f3e1d3e1b64ed; do n=${s%%:*}; c=${s#*:}; (cd cur; git checkout -q --force $c; test "$(git rev-parse HEAD)" = $c; git clean -fdxq -e node_modules; pnpm install --frozen-lockfile > $L/install-c$n.log 2>&1; pnpm build > $L/js-c$n.log 2>&1); node $P/winbytes.mjs build "$RB/cur" $L/wb-$n.json 2>&1 | tee $L/wb-$n.txt | tail -12; done
+          node $P/winbytes.mjs cmp $L/wb-parent.json $L/wb-head.json 2>&1 | tee $L/winbytes.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'win-${{ matrix.part }}', path: '${{ runner.temp }}/logs', retention-days: 7 }
