@@ -13,7 +13,7 @@ import { moduleBrings } from './module-owners.ts';
 import { canvasDependencies } from '@bake-native/compiler';
 import { imageAssets } from './assets.ts';
 import { markupIssues, scanBundleCapabilities } from '@bake-native/compiler';
-import { NATIVE_RENDERER } from './toolchain.js';
+import { NATIVE_RENDERER, nativePlan } from './toolchain.js';
 import { formatjsEnabled, intlPlan } from '@bake-native/compiler';
 import { nodeGlobalPlugin } from './node-global.ts';
 import { platformFiles, withPlatformFindings } from './platform-files.ts';
@@ -25,7 +25,7 @@ import {
   nativeWorkersPlugin,
   type CompiledWorkerChunk,
 } from './native-workers.ts';
-import { failClosed, throwErrors, type BuildFinding, realpathOr } from './build-checks.ts';
+import { throwFindings, type BuildFinding, realpathOr } from './build-checks.ts';
 import { toBundlerPlugins } from './plugin.ts';
 import {
   appViews,
@@ -195,9 +195,10 @@ export async function bundleNative(
   opts: Record<string, any>,
   gen: string,
   target: string,
-  { build, octane, parseAst, react, compiler, adapter, refreshRuntime }: BuildTools,
+  { build, octane, parseAst, react, compiler, compile, adapter, refreshRuntime }: BuildTools,
   stylePlugins: unknown[],
   fonts: { plugin: unknown; errors: BuildFinding[] },
+  refused?: BuildFinding[],
 ) {
   const hmr = opts.hmr;
   const isHmr = Boolean(hmr);
@@ -236,7 +237,8 @@ export async function bundleNative(
   const resumableVendorSplit = Boolean(react && opts.resumable && opts.bake && !bakeExcluded(opts));
   const refreshEntryFile = react && refreshRuntime ? join(dirname(refreshRuntime), 'refresh-native.js') : undefined;
 
-  const views = builtInViews(target, jsx?.lowerViews ?? compiler?.lowerViews, opts, !!react);
+  const plan = compile && nativePlan(compile);
+  const views = builtInViews(target, jsx?.lowerViews ?? compiler?.lowerViews, opts, !!react, refused, plan);
   const bundle = (caps: NativeCapabilities) => {
     modules = movedModules(opts.root);
     builtins = nodeBuiltinImports(opts.root);
@@ -249,7 +251,7 @@ export async function bundleNative(
     moduleImports = new Map<string, string[]>();
     return withPlatformFindings(
       platform,
-      (found: BuildFinding[]) => throwErrors(failClosed(found, opts.root), target),
+      (found, cause) => throwFindings(found, cause, platform!.explains, opts.root, target),
       () =>
         ui.guard(target, () =>
           buildNativeBundle(build, {
@@ -314,6 +316,7 @@ export async function bundleNative(
             onPlainFile: (notice) => plainFiles.push(notice),
           }),
         ),
+      refused,
     );
   };
 
@@ -399,6 +402,7 @@ export async function bundleNative(
     outputs = await bundle(finalCaps);
   }
   const errors: BuildFinding[] = [
+    ...(refused ?? []),
     ...removed.errors,
     ...ui.errors,
     ...(jsx?.errors ?? []),

@@ -2,7 +2,8 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import type { DevOptions } from '../../cli/dev.js';
 import { buildNativeDev, buildTargets, type NativeDevResult, type Preflight, preflight } from '../build.ts';
-import { failureResult } from '../build-errors.ts';
+import { namesIn } from '../build-checks.ts';
+import { errorLines, failureResult } from '../build-errors.ts';
 import { pruneDevBuilds } from '../dev-builds.ts';
 import type { DevTiming, EmitFn, NativeSession } from '../dev-native-session.ts';
 import { buildErrorPayload } from '../dev-symbolicate.ts';
@@ -117,6 +118,11 @@ export function createDevRoundRunner(ctx: DevRoundRunnerContext, deps: DevRoundR
       const stepped = selectSteppedTargets(targets, opts.once);
       let aot: any;
       let aotText: string | undefined;
+      // The error of the first screen stands beside the targets, unless one of them says it.
+      let firstScreen: string[] = [];
+      const said = new Set<string>();
+      const nameOf = namesIn(opts.root);
+      let ofNatives: string[] = [];
       if (stepped.length) {
         const pre = await runPreflight({ ...roundOpts, targets: stepped }, cachedPreflight);
         if (pre.report.ok) cachedPreflight = pre;
@@ -135,6 +141,7 @@ export function createDevRoundRunner(ctx: DevRoundRunnerContext, deps: DevRoundR
               try {
                 if (t === 'web') {
                   summary.web = await web!.build(n, change, pre);
+                  if (!summary.web.ok) for (const line of summary.web.diagnostics ?? []) said.add(line);
                   if (summary.web.ok) show.web = (timing) => web!.show(timing);
                   return;
                 }
@@ -153,20 +160,22 @@ export function createDevRoundRunner(ctx: DevRoundRunnerContext, deps: DevRoundR
                 };
               } catch (e: any) {
                 summary[t] = failureResult(e, now() - started);
+                for (const line of errorLines(e, nameOf)) said.add(line);
               }
             }),
           );
+          if (pre.firstScreenError) firstScreen = errorLines(pre.firstScreenError, nameOf);
         }
       }
       if (opts.once && natives.length) {
         restoreNodeEnv();
         let report;
         try {
-          report = await runBuildTargets({ ...roundOpts, targets: natives });
+          report = await runBuildTargets({ ...roundOpts, targets: natives }, undefined, said);
         } finally {
           env.NODE_ENV = 'development';
         }
-        diagnostics.push(...report.diagnostics);
+        ofNatives = report.diagnostics;
         if (!aot && report.aot?.warnings) {
           aot = report.aot;
           aotText = report.aotText;
@@ -183,6 +192,7 @@ export function createDevRoundRunner(ctx: DevRoundRunnerContext, deps: DevRoundR
           if (r.ok) show[t] = (timing) => ({ shown: sessions[t].start(r.dir, timing), given: Promise.resolve() });
         }
       }
+      diagnostics.push(...new Set([...firstScreen.filter((line) => !said.has(line)), ...ofNatives]));
       const done = now();
       const ok = targets.every((t) => summary[t]?.ok);
       emit({

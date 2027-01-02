@@ -22,6 +22,7 @@ import { RN_TIER1_EXPORTS } from '../../compiler/src/fail-closed/rn-compat.ts';
 import { checkSource } from '../compiler/aot-check.ts';
 import { intrinsicComponent } from '../compiler/primitive-aliases.ts';
 import { lowerViews, SCOPED_COMPONENTS } from '../compiler/lower-views.ts';
+import { compileNative } from '../test/native-templates.ts';
 
 const lower = (code, target = 'ios') => lowerViews(code, '/app/src/App.tsrx', target);
 const screen = (body, imports = `import { Text, View } from '@bake-native/octane';`) => `${imports}
@@ -1387,4 +1388,82 @@ test('a View whose shorthand stands next to one of its sides stays a component, 
     for (const style of ['{ padding: props.n, marginTop: 4 }', '{ paddingTop: props.n, paddingLeft: 4 }'])
       assert.equal(lower(screen(`  <View style={${style}} />`), target)?.count, 1, `${target} ${style}`);
   }
+});
+
+test('a refused tag goes only when the compiler cannot compile the file with it', () => {
+  const code = screen('  <view>\n    <style\n      title={a}\n    >{css}</style><br /><View>a</View>\n  </view>', '');
+  const lowered = (compile?: (code: string) => unknown) => {
+    const refused: string[] = [];
+    const refuse = (error: any) => refused.push(error.subject);
+    const result = lowerViews(code, '/app/src/App.tsrx', 'ios', false, { refuse, compile });
+    assert.deepEqual(refused, ['style', 'br'], 'each is refused once');
+    return result.code;
+  };
+  const fails = () => {
+    throw new Error('no');
+  };
+  assert.equal(
+    lowered(() => {}),
+    lowered(),
+  );
+  assert.match(lowered(), /<style\n      title={a}\n    >{css}<\/style><br \/>/);
+  assert.match(lowered(fails), /    <>\n\n{css}<\/><><\/><bake-container>a<\/bake-container>\n/);
+  assert.equal(lowered(fails).split('\n').length, code.split('\n').length);
+});
+
+test('a refused tag in an attribute of another one goes with it', () => {
+  const code = screen('  <view><br title={<style>{css}</style>}>a</br></view>', '');
+  const compile = () => {
+    throw new Error('no');
+  };
+  const { code: out } = lowerViews(code, '/app/src/App.tsrx', 'ios', false, { refuse() {}, compile });
+  assert.match(out, /<bake-container><>a<\/><\/bake-container>/);
+});
+
+// What the author did not write is no error of the app: a fragment stands everywhere where such a tag stands.
+test.each(['ios', 'web'])('%s: a file without its refused tags has no new error', (target) => {
+  const tags = [
+    '<style>{a}</style>',
+    '<style title={a} key={a}>{a}</style>',
+    '<img>a</img>',
+    '<br><text>a</text></br>',
+    '<textarea><text>a</text></textarea>',
+    '<title key={a}>a</title>',
+    '<meta key={a} ref={a} {...a} />',
+  ];
+  const places: ((tag: string) => string)[] = [
+    (tag) => tag,
+    (tag) => `<view>${tag}</view>`,
+    (tag) => `<text>a${tag}b</text>`,
+    (tag) => `<svg viewBox="0 0 1 1"><g>${tag}</g></svg>`,
+    (tag) => `@if (a) { ${tag} } @else { ${tag} }`,
+    (tag) => `<view>@for (const x of a; key x) { ${tag} }</view>`,
+    (tag) => `<view>@switch (a) { @case 1: { ${tag} } @default: { ${tag} } }</view>`,
+    (tag) => `<view>@try { ${tag} } @catch (e) { ${tag} }</view>`,
+    (tag) => `<view>{a.map((x) => ${tag})}{a && ${tag}}{a ? ${tag} : ${tag}}</view>`,
+    (tag) => `<Box icon={${tag}}>{() => ${tag}}</Box>`,
+    (tag) => `<>${tag}${tag}</>`,
+    (tag) => `<view><div>${tag}</div></view>`,
+    (tag) => `<view><text class="a">a</text><view>${tag}</view><style>.a { color: red }</style></view>`,
+  ];
+  const compiled = (code: string) =>
+    target === 'web'
+      ? compile(code, '/app/src/App.tsrx', { mode: 'client', hmr: false })
+      : compileNative(code, 'App.tsrx');
+  let failed = 0;
+  for (const place of places)
+    for (const tag of tags) {
+      const code = screen(place(tag), "import { Box } from './Box.tsrx';\nconst a = [1];");
+      const count = (text: string) => {
+        try {
+          return compiled(text);
+        } catch (error) {
+          failed++;
+          throw error;
+        }
+      };
+      const lowered = lowerViews(code, '/app/src/App.tsrx', target, false, { refuse() {}, compile: count });
+      assert.doesNotThrow(() => compiled(lowered?.code ?? code), code);
+    }
+  assert.ok(failed > 20, `the compiler refuses such tags: ${failed}`);
 });

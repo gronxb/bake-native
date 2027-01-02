@@ -1,8 +1,20 @@
 // Asks the disk about many files next to each other with few calls. An import without an extension
 // can mean a dozen names, and an app has thousands of imports: one `stat` for each name was a quarter
 // of the start of `bake dev` on a large app. The answers are the ones `stat` and `realpath` give.
-import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
+
+/**
+ * Windows also knows `C:\Users\runneradmin` as `C:\Users\RUNNER~1`. `realpathSync` keeps such a name, and the bundler
+ * gives the long one, so the app's files would seem to be outside of it. The CLI passes the folder of the app through
+ * here before anything else: then all names are long. Any other path is given back as it is.
+ */
+export function longFolder(path: string): string {
+  if (process.platform !== 'win32' || !existsSync(path)) return path;
+  const real = realpathSync(path);
+  const long = /~\d/.test(real) ? realpathSync.native(real) : real;
+  return long === real ? path : long;
+}
 
 export interface FileLookupIo {
   /** The names in a folder and whether each one is a plain file. Throws as `readdirSync`. */
