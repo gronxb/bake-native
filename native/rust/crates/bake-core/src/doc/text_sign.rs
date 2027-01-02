@@ -1,8 +1,10 @@
 //! The sign that a cut text ends in. As Blink's `LineTruncator::SetupEllipsis`: "…" when the first
 //! available font of the text has a glyph for it, three full stops otherwise.
+use super::inline_text::inherited_css;
 use super::measurement::Measurement;
 use super::paint::build_applied_text_meta;
 use super::{Doc, DocCore, EllipsisWidthFn, text_measure};
+use crate::host_compat::HostExtras;
 use crate::node::Node;
 use crate::style::AppliedTextMeta;
 use bake_host::{CUT_AT_LETTER, NativeHostConfig};
@@ -104,6 +106,13 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Where the host cuts is said here too (`CUT_AT_LETTER`): it does not read `white-space`.
     pub(super) unsafe fn text_meta(&mut self, node: &Node, insets: [f32; 4]) -> AppliedTextMeta {
         let mut meta = build_applied_text_meta(node, insets);
+        if node.inline_items != 0 && self.host.legacy().is_none() {
+            // An older number can name another side than the one where the line stands. A host behind the frozen C table
+            // gets no pieces and places the line itself.
+            meta.text_align = node.computed.inherited.placed_text_align(|| {
+                inherited_css(node).map_or(bake_text::TextAlign::Start, |css| css.text_align.into())
+            });
+        }
         let cut_here = node.paragraph.as_ref().map(|p| p.has_ellipsis());
         if cut_here == Some(false) && node.inline_items != 0 {
             meta.text_overflow = 0;
