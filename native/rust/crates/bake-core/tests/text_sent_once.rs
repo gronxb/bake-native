@@ -9,7 +9,7 @@ use bake_core::{
     node::Node,
     tags::Tag,
 };
-use bake_host::{Frame, HostCall, MockViewId, OwnedTextRuns};
+use bake_host::{Frame, HostCall, MockHostConfig, MockViewId, OwnedTextRuns};
 use std::{cell::Cell, ptr::null_mut};
 use support::{MockDoc, mock_doc};
 
@@ -774,7 +774,7 @@ fn a_frame_of_a_transition_sends_the_text_as_a_commit_does() {
             }
         }
     }
-    assert!(wrong.is_empty(), "{} wrong: {}", wrong.len(), wrong[..wrong.len().min(6)].join("\n"));
+    assert!(wrong.is_empty(), "{} wrong: {}", wrong.len(), wrong.join("\n"));
 }
 
 /// An `@container` rule is known only after a layout, and restyles a part of a paragraph then. The host gets the text of the
@@ -1101,6 +1101,58 @@ fn a_restored_page_has_the_views_of_a_new_one() {
                 kinds(restored.root, &mut now);
                 assert_eq!(now, want, "{look}, {text:?}");
             }
+        }
+    }
+}
+
+/// A text that changes on a restored page: the host draws the new one, and nothing of the old one stays.
+#[test]
+fn a_restored_row_draws_its_new_text_and_not_the_old_one() {
+    const CSS: &str = ".row { display: flex } .side { flex: 1 }";
+    unsafe fn fill_rows(doc: &mut MockDoc, tag: Tag) {
+        let root = doc.root;
+        let page = add(doc, root, Tag::View, "page", "");
+        for i in 0..3 {
+            let row = add(doc, page, tag, "row", "");
+            let first = add(doc, row, Tag::Text, "first", "");
+            add(doc, first, Tag::Text, "", &format!("words {i} beside"));
+            let side = add(doc, row, tag, "side", "");
+            let last = add(doc, side, Tag::Text, "last", "");
+            add(doc, last, Tag::Text, "", "more words");
+        }
+    }
+    // What is in the views from the root down, also in one that the core has no node for.
+    let drawn = |doc: &MockDoc| {
+        let (mut texts, mut stack) = (Vec::new(), vec![MockHostConfig::ROOT_ID]);
+        while let Some(view) = stack.pop().and_then(|id| doc.host.views.get(&id)) {
+            let runs = view.text_runs.iter().flat_map(|all| &all.runs);
+            texts.push((runs.map(|run| run.text.as_str()).collect::<String>(), format!("{:?}", view.frame)));
+            stack.extend(view.children.iter().rev());
+        }
+        texts
+    };
+    for tag in [Tag::View, Tag::Text] {
+        unsafe {
+            let mut new = new_doc();
+            new.set_stylesheet("app.css", CSS);
+            fill_rows(&mut new, tag);
+            let mut source = mock_doc();
+            fill_rows(&mut source, tag);
+            let mut restored = new_doc();
+            load_baked(&mut restored, &encode_baked_from_doc(&source, CSS, 0, 0, SIZE.0, SIZE.1), None).unwrap();
+            for doc in [&mut new, &mut restored] {
+                doc.commit(SIZE.0, SIZE.1);
+                let page = (&(*doc.root).children)[0];
+                let mut text = (&(*page).children)[1];
+                while let Some(&first) = (&(*text).children).first() {
+                    text = first;
+                }
+                doc.set_text(text, "another text");
+                doc.commit(SIZE.0, SIZE.1);
+            }
+            let (want, now) = (drawn(&new), drawn(&restored));
+            assert!(want.iter().any(|(text, _)| text == "another text"), "SETUP: {want:?}");
+            assert_eq!(now, want, "the rows are {tag:?}");
         }
     }
 }
