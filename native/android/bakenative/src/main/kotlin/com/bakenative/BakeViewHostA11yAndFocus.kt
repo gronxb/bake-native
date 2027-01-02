@@ -57,6 +57,14 @@ internal fun BakeViewHost.setA11yImpl(
     if (pane) view.accessibilityPaneTitle = config.contentDescription
     view.contentDescription = if (pane) null else config.contentDescription
 
+    // A plain box with nothing to tell is as it was before it had anything: a delegate would keep it in the tree (BakeA11yPrune).
+    if (view.javaClass == BakeView::class.java && role == 0 && headingLevel == 0 && flags == 0 &&
+        label.isEmpty() && value.isEmpty() && testId.isEmpty() && hint.isEmpty()
+    ) {
+        view.accessibilityDelegate = null
+        return
+    }
+
     // A list scrolls for a screen reader in a delegate of its own. The one below replaces it, so it asks it first.
     val scrolling = (view as? BakeRecyclerList)?.compatAccessibilityDelegate
     view.accessibilityDelegate = object : View.AccessibilityDelegate() {
