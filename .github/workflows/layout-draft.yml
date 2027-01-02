@@ -1,0 +1,34 @@
+name: Ordinary shapes of apps beside the layout repairs
+on: { push: { branches: [keep/1755-common-6] } }
+permissions: { contents: read }
+env: { F: 9b42268c77ee0c2fe9a58c0892a4a72de554ef12, CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, G: cc24389f9038459e656745935e41443e6f4f3177, B: EHKMSY213458bcefghR, C: "--locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi" }
+jobs:
+  forms:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          P="$RUNNER_TEMP/probe"; cp -r .github/probe "$P"; rustup toolchain install stable --profile minimal; rustup default stable; git checkout -q -f $G; git rev-parse HEAD 'HEAD^{tree}'; export CARGO_PROFILE_TEST_OPT_LEVEL=2
+          bash "$P/patch.sh"; cp "$P/zz_chart.rs" native/rust/crates/bake-core/tests/; cargo test --no-run $C --test zz_chart > build.txt 2>&1 || { tail -40 build.txt; exit 1; }; X=$(sed -n 's|.*Executable tests/zz_chart.rs (\(.*\))|\1|p' build.txt); cp "$X" "$RUNNER_TEMP/x"
+          mkdir -p "$RUNNER_TEMP/gen/z"; (cd "$RUNNER_TEMP/gen"; python3 "$P/common2.py"; cp z/common2.json "$P/sets/"); O="$RUNNER_TEMP/o"; mkdir -p "$O"; cd native/rust/crates/bake-core; export P O
+          for o in final A B C D G I L N Q U W X Z 6 7 9 a P; do for s in common2; do echo "$o $s"; done; done | xargs -P 4 -L 1 bash -c 'o=$1; [ $o = final ] && o=; n=$1; [ $n = a ] && n=zeroside; OFF="$B$o" P="$P/sets/$2.json" OUT="$O/$n-$2.tsv" "$RUNNER_TEMP/x" > /dev/null 2>&1 || echo "STOPPED $1 $2"' _
+          python3 - <<'P2'
+          import os,glob
+          o=os.environ['O']
+          for s in('common2',):
+              r=lambda f:dict(l.rstrip('\n').split('\t',1) for l in open(f)); F=r(f'{o}/final-{s}.tsv'); D={}
+              for f in glob.glob(f'{o}/*-{s}.tsv'):
+                  n=os.path.basename(f).rsplit('-',1)[0]
+                  if n!='final': [D.setdefault(k,[]).append(n) for k,v in r(f).items() if v!=F[k]]
+                  if n!='final': os.remove(f)
+              open(f'{o}/by-{s}.tsv','w').writelines(f'{k}\t{" ".join(sorted(v))}\n' for k,v in D.items()); print(s,len(F),len(D))
+          P2
+          cd "$GITHUB_WORKSPACE"; V=native/rust/vendor/taffy/src
+          off() { git checkout -q -f $F; git rev-parse HEAD; perl -0pi -e "$3" "$2"; git diff --numstat; test "$(git diff --numstat | wc -l)" = 1; bash "$P/patch.sh"; cp "$P/zz_chart.rs" native/rust/crates/bake-core/tests/; cargo test --no-run $C --test zz_chart > build.txt 2>&1 || { tail -40 build.txt; exit 1; }; X=$(sed -n 's|.*Executable tests/zz_chart.rs (\(.*\))|\1|p' build.txt); for s in lost small2; do (cd native/rust/crates/bake-core; P="$P/sets/charts-$s.json" OUT="$O/$1-$s.tsv" "$GITHUB_WORKSPACE/$X" > /dev/null); done; }
+          off base26 native/rust/crates/bake-core/src/layout.rs 's/tree\.is_empty_grid = Some\(is_empty_grid\);/let _ = is_empty_grid;/'
+          off base27 $V/compute/grid/mod.rs 's/sum > room && columns/false && columns/'
+          off base28 $V/compute/block.rs 's/if !inputs\.vertical_margins_are_collapsible\.start \|\| height > 0\.0 && !has_margin_at_start\(tree, node_id\)/if true/; s/if !own_margins_collapse_with_children\.start\s*\|\| container_outer_height > 0\.0 && !has_margin_at_start\(tree, node_id\)/if true/'
+          tar cJf "$RUNNER_TEMP/o.txz" -C "$O" .; sha256sum "$RUNNER_TEMP/o.txz"; echo BEGIN-DATA; base64 -w 30000 "$RUNNER_TEMP/o.txz"; echo END-DATA
