@@ -1,0 +1,38 @@
+# Not for main. Tests of two changes in one tree. Nothing secret.
+name: Names and unchanged texts in one tree
+on:
+  push:
+    branches: [keep/1728-containers-both2]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  both:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 7865e705422112509e0c973f7e8e45b61007fb2d, path: both, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - name: The commits
+        run: |
+          for d in both; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C both rev-parse HEAD)" = 7865e705422112509e0c973f7e8e45b61007fb2d
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          mkdir -p "$RUNNER_TEMP/logs"; { echo "L=$RUNNER_TEMP/logs"; echo "P=$PWD/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/all.sh" <<'EOF'
+          v=$1; cd $v/native/rust; CARGO_TARGET_DIR="$T/t-$v" cargo test --locked --no-fail-fast --profile unit-perf -p bake-core -p bake-css -p bake-abi -p bake-host-android -p bake-services -p bake-wasm --features bake-core/url-ffi > "$L/all-$v.log" 2>&1 && e=0 || e=$?
+          grep -E "^error|^warning: unused|FAILED|panicked" -A12 "$L/all-$v.log" | cut -c1-900 | head -240 || true; grep "^test result" "$L/all-$v.log" | awk -v v=$v '{p+=$4; f+=$6} END {print "ALL", v, "passed", p+0, "failed", f+0; exit !(p>2300)}'; exit $e
+          EOF
+      - name: All tests, form wip 22
+        run: bash "$T/all.sh" both
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: both, path: '${{ runner.temp }}/logs', retention-days: 7 }
