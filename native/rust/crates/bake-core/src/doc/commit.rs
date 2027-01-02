@@ -41,10 +41,6 @@ impl DocCore {
         if self.resolve_overlay_focus() {
             self.restyle_commit(w, h, stats);
         }
-        if self.labels_dirty {
-            self.labels_dirty = false;
-            self.mark_labelable_dirty();
-        }
         true
     }
 
@@ -76,6 +72,7 @@ impl DocCore {
             h,
             stats,
         );
+        self.end_renames();
     }
 }
 
@@ -89,7 +86,11 @@ impl<H: NativeHostConfig> Doc<H> {
         self.drain_release_queue();
 
         let mut stats = CommitStats::default();
-        if !self.prepare_commit(w, h, &mut stats) {
+        // Without a change for a commit, new words in a fixed box can still have changed names. A name that only a commit
+        // can tell marks its element, and this is that commit.
+        if !self.prepare_commit(w, h, &mut stats)
+            && (!self.send_names() || !self.prepare_commit(w, h, &mut stats))
+        {
             if self.host.has_pending_commit() {
                 self.host.on_commit_end();
             }
@@ -102,8 +103,9 @@ impl<H: NativeHostConfig> Doc<H> {
 
         // 3. Run Taffy layout ONLY if layout_dirty or viewport changed
         //    (fixed-box `<Text>` updates skip this completely -> layout_ms = 0.0).
-        if self.layout_dirty() {
-            let field = self.field_in_view();
+        let laid_out = self.layout_dirty();
+        let field = if laid_out { self.field_in_view() } else { None };
+        if laid_out {
             #[cfg(not(target_arch = "wasm32"))]
             let t0 = Instant::now();
             self.core.run_layout(&mut self.host, w, h);
@@ -117,7 +119,10 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats.layout_ms = t0.elapsed().as_secs_f64() * 1000.0;
             }
             self.layout_state.finish(w, h);
-
+        }
+        // After each restyle, also those of a container query in the layout: what names another element has its last words.
+        self.mark_named_by_others();
+        if laid_out {
             // 4. Walk tree to apply frames, visuals, transforms, text, custom views, controls,
             //    sticky constraints, a11y, background images, handlers, and bottom-up attachments.
             self.apply_tree(

@@ -88,6 +88,8 @@ pub(crate) struct ParagraphState {
     spans: Vec<placement::SpanBox>,
     /// See [`Self::first_piece`]. Empty until an app asks.
     first_pieces: std::cell::OnceCell<Box<placement::FirstPieces>>,
+    /// The words of the runs are other ones than the host has. The next placement tells it.
+    other_words: bool,
     /// What the host has of each run and of the ellipsis run.
     run_paints: Vec<RunPaint>,
     ellipsis_paint: Option<RunPaint>,
@@ -120,6 +122,8 @@ struct Atom {
     item: usize,
     offset: usize,
     geometry: geometry::AtomicBox,
+    /// Where its box cuts its lines, from the top of its content.
+    bottom: f64,
     /// Its own lines, kept for the layout dump. A fragment in `boxes` names one of them.
     lines: Vec<InlineLine>,
     boxes: Vec<BoxFragment>,
@@ -213,10 +217,7 @@ impl ParagraphState {
         if let LineCount::NoLine = on_lines(&self.layout.boxes, &self.layout.lines, own, f64::INFINITY) {
             return Some(LineCount::NoLine);
         }
-        let bottom = match (*self.boxes[own].0).computed.overflow_y {
-            0 => f64::INFINITY,
-            _ => atom.geometry.content_bottom(),
-        };
+        let bottom = atom.bottom;
         Some(if own == index {
             LineCount::Lines(atom.lines.iter().filter(|l| shown(l, bottom)).count() as u32)
         } else {
@@ -432,7 +433,7 @@ impl Builder {
     ) {
         let dpr = metrics.dpr;
         let n = &*ptr;
-        if let Some(raw) = n.text.as_deref() {
+        if let Some(raw) = n.text_outside_children() {
             let transformed = apply_text_transform(raw, n.computed.inherited.text_transform);
             self.push(ptr, &transformed, s.white_space);
             self.items.push(InlineItem::Text {
@@ -491,8 +492,9 @@ impl Builder {
                 self.boxes.extend_from_slice(inner.shaped.unwrap().boxes());
                 self.state.nested.extend(inner.nested.into_iter().map(|(base, a)| (base + start, a)));
                 self.state.nested.extend(inner.atoms.into_iter().map(|a| (start, Atom { paint: Vec::new(), ..a })));
+                let bottom = if c.computed.overflow_y == 0 { f64::INFINITY } else { geometry.content_bottom() };
                 self.state.atoms.push(Atom {
-                    index, item, offset: 0, geometry, lines: inner.layout.lines, boxes: inner.layout.boxes, paint: inner.paint,
+                    index, item, offset: 0, geometry, bottom, lines: inner.layout.lines, boxes: inner.layout.boxes, paint: inner.paint,
                 });
                 continue;
             }
@@ -556,7 +558,7 @@ unsafe fn prepare(
         b.state.shaped = previous.shaped.take();
         (b.state.one_word, b.state.word_cut) = (previous.one_word, previous.word_cut);
         b.state.joined_edge = previous.joined_edge;
-        b.state.joined_runs = std::mem::take(&mut previous.joined_runs);
+        b.state.joined_runs.clone_from(&previous.joined_runs);
         b.state.measured_apart = previous.measured_apart;
         return b.state;
     }
