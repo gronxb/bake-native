@@ -1,0 +1,70 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1752-12']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  windows:
+    runs-on: windows-2022
+    defaults: { run: { shell: pwsh } }
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f', path: base, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+      - name: Install, build, CSS checker, hermesc of the published toolchain
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          git config --global core.longpaths true
+          if ((git -C head rev-parse HEAD) -ne '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b' -or (git -C base rev-parse HEAD) -ne 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f') { throw 'wrong commit' }
+          $L = "$env:RUNNER_TEMP\logs"; New-Item -ItemType Directory -Force $L, apps/head, apps/base | Out-Null; "L=$L","RB=$PWD","P=$PWD\review\probe" | Out-File -Append $env:GITHUB_ENV
+          rustup toolchain install stable --profile minimal; rustup default stable
+          foreach ($d in 'head','base') { Push-Location $d; pnpm install --frozen-lockfile > "$L\install-$d.log"; pnpm check --only js-build --no-cache > "$L\js-$d.log"; Pop-Location; if (!(Test-Path "$d/packages/cli/dist/bake.js")) { throw 'no CLI' } }
+          cargo build --locked --release --manifest-path head/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint; "BAKE_CSS_LINT=$PWD\head\native\rust\target\release\bake-css-lint.exe" | Out-File -Append $env:GITHUB_ENV
+          npm --prefix "$env:RUNNER_TEMP\tc" install --no-save --no-audit --no-fund '@bake-native/toolchain-win32-x64@latest'
+          Copy-Item "$env:RUNNER_TEMP\tc\node_modules\@bake-native\toolchain-win32-x64\bin\hermesc.exe" "$env:RUNNER_TEMP\hermesc.exe"; "BAKE_HERMESC=$env:RUNNER_TEMP\hermesc.exe" | Out-File -Append $env:GITHUB_ENV
+      - name: New tests on Windows
+        if: ${{ !cancelled() }}
+        run: |
+          cd head; pnpm exec vitest run packages/react/compiler --reporter dot 2>&1 | Tee-Object "$env:L\tests.txt" | Select-Object -Last 60; pnpm exec vitest run packages/react/compiler/output-folder.test.ts packages/react/compiler/chunk-sources.test.ts --reporter verbose 2>&1 | Tee-Object "$env:L\new.txt"; exit $LASTEXITCODE
+      - name: The Windows-only test
+        if: ${{ !cancelled() }}
+        run: |
+          cd head; pnpm exec vitest run tests/native-programs/desktop-issues.test.ts -t 'a build into c:' --reporter verbose 2>&1 | Tee-Object "$env:L\drive.txt"; exit $LASTEXITCODE
+      - name: The Windows-only test must fail on the parent
+        if: ${{ !cancelled() }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          Copy-Item base/tests/native-programs/desktop-issues.test.ts keep.ts; Copy-Item head/tests/native-programs/desktop-issues.test.ts base/tests/native-programs/desktop-issues.test.ts
+          cd base; pnpm exec vitest run tests/native-programs/desktop-issues.test.ts -t 'a build into c:' --reporter verbose 2>&1 | Tee-Object "$env:L\drive-parent.txt"; $c = $LASTEXITCODE; cd ..; Copy-Item keep.ts base/tests/native-programs/desktop-issues.test.ts; "parent exit $c"; if ($c -eq 0) { exit 1 }; exit 0
+      - name: Spellings
+        if: ${{ !cancelled() }}
+        env:
+          SPELL: 'out: lower drive|root: lower drive|out: all swapped|root and out: all swapped|forward slashes, lower drive|cwd: lower drive|cmd: cd lower drive, .bin|out: UNC|out: subst'
+        run: |
+          node "$env:P\win2.mjs" 2>&1 | Tee-Object "$env:L\win.txt"; exit $LASTEXITCODE
+      - name: The Windows-only test must fail without the default of the option
+        if: ${{ !cancelled() }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          cd head; $f = 'packages/react/compiler/compiler.ts'; $t = Get-Content -Raw $f; $q = $t.Replace("windows = process.platform === 'win32'", 'windows = false'); if ($q -eq $t) { throw 'not applied' }; Set-Content -NoNewline $f $q
+          pnpm check --only js-build --no-cache > "$env:L\js-mutant.log"; if ($LASTEXITCODE) { throw 'no build' }
+          pnpm exec vitest run tests/native-programs/desktop-issues.test.ts -t 'a build into c:' --reporter verbose 2>&1 | Tee-Object "$env:L\drive-mutant.txt"; $c = $LASTEXITCODE; "mutant exit $c"; if ($c -eq 0) { exit 1 }; exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-windows, path: '${{ runner.temp }}/logs', retention-days: 7 }
