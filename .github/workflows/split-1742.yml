@@ -1,0 +1,31 @@
+name: Gaps of 1742 in ordinary tests (temporary)
+on:
+  push:
+    branches: ['keep/1742-split-*']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - run: pnpm build
+      - run: pnpm --filter @bake-native/e2e-tests exec playwright install --with-deps chromium
+      - name: Gaps
+        run: |
+          set -o pipefail
+          node node_modules/@tanstack/oracles/oracle-gaps/index.mjs --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/core/src/web-tab-order.js --contexts 4 --no-store --only "$(node tools/gap-shard.mjs web-tab-order 366 ${{ matrix.shard }} 8)" 2>&1 | tee gaps.log
+      - name: Ordinary tests
+        run: node tools/gap-split.mjs web-tab-order
