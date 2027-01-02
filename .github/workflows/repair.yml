@@ -1,0 +1,47 @@
+# Not for main. Memory checks of three exact commits on the same pages. Nothing secret.
+name: Pages with freed parts, on three commits
+on:
+  push:
+    branches: [keep/1728-containers-asan3]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  RUST_MIN_STACK: 33554432
+  CARGO_PROFILE_UNIT_PERF_DEBUG: line-tables-only
+  ASAN_OPTIONS: 'detect_leaks=0:abort_on_error=1:detect_stack_use_after_return=1'
+defaults:
+  run: { shell: bash }
+jobs:
+  memory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 80e72797536016525403831d08033daa25d43ff1, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: bf214d02bce970e18cd666d8b501063b03a9ed17, path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - name: Three programs
+        run: |
+          for d in head old main; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done
+          rustup toolchain install nightly --profile minimal > /dev/null 2>&1; rustc +nightly --version; sudo apt-get update > /dev/null 2>&1; sudo apt-get install -y llvm > /dev/null 2>&1
+          mkdir -p "$RUNNER_TEMP/logs"; { echo "L=$RUNNER_TEMP/logs"; echo "T=$RUNNER_TEMP"; echo "ASAN_SYMBOLIZER_PATH=$(ls /usr/bin/llvm-symbolizer* | head -1)"; } >> "$GITHUB_ENV"
+          for d in head old main; do cp probes/probe/rv_seq.rs $d/native/rust/crates/bake-core/tests/; (cd $d/native/rust; RUSTFLAGS="-Zsanitizer=address" CARGO_TARGET_DIR="$RUNNER_TEMP/t-$d" CARGO_BUILD_BUILD_DIR="$RUNNER_TEMP/t-$d" cargo +nightly test --target x86_64-unknown-linux-gnu --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq > "$RUNNER_TEMP/b.txt" 2>&1 || { grep -E "^error" -A12 "$RUNNER_TEMP/b.txt"; exit 1; }); cp "$(find "$RUNNER_TEMP/t-$d" -type f -perm -u+x -name 'rv_seq-*' ! -name '*.d' | head -1)" "$RUNNER_TEMP/seq-$d"; nm "$RUNNER_TEMP/seq-$d" | grep -c __asan_report; done; sha256sum "$RUNNER_TEMP"/seq-*
+      - name: Pages
+        run: |
+          one() { case $3 in plain) export RV_NOC=1;; freed) export RV_NOC=1 RV_ASK=1;; esac; f="$L/$4-$3-$1"; RV_MODE=file RV_FROM=$1 RV_SEEDS=$2 RV_OUT="$f.out" timeout 1200 "$T/seq-$4" --exact rv_seq > "$f.log" 2>&1 && { echo "RUN $4 $3 $1 exit 0"; return 0; }; echo "RUN $4 $3 $1 exit $?"
+            # Which pages: each of this part in a process of its own.
+            for s in $(seq $1 $(($1+$2-1))); do RV_MODE=file RV_FROM=$s RV_SEEDS=1 RV_OUT="$f.x" timeout 120 "$T/seq-$4" --exact rv_seq > "$L/page-$4-$3-$s.log" 2>&1 && rm "$L/page-$4-$3-$s.log" || echo "PAGE $4 $3 $s exit $? $(grep -m1 -oE "AddressSanitizer: [a-z-]+|panicked at [^ ]*|stack overflow" "$L/page-$4-$3-$s.log")"; done; }; export -f one
+          hand=$(seq 1000000 250 1005250)
+          { for d in head main old; do for k in freed plain; do for f in $(seq 975000 250 999750) $hand; do echo "$f 250 $k $d"; done; done; for f in $(seq 925000 250 949750) $hand; do echo "$f 250 container $d"; done; done; } | xargs -P 4 -L 1 bash -c 'one "$@"' _ > "$L/runs.txt"
+          grep "^RUN" "$L/runs.txt" | awk '{print $2,$3,$5,$6}' | sort | uniq -c; echo "pages:"; grep "^PAGE" "$L/runs.txt" | awk '{print $2,$3,$5,$6,$7,$8,$9,$10}' | sort | uniq -c; grep "^PAGE" "$L/runs.txt" | head -60
+          for d in head main old; do for f in $(ls "$L"/page-$d-*.log 2>/dev/null | head -2); do echo "== $f"; grep -vE "^ +#[0-9]+ .*(std::|core::|test::|libc)" "$f" | sed 's/0x[0-9a-f]* in//' | cut -c1-220 | head -70; done; done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: memory, path: '${{ runner.temp }}/logs', retention-days: 7 }
