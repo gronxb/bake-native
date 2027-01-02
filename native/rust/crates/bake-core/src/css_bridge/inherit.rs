@@ -9,7 +9,7 @@ use super::convert::{argb_to_rgba, cursor_from_u8, cursor_to_u8, rgba_to_argb};
 use crate::line_height::inherited_css_line_height_from_inline;
 use crate::node::Node;
 use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
-use crate::style::{InheritedStyle, StyleComputed, StyleSpecified};
+use crate::style::{InheritedStyle, StyleComputed, StyleSpecified, TextAlignWord};
 use crate::style_keys::{StyleKey, UNIT_AUTO};
 use crate::tags::{DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX};
 
@@ -78,11 +78,13 @@ pub(crate) fn inherit_inline_style(
                 }
             }
             StyleKey::TextAlign => {
-                set!(text_align, match inherited.text_align {
-                    1 => CssTextAlign::Center,
-                    2 => CssTextAlign::End,
-                    3 => CssTextAlign::Justify,
-                    _ => CssTextAlign::Start,
+                set!(text_align, match (inherited.text_align, inherited.text_align_word) {
+                    (1, _) => CssTextAlign::Center,
+                    (3, _) => CssTextAlign::Justify,
+                    (_, TextAlignWord::Start | TextAlignWord::LeftOrStart) => CssTextAlign::Start,
+                    (_, TextAlignWord::End | TextAlignWord::RightOrEnd) => CssTextAlign::End,
+                    (2, _) => CssTextAlign::Right,
+                    _ => CssTextAlign::Left,
                 });
             }
             StyleKey::TextTransform => {
