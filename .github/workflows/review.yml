@@ -1,0 +1,36 @@
+name: Backdrop text comparison l
+on:
+  push:
+    branches: ['keep/review-1720-r38']
+permissions:
+  contents: read
+env:
+  NO_COLOR: 1
+  CI: 1
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  parity5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: sudo mkdir -p /w1720/tmp && sudo chown -R "$USER" /w1720 && mv probe/probe /w1720/in && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f, clean: false, persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Browsers
+        run: |
+          (node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium && pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium && sudo apt-get install -y --no-install-recommends ffmpeg) > /w1720/pw.log 2>&1 || { tail -20 /w1720/pw.log; exit 1; }
+      - name: The files under test
+        run: |
+          cd tests/e2e/parity5; cp web.ts /w1720/web.base.ts; cp compare.ts /w1720/compare.base.ts; cp -r /w1720/in/p5/. .; git status --short; sha256sum web.ts compare.ts web.test.ts compare.test.ts
+      - name: Real screens, letters really moved, judged by both tools
+        env: { AGENT_TMP: /w1720/tmp, TMPDIR: /w1720/tmp, BAKE_WEB_SKIP_CSS_LINT: 1, MODE: judge, ONLYV: "app-backdrop-text" }
+        run: |
+          cp /w1720/web.base.ts tests/e2e/parity5/web.base1720.ts; cp /w1720/compare.base.ts tests/e2e/parity5/compare.base1720.ts; cp /w1720/in/cells13.ts tests/e2e/parity5/
+          node tests/e2e/parity5/build.ts --targets web --variants $ONLYV > /w1720/b.log 2>&1 || { tail -30 /w1720/b.log; exit 1; }
+          bad=0; for i in 0 1 2; do PART=$i/3 node tests/e2e/parity5/cells13.ts > /w1720/c$i.log 2>&1 & p[$i]=$!; done; for i in 0 1 2; do wait ${p[$i]} || bad=1; done
+          cat /w1720/c?.log | cut -c1-600; exit $bad
