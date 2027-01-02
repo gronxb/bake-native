@@ -1,0 +1,31 @@
+name: First screen, what is certain
+on:
+  push:
+    branches: ['keep/1745-fix-*']
+permissions:
+  contents: read
+jobs:
+  run:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [before, after]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 1 }
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - name: The new tests on the code before
+        if: matrix.part == 'before'
+        run: |
+          cp .probe/old-first_screen.rs native/rust/crates/bake-wasm/src/first_screen.rs; cp .probe/old-can_draw.rs native/rust/crates/bake-css/src/can_draw.rs; cp .probe/old-selectors.rs native/rust/crates/bake-css/src/can_draw/selectors.rs
+          cargo test --no-fail-fast --locked --manifest-path native/rust/Cargo.toml -p bake-wasm first_screen 2>&1 | grep -vE "Compiling|Download|stack backtrace|^ok" | tail -250 | cut -c1-900
+      - name: The new tests
+        if: matrix.part == 'after'
+        run: |
+          set -o pipefail; cargo test --no-fail-fast --locked --manifest-path native/rust/Cargo.toml -p bake-css -p bake-wasm -p bake-css-lint 2>&1 | grep -vE "Compiling|Download|\.\.\. ok|^$" | tail -250 | cut -c1-900
