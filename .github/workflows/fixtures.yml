@@ -1,0 +1,36 @@
+name: Fixtures once
+on:
+  push:
+    branches: ['keep/1745-fixtures-*']
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 1 }
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Prebuilt hermesc
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - run: pnpm check --only js-build --no-cache
+      - name: The CSS checker and its tests
+        run: |
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint
+          cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-css-lint
+          echo "BAKE_CSS_LINT=$(find "$PWD/native/rust/target" -path '*release/bake-css-lint' -type f | head -1)" >> "$GITHUB_ENV"
+      - name: Make the files again
+        run: |
+          F=native/rust/crates/bake-css-lint/tests/fixtures
+          KEEP_FIRST_SCREENS=1 pnpm exec vitest run tests/fail-closed/first-screen-empty.test.ts --reporter verbose 2>&1 | grep -vE "^ *at " | tail -80 | cut -c1-700
+          sha1sum $F/*; cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-css-lint 2>&1 | grep -E "test result|FAILED|panicked|screen"; echo BEGIN; tar cz -C $F . | base64 -w 160; echo END
