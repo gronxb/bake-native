@@ -104,7 +104,8 @@ pub(crate) fn css_visual_changed(
     }
 }
 
-/// Whether inherited `font-family` (stored only on `ComputedStyle`) changed.
+/// Whether inherited `font-family` (stored only on `ComputedStyle`) changed. A node without a style has no family, and
+/// the host gets that as another one than the initial `Times`.
 /// Uses `Arc::ptr_eq` as an O(1) fast path so unchanged subtrees avoid slice comparisons.
 #[inline]
 pub(crate) fn css_font_family_changed(
@@ -115,8 +116,7 @@ pub(crate) fn css_font_family_changed(
         (Some(a), Some(b)) => {
             !Arc::ptr_eq(&a.font_family, &b.font_family) && a.font_family != b.font_family
         }
-        (None, Some(b)) => b.font_family.as_slice() != ["Times"],
-        (Some(a), None) => a.font_family.as_slice() != ["Times"],
+        (None, Some(_)) | (Some(_), None) => true,
         (None, None) => false,
     }
 }
@@ -263,8 +263,8 @@ mod tests {
 
         // font-family fast path & value equality
         assert!(!css_font_family_changed(None, None));
-        assert!(!css_font_family_changed(None, Some(&def)));
-        assert!(!css_font_family_changed(Some(&def), None));
+        assert!(css_font_family_changed(None, Some(&def)));
+        assert!(css_font_family_changed(Some(&def), None));
         let mut mono = ComputedStyle::default();
         mono.font_family = Arc::new(vec!["monospace".to_owned()]);
         let mono_shared = mono.clone();
