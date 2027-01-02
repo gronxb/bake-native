@@ -1,0 +1,40 @@
+name: Backdrop text comparison d
+on:
+  push:
+    branches: ['keep/review-1720-r51']
+permissions:
+  contents: read
+env:
+  NO_COLOR: 1
+  CI: 1
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  parity5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: sudo mkdir -p /w1720/tmp && sudo chown -R "$USER" /w1720 && mv probe/probe /w1720/in && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f, clean: false, persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Browsers
+        run: |
+          (node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium && pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium && sudo apt-get install -y --no-install-recommends ffmpeg) > /w1720/pw.log 2>&1 || { tail -20 /w1720/pw.log; exit 1; }
+      - name: The files under test
+        run: |
+          cd tests/e2e/parity5; cp web.ts /w1720/web.base.ts; cp compare.ts /w1720/compare.base.ts; cp -r /w1720/in/p5/. .; git status --short; sha256sum web.ts compare.ts web.test.ts compare.test.ts
+      - name: 540 pages with five wrong pictures each
+        env: { AGENT_TMP: /w1720/tmp }
+        run: |
+          cp /w1720/web.base.ts tests/e2e/parity5/web.base1720.ts; cp /w1720/compare.base.ts tests/e2e/parity5/compare.base1720.ts; cp /w1720/in/ink6.ts tests/e2e/parity5/; fc-match Arial
+          bad=0; for s in 1 2 3; do SCALE=$s node tests/e2e/parity5/ink6.ts > /w1720/k$s.log 2>&1 & p[$s]=$!; done; for s in 1 2 3; do wait ${p[$s]} || bad=1; done
+          tail -n 12 /w1720/k?.log | cut -c1-400; exit $bad
+      - name: Shapes that also show sharp letters
+        if: ${{ !cancelled() }}
+        env: { TMPDIR: /w1720/tmp }
+        run: |
+          cp /w1720/in/{sp,web.head}.ts tests/e2e/parity5/; for s in 1 2 3; do SCALE=$s node tests/e2e/parity5/sp.ts > /w1720/s$s.log 2>&1 & done; wait; cat /w1720/s?.log
