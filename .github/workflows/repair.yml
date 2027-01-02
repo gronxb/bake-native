@@ -1,0 +1,60 @@
+# Not for main. Tests and probes of one exact commit. Nothing secret.
+name: Unchanged texts, the small change
+on:
+  push:
+    branches: [keep/1728-containers-self1]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  costs:
+    env: { CARGO_PROFILE_RELEASE_STRIP: none, CARGO_PROFILE_RELEASE_DEBUG: line-tables-only, RV_NOC: 1 }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 80e72797536016525403831d08033daa25d43ff1, path: head, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Build both commits as release
+        run: |
+          for d in head parent; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse HEAD)" = 80e72797536016525403831d08033daa25d43ff1
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          mkdir -p "$RUNNER_TEMP/logs"; { echo "W=$PWD"; echo "L=$RUNNER_TEMP/logs"; echo "P=$PWD/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+          export T="$RUNNER_TEMP"; sudo apt-get update > /dev/null 2>&1; sudo apt-get install -y valgrind > /dev/null 2>&1; valgrind --version
+          X="rv_instr";
+          for d in head parent; do for x in $X; do cp probes/probe/$x.rs $d/native/rust/crates/bake-core/tests/; done; (cd $d/native/rust; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --release -p bake-core --features url-ffi --no-run $(for x in $X; do echo --test $x; done) 2>&1 | grep -E "^error|^warning" -A12 || true); for x in $X; do cp "$(find "$T/t-$d" -type f -perm -u+x -name "$x-*" ! -name '*.d' | head -1)" "$T/$x-$d"; done; cp "$T/rv_instr-$d" "$T/x-$d"; done
+          for d in head parent; do b=$(RV_KIND=build "$T/x-$d" --exact rv_instr --nocapture | grep "DEBUG ASSERTIONS"); echo "BUILD $d release $b"; [ "$b" = "DEBUG ASSERTIONS false" ]; done; sha256sum "$T"/rv_*-head "$T"/rv_*-parent; ! cmp -s "$T/x-head" "$T/x-parent"
+      - name: Where fixed and frame spend it, each function
+        run: |
+          one() { RUST_MIN_STACK=67108864 RV_KIND=$2 RV_N=$3 valgrind --main-stacksize=67108864 --max-stackframe=67108864 --tool=callgrind --callgrind-out-file="$T/cg-$1-$2-$3" "$T/x-$1" --exact rv_instr --test-threads 1 > "$L/run-$1-$2-$3.txt" 2>&1; grep -q "1 passed" "$L/run-$1-$2-$3.txt"; callgrind_annotate --threshold=100 --auto=no "$T/cg-$1-$2-$3" > "$L/self-$1-$2-$3.txt"; }; export -f one
+          for d in parent head; do for k in "fixed 40" "fixed 120" "fixed 2000" "fixed 10000" "frame 40" "frame 120"; do echo "$d $k"; done; done | xargs -P 4 -L 1 bash -c 'one "$@"' _
+          python3 - <<'EOF'
+          import os,re,collections
+          L=os.environ['L']
+          def load(d,k,n):
+              o=collections.Counter()
+              for l in open(f'{L}/self-{d}-{k}-{n}.txt'):
+                  m=re.match(r'^ *([\d,]+) \( *[\d.]+%\) +(.*)$',l)
+                  if m and 'PROGRAM TOTALS' not in l: o[re.sub(r'^.*?/(crates|library|registry)/','',re.sub(r' \[[^\]]*\]$','',m[2]))]+=int(m[1].replace(',',''))
+              return o
+          for k,a,b in (('fixed',40,120),('fixed',2000,10000),('frame',40,120)):
+              D={d:{f:(load(d,k,b)[f]-load(d,k,a)[f])/(b-a) for f in set(load(d,k,b))|set(load(d,k,a))} for d in ('parent','head')}
+              t={d:sum(D[d].values()) for d in D}; print(f"== {k} {a}-{b}: parent {t['parent']:.0f}, head {t['head']:.0f}, {t['head']-t['parent']:+.0f} each")
+              r=sorted(((D['head'].get(f,0)-D['parent'].get(f,0),f) for f in set(D['head'])|set(D['parent'])),key=lambda x:-abs(x[0]))
+              for v,f in r[:25]: print(f'{v:+10.0f}  {f[:190]}')
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-self, path: '${{ runner.temp }}/logs', retention-days: 7 }
