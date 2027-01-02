@@ -134,3 +134,9 @@ pub use crate::geometry::*;
 pub use crate::style::*;
 pub use crate::tree::*;
 pub use crate::util::*;
+
+/// PROBE: a repair is on unless its letter is in `OFF`
+pub fn on(letter: u8) -> bool {
+    static OFF: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    !OFF.get_or_init(|| std::env::var("OFF").unwrap_or_default()).as_bytes().contains(&letter)
+}
