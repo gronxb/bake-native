@@ -761,6 +761,8 @@ pub struct Applied {
     pub snapped_insets: [f32; 4],
     pub unbroken: bool,
     pub text_applied: bool,
+    /// The host got the text as an item of a flex or grid box: without the spaces at its ends.
+    pub text_is_item: bool,
     pub image_spec: Option<(String, AppliedImageSpec)>,
     pub custom_floats_applied: bool,
     pub custom_payload_applied: bool,

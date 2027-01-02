@@ -16,22 +16,17 @@ pub(super) fn run_font(n: &Node) -> (&str, u8) {
 }
 
 pub(super) fn node_font_families(n: &Node) -> &[String] {
-    if let Some(cs) = &n.css_computed {
-        if !cs.font_family.is_empty() {
-            return cs.font_family.as_slice();
-        }
-    }
-    let mut anc = n.parent;
-    while !anc.is_null() {
-        let an = unsafe { &*anc };
-        if let Some(cs) = &an.css_computed {
-            if !cs.font_family.is_empty() {
-                return cs.font_family.as_slice();
-            }
-        }
-        anc = an.parent;
-    }
-    &[]
+    font_list(n).map_or(&[], |families| families.as_slice())
+}
+
+/// The `font-family` that `n` is drawn with. Each element in a box that has a style has one too, so only an anonymous text
+/// has to ask its parent.
+pub(super) fn font_list(n: &Node) -> Option<&Arc<Vec<String>>> {
+    let style = match n.css_computed.as_deref() {
+        Some(style) => style,
+        None => unsafe { n.parent.as_ref()? }.css_computed.as_deref()?,
+    };
+    Some(&style.font_family)
 }
 
 pub(super) unsafe fn single_line_height(

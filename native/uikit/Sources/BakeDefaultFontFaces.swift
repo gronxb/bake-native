@@ -6,7 +6,7 @@ import UIKit
 /// The faces of an installed family (also the app's default font), and the one that draws each style.
 @MainActor
 struct BakeDefaultFontFaces {
-  private let names: [String]
+  let names: [String]
   private let faces: [BakeNativeFontFace]
   private var chosen: [Int: String] = [:]
   /// How often the core was asked.
