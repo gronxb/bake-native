@@ -152,6 +152,10 @@ impl DocCore {
             }
             return false;
         }
+        if key == StyleKey::TextAlign && unit == UNIT_POINT && self.moves_no_text(node, value) {
+            (*node).late_style = true;
+            return false;
+        }
         let mut bits = DIRTY_STYLE;
         if key.is_layout_relevant() {
             bits |= DIRTY_LAYOUT;

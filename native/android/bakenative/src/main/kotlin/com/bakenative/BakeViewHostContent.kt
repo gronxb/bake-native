@@ -38,6 +38,7 @@ internal fun BakeViewHost.setTextImpl(
             insetBottomPx = insetBottomDp * density,
             insetLeftPx = insetLeftDp * density,
             lineHeightPx = lineHeightDp * density,
+            direction = direction,
         )
         return
     }

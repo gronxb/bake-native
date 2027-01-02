@@ -62,15 +62,20 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         insetBottomPx: Float,
         insetLeftPx: Float,
         lineHeightPx: Float = 0f,
+        direction: Int = 0,
     ) {
         setTextColor(argb)
         isCursorVisible = !isReadOnly && Color.alpha(argb) != 0
         if (fontSizePx > 0f) setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSizePx)
         val otherFonts = fonts.style(weight, italic)
-        val hGrav = when (textAlign) {
-            1 -> Gravity.CENTER_HORIZONTAL
-            2 -> Gravity.END
-            else -> Gravity.START
+        // 0 is the start of the CSS direction and 2 its end. `Gravity.START` follows the language of the screen instead.
+        val hGrav = when {
+            textAlign == 1 -> Gravity.CENTER_HORIZONTAL
+            // The `right` or `end` and the `left` or `start` of older JavaScript, where they can be either side: they stay where they were.
+            textAlign == 4 -> Gravity.END
+            textAlign == 5 -> Gravity.START
+            (textAlign == 2) != (direction == 1) -> Gravity.RIGHT
+            else -> Gravity.LEFT
         }
         gravity = (if (isMultiline) Gravity.TOP else Gravity.CENTER_VERTICAL) or hGrav
         includeFontPadding = false

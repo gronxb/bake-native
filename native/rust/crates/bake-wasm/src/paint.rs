@@ -773,4 +773,22 @@ mod tests {
             assert_eq!(ordered, vec![d, c, b, a]);
         }
     }
+
+    /// The preview has no direction, so it takes the side and not the number that a host gets.
+    #[test]
+    fn a_text_has_its_side_in_rtl() {
+        for (word, side) in [("left", 0), ("start", 2), ("center", 1), ("end", 0), ("right", 2)] {
+            let mut doc = Doc::new_with_host(StudioHost, ());
+            unsafe {
+                doc.load_stylesheet(&format!(".t {{ direction: rtl; text-align: {word} }}"));
+                let node = doc.create_node(Tag::Text);
+                doc.set_class_list(node, "t");
+                doc.set_text(node, "words");
+                doc.insert_node(doc.root, node, std::ptr::null_mut());
+                doc.commit(200., 200.);
+                let content = build_paint_content(&doc, &*node, VIEW_KIND_TEXT, 1., 1., 1.);
+                assert!(matches!(content, PaintContentDto::Text { text_align, .. } if text_align == side), "{word}");
+            }
+        }
+    }
 }

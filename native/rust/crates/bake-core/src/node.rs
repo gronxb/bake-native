@@ -185,6 +185,9 @@ pub struct Node {
     /// Valid only alongside an applied matrix. Recreating a view clears that matrix.
     pub(crate) applied_transform_origin: Option<(f32, f32)>,
     pub dirty: u16,
+    /// A style object has a new word for `text-align` that moves no text (`DocCore::moves_no_text`).
+    /// The next restyle that comes by takes it.
+    pub(crate) late_style: bool,
 
     /// Tree link (+1 if attached) + JS handle (+1 if held by JSI NativeState).
     /// Atomic so Hermes Hades GC finalizers can decrement safely from any thread.
@@ -238,6 +241,7 @@ impl Node {
             kind,
             is_root,
             on_own_screen: false,
+            late_style: false,
             page_asked: Default::default(),
             parent: std::ptr::null_mut(),
             children: Vec::new(),

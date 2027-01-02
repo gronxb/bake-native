@@ -62,6 +62,7 @@ mod snap;
 pub use snap::snap_edge;
 pub use properties::FloatUpdate;
 mod stylesheets;
+mod late_word;
 mod switch_size;
 pub use switch_size::SwitchSizeFn;
 mod text;
