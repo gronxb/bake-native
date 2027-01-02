@@ -1,0 +1,37 @@
+# Not for main. Rust tests and the pages of a review: text-align in right-to-left text. Nothing secret, nothing uploaded.
+name: Text align in rtl
+on:
+  push:
+    branches: [keep/text-align-rtl-44]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  BASE: c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd
+  HEAD_SHA: 753013d09e53eba12f65cf1caaa3657e757bb85b
+defaults:
+  run: { shell: bash }
+jobs:
+  one:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 753013d09e53eba12f65cf1caaa3657e757bb85b, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd, path: base, persist-credentials: false }
+      - name: Commits and compiler
+        run: |
+          for d in head base; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable; rustc --version; mkdir -p $RUNNER_TEMP/l; echo "L=$RUNNER_TEMP/l" >> "$GITHUB_ENV"
+      - name: One page, changed step by step and built new at each step
+        run: |
+          P=$PWD/tools/rev; node $P/numbers.mjs $PWD/base $PWD/head | tee $L/numbers.txt
+          for d in base head; do (f=probe1729.rs; [ $d = head ] && f=probe1729-head.rs; cp $P/$f $d/native/rust/crates/bake-core/tests/probe1729.rs; cd $d/native/rust
+            PAGES=$P/one.txt SHEET=$P/page.css NUMBERS=$L/numbers.txt NUM=old OUT=$L/$d.tsv CARGO_TARGET_DIR=$RUNNER_TEMP/$d cargo test -q -p bake-core --test probe1729 pages > $L/$d.log 2>&1 || { tail -30 $L/$d.log; exit 1; }) & done; wait
+          for d in base head; do echo "== $d, old numbers"; awk -F'\t' '$5==10 && $1=="V"' $L/$d.tsv; grep '^F' $L/$d.tsv || echo "every changed page is as a new one"; done
