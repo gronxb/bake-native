@@ -227,14 +227,9 @@ class Place {
   get collapsed() {
     return this.start.every((x, i) => x === this.end[i]);
   }
-  selectNode(el: El) {
-    const parent = el.parentElement!;
-    const at = parent.children.indexOf(el);
-    this.start = [parent, at];
-    this.end = [parent, at + 1];
-  }
-  setStart(el: El, offset: number) {
-    this.start = [el, offset];
+  selectNodeContents(el: El) {
+    this.start = [el, 0];
+    this.end = [el, el.children.length];
   }
   removing(el: El) {
     const parent = el.parentElement!;

@@ -244,6 +244,8 @@ const AROUND: Record<string, string> = {
   'a box around it': '((box) => (el.before(box), box.append(el)))(p())',
   'the one before it is removed': 'el.previousElementSibling?.remove()',
   'other content in it': "(el.textContent = 'new')",
+  'other content in it, and takes its tabIndex': "((el.textContent = 'new'), el.removeAttribute('tabindex'))",
+  'no content in it': "(el.textContent = '')",
 };
 test.each(Object.entries(AROUND))('a handler takes the focus away and puts %s', async (_, code) => {
   const wrong: string[] = [];
@@ -253,12 +255,11 @@ test.each(Object.entries(AROUND))('a handler takes the focus away and puts %s', 
     [2, 0, 0],
     [0, 0, 2],
     [0, 2, 2],
+    [0, 2, 1],
   ])
     for (const after of ['nothing', 'blur', 'disable', 'hide'])
       for (const key of ['Tab', 'Shift+Tab'])
         for (const from of ['a', 'x']) {
-          // Chromium goes back to the control itself when its content is new. A Modal goes on to the one before it.
-          if (code.includes('textContent') && after === 'blur' && key === 'Shift+Tab') continue;
           const at: unknown[] = [];
           for (const kind of ['dialog', 'modal'] as const) {
             await open(kind, ['a', 'x', 'b'].map((id, i) => button(id, ranks[i])).join(''), from);
@@ -271,6 +272,18 @@ test.each(Object.entries(AROUND))('a handler takes the focus away and puts %s', 
         }
   assert.deepEqual(wrong, []);
 });
+
+test.each(['document', 'window'])(
+  'the last control gets new content and loses the focus, captured on %s',
+  async (target) => {
+    for (const kind of ['dialog', 'modal'] as const)
+      for (const control of [button('x'), '<div role="button" tabindex="0" id="x">x</div>']) {
+        await open(kind, button('a') + button('b') + control, 'x');
+        await run(`T.once(${target}, () => { el.blur(); el.textContent = 'new'; }, true)`);
+        assert.equal(await press('Shift+Tab'), 'x', kind);
+      }
+  },
+);
 
 test.each([
   ['disables', '<input id="x">', 'el.disabled = true'],

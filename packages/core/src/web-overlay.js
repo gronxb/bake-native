@@ -35,7 +35,7 @@ function createContainer(container) {
   let stack = [];
   let current;
   let focused; // where the focus last was, and where it came from
-  let place; // a range from in it to its end. The browser moves it when that is removed: Tab goes on from there
+  let place; // a range in it, as in Chromium. The browser moves it when that is removed: Tab goes on from there
   let before;
   let left; // the closed layer that had the focus, until its trap has closed too
   let events;
@@ -61,6 +61,7 @@ function createContainer(container) {
 
   // Where Tab goes when the control that had the focus cannot have it any more.
   function fromPlace(back) {
+    if (doc.activeElement === focused) place.selectNodeContents(focused); // a disabled one can still have the focus
     const open = reachable(stack);
     const at = open.findLastIndex((x) => x.el.contains(place.startContainer));
     if (at < 0) return undefined;
@@ -108,8 +109,7 @@ function createContainer(container) {
       if (!current || (opening && !active.has(opening)) || reachable(stack).some((x) => x.el.contains(e.target))) {
         before = e.relatedTarget;
         focused = e.target;
-        (place ??= doc.createRange()).selectNode(focused);
-        place.setStart(focused, 0); // what comes in before it stays out
+        (place ??= doc.createRange()).selectNodeContents(focused);
         const layer = stack.findLast((x) => x.el.contains(focused));
         if (layer) layer.last = focused;
       } else (restore(controls(), focused, current.last) ?? current.el).focus();
@@ -134,8 +134,8 @@ function createContainer(container) {
     on('touchmove', contain);
   }
 
-  // After the handlers of the app, as the browser does. A handler that stops the event leaves Tab to the browser,
-  // which stays among the layers too: the rest of the page is inert.
+  // After the handlers of the app, as the browser does. A handler that stops the event leaves Tab to the browser.
+  // The rest of the root is inert then, but from the last control Tab can leave the root.
   function trapTab(e) {
     const inside = e.composedPath().includes(container);
     if (inside) {

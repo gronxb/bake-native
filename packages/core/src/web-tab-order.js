@@ -121,7 +121,7 @@ function origin({ collapsed, startContainer: around, startOffset: at }, back, ro
 }
 
 /** The stop that Tab goes to from a control that cannot have the focus any more, or from where it was. `place` is a
- * range from in that control to its end, so what comes in before the control is not in it. `stops` are in the order of
+ * range around what is in that control, so what comes in before the control is not in it. `stops` are in the order of
  * the rows. As in Chromium, `tabIndex` counts when `origin` has one or is a stop. Otherwise Tab goes on in the
  * document. `root` is the layer. */
 export function stopFrom(stops, place, back, root) {
@@ -287,7 +287,8 @@ function pageOf(doc) {
   return pages.get(doc);
 }
 
-/** Asks `move` about each Tab that no handler has cancelled, before the lists. It answers whether it moved the focus. */
+/** Asks `move` about each Tab that no handler has cancelled or stopped, before the lists. It tells whether it moved
+ * the focus. */
 export const keepTabIn = (doc, move) => pageOf(doc).trap(move);
 
 /** Keeps Tab in the order of the rows of `list` until the returned function runs. */
