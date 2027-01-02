@@ -2,12 +2,14 @@
 //! and event identity, but never create competing host text views.
 use super::*;
 use crate::text_extras::inherited_font_synthesis;
+use atoms::{Atom, InnerText};
 use bake_host::{ResolvedTextRun, paint::PaintItem};
 use bake_text::inline::{AtomicMetrics, BoxFragment, InlineBox, InlineItem, InlineLayout, InlineLine, InlineParagraph};
 use bake_text::{BlockStyle, LineHeight, TextAlign, TextStyle, WhiteSpace};
 use line_count::LineCount;
 use measurement::Measurement;
 
+mod atoms;
 mod boxes;
 mod ellipsis;
 #[cfg(test)]
@@ -26,6 +28,9 @@ pub(super) use forget::{forget_all, forget_in_texts};
 mod kerning_doc_tests;
 #[cfg(test)]
 mod mixed_fonts_tests;
+pub(super) mod own_line;
+#[cfg(test)]
+mod own_line_tests;
 mod placement;
 #[cfg(test)]
 mod placement_doc_tests;
@@ -101,6 +106,18 @@ pub(crate) struct ParagraphState {
     /// are read from here, by the layout dump: the paragraph paints their content through the outer one.
     nested: Vec<(usize, Atom)>,
     basis: f32,
+    /// The width that `atoms` are laid out for.
+    room: Option<MeasureWidth>,
+    /// How wide the line must be for the widest inline-block.
+    atoms_need: f32,
+    /// Some of `atoms` are blocks: their lines are among those of `layout`.
+    holds_blocks: bool,
+    /// So do these, or an inline-block among them does.
+    blocks_inside: bool,
+    /// How wide the place of each line is, in a text with blocks.
+    rooms: Vec<f32>,
+    /// See [`Self::content_widths`].
+    content_widths: std::cell::OnceCell<[f64; 2]>,
     positioned: bool,
     relative_basis: bool,
     /// A text without inline boxes that is too narrow for one of its words (`narrow_text`).
@@ -113,17 +130,6 @@ pub(crate) struct ParagraphState {
     word_advances: Option<Vec<f32>>,
     /// The last cut of that word. A new color places the same text again and needs no advances for it.
     word_cut: Option<known_widths::WordCut>,
-}
-
-struct Atom {
-    index: usize,
-    item: usize,
-    offset: usize,
-    geometry: geometry::AtomicBox,
-    /// Its own lines, kept for the layout dump. A fragment in `boxes` names one of them.
-    lines: Vec<InlineLine>,
-    boxes: Vec<BoxFragment>,
-    paint: Vec<PaintFragment>,
 }
 
 /// What of a run can change without a change of its text or place.
@@ -164,7 +170,8 @@ impl ParagraphState {
     /// `nowrap` text can be wider.
     pub(super) fn is_unbroken(&self, width: f32, scale: f32) -> bool {
         let ends = self.layout.lines.iter().map(|l| l.end);
-        bake_text::line_fits(self.layout.width, width.into(), scale.into())
+        !self.holds_blocks
+            && bake_text::line_fits(self.layout.width, width.into(), scale.into())
             && self.shaped.as_ref().is_some_and(|text| !unbroken::soft_line_end(text.utf16(), ends, self.clamped))
     }
 }
@@ -217,10 +224,13 @@ impl ParagraphState {
             0 => f64::INFINITY,
             _ => atom.geometry.content_bottom(),
         };
+        // A clamp can cut a block between its lines.
+        let left = if atom.own_line && base == 0 { self.layout.lines.len() - atom.first_line } else { usize::MAX };
+        let lines = &atom.lines[..left.min(atom.lines.len())];
         Some(if own == index {
-            LineCount::Lines(atom.lines.iter().filter(|l| shown(l, bottom)).count() as u32)
+            LineCount::Lines(lines.iter().filter(|l| shown(l, bottom)).count() as u32)
         } else {
-            on_lines(&atom.boxes, &atom.lines, index - base, bottom)
+            on_lines(&atom.boxes, lines, index - base, bottom)
         })
     }
 
@@ -383,6 +393,10 @@ struct Builder {
     boxes: Vec<InlineBox>,
     pending_space: Option<usize>,
     has_text: bool,
+    /// Nothing but white space came after a block.
+    after_block: bool,
+    /// The first item of the line, as far as line feeds and blocks end it.
+    line_from: usize,
 }
 
 impl Builder {
@@ -406,9 +420,13 @@ impl Builder {
             if c == '\n' && !matches!(ws, WhiteSpace::Normal | WhiteSpace::Nowrap) {
                 self.pending_space = None;
                 self.has_text = false;
+                self.line_from = self.items.len() + 1;
             } else if collapse && matches!(c, ' ' | '\t' | '\n' | '\x0c') {
                 if self.has_text {
                     self.pending_space.get_or_insert(index);
+                } else if std::mem::take(&mut self.after_block) && index > 0 {
+                    // No line has this space. It keeps the words apart where the text is read as a whole.
+                    self.state.runs[index - 1].text.push(' ');
                 }
                 continue;
             } else {
@@ -417,6 +435,7 @@ impl Builder {
                 }
                 self.has_text = true;
             }
+            self.after_block = false;
             self.state.runs[index].text.push(c);
         }
     }
@@ -455,45 +474,15 @@ impl Builder {
             // The build refuses `vertical-align`, and such a text stands on the baseline. It still ends the shaping.
             let vertical_align = c.css_computed.as_deref().map(|css| css.vertical_align);
             bx.shaped_apart = vertical_align.is_some_and(|align| align != bake_css::CssVerticalAlign::Baseline);
-            let vertical_align = bx.vertical_align;
             self.boxes.push(bx);
             // The cascade blockifies flex items. Keep anonymous runs in the
             // surrounding line so a preserved space before an item still advances.
-            if matches!(c.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
+            let own_line = own_line::is_block(c);
+            if own_line
+                || matches!(c.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
                 || (n.computed.display == DISPLAY_INLINE_FLEX && c.computed.display == DISPLAY_BLOCK && !is_text_run(c))
             {
-                if let Some(i) = self.pending_space.take() {
-                    self.state.runs[i].text.push(' ');
-                }
-                self.has_text = true;
-                let mut inner = prepare(child, metrics, styled, font, self.state.basis, false);
-                layout_lines(&mut inner, MeasureWidth::MaxContent, 0);
-                inner.position();
-                let geometry = geometry::atomic(&c.computed, &self.boxes[index], self.state.basis, &inner.layout);
-                let item = self.items.len();
-                self.items.push(InlineItem::Atomic { parent, vertical_align, breaks: [true; 2] });
-                self.state.relative_basis |= inner.relative_basis;
-                let first = self.state.runs.len();
-                for f in &mut inner.paint {
-                    f.run += first;
-                }
-                for mut run in inner.runs {
-                    run.item = item;
-                    self.state.runs.push(run);
-                }
-                let start = self.state.boxes.len();
-                for f in &mut inner.layout.boxes {
-                    f.inline_box += start;
-                }
-                for (node, p) in inner.boxes {
-                    self.state.boxes.push((node, Some(p.map_or(index, |i| i + start))));
-                }
-                self.boxes.extend_from_slice(inner.shaped.unwrap().boxes());
-                self.state.nested.extend(inner.nested.into_iter().map(|(base, a)| (base + start, a)));
-                self.state.nested.extend(inner.atoms.into_iter().map(|a| (start, Atom { paint: Vec::new(), ..a })));
-                self.state.atoms.push(Atom {
-                    index, item, offset: 0, geometry, lines: inner.layout.lines, boxes: inner.layout.boxes, paint: inner.paint,
-                });
+                self.atom(child, index, parent, own_line, InnerText { metrics: &mut *metrics, styled, font });
                 continue;
             }
             self.items.push(InlineItem::Open(index));
@@ -522,12 +511,14 @@ unsafe fn prepare(
     styled: Option<StyledMeasureFn>,
     font: Option<StyledFontMetricsFn>,
     basis: f32,
+    room: MeasureWidth,
     reuse: bool,
 ) -> ParagraphState {
     let root = &*ptr;
     let block = style(root, metrics.dpr);
     let mut b = Builder::default();
     b.state.basis = basis;
+    b.state.room = Some(room);
     // A relayout has about as many runs and boxes as the last one.
     if let Some(previous) = &root.paragraph {
         let (runs, boxes) = (previous.runs.len(), previous.boxes.len());
@@ -538,6 +529,7 @@ unsafe fn prepare(
     }
     b.state.handlers = shown_handlers(root);
     b.collect(ptr, None, block.clone(), metrics, styled, font);
+    b.end_line();
     // The content of an inline-block (not `reuse`) is always drawn in pieces.
     let in_pieces = |state: &ParagraphState| !reuse || boxes::any_child_has_inline_box_paint(state, ptr);
     // A viewport or media change restyles every node. If only geometry
@@ -576,8 +568,10 @@ unsafe fn prepare(
     let mut offset = 0;
     for atom in &mut b.state.atoms {
         for item in &b.items[start..atom.item] {
-            if let InlineItem::Text { text, .. } = item {
-                offset += text.encode_utf16().count();
+            match item {
+                InlineItem::Text { text, .. } => offset += text.encode_utf16().count(),
+                InlineItem::Break { .. } => offset += 1,
+                _ => {}
             }
         }
         atom.offset = offset;
@@ -618,7 +612,7 @@ unsafe fn prepare(
         for (i, item) in b.items.iter().enumerate() {
             match item {
                 // One unit each: `append` takes its place in `levels` from the count of widths.
-                InlineItem::Atomic { .. } | InlineItem::Break { .. } => backend.widths.push(0.),
+                InlineItem::Atomic { .. } | InlineItem::Block { .. } | InlineItem::Break { .. } => backend.widths.push(0.),
                 InlineItem::Text { text, .. } => {
                     let mut text = text.as_str();
                     if let Some(texts) = joined.peek().filter(|texts| texts.contains(&i)) {
@@ -667,8 +661,8 @@ pub(super) unsafe fn layout(
 ) -> (f32, f32) {
     let old = (*ptr).paragraph.as_ref().unwrap();
     let basis = match width { MeasureWidth::Definite(w) => w, _ => 0. };
-    if old.refresh || old.shaped.is_none() || (old.relative_basis && old.basis != basis) {
-        let prepared = prepare(ptr, metrics, styled, font, basis, true);
+    if old.refresh || old.shaped.is_none() || (old.relative_basis && old.basis != basis) || old.follows(width) {
+        let prepared = prepare(ptr, metrics, styled, font, basis, width, true);
         let state = (*ptr).paragraph.as_mut().unwrap();
         let old = std::mem::replace(&mut **state, prepared);
         state.adopt(old);
@@ -679,7 +673,7 @@ pub(super) unsafe fn layout(
     if state.width != Some(width) || state.limit != limit {
         layout_lines(state, width, limit);
     }
-    (state.layout.width as f32, state.layout.height as f32)
+    (state.fitting_width(width) as f32, state.layout.height as f32)
 }
 
 fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
@@ -693,6 +687,10 @@ fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
         MeasureWidth::MinContent => shaped.layout_min_content(&metrics),
         MeasureWidth::Definite(w) => shaped.layout(Some(w as f64), &metrics),
     };
+    if state.holds_blocks {
+        let width = if let MeasureWidth::Definite(w) = width { w } else { f32::INFINITY };
+        state.rooms = own_line::splice_lines(&mut state.atoms, &mut result, width);
+    }
     state.clamped = limit > 0 && result.lines.len() > limit;
     if state.clamped {
         result.lines.truncate(limit);
