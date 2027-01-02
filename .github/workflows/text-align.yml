@@ -1,0 +1,73 @@
+# Not for main. Rust tests and the pages of a review: text-align in right-to-left text. Nothing secret, nothing uploaded.
+name: Text align in rtl
+on:
+  push:
+    branches: [keep/text-align-rtl-49]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  BASE: 7b69f46a31eaf34b5210e7f58d33b54fb2ff6e02
+  HEAD_SHA: 05b1b788324052b97322d083f898197f7a3d5536
+defaults:
+  run: { shell: bash }
+jobs:
+  kotlin:
+    name: Kotlin
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 05b1b788324052b97322d083f898197f7a3d5536
+          persist-credentials: false
+      - name: The commit
+        run: |
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = 05b1b788324052b97322d083f898197f7a3d5536
+          test "$(git rev-parse 'HEAD^{tree}')" = cd3361495d429a332afa57ea0bc21a096db9d951
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: Robolectric SDK levels
+        id: robolectric
+        run: |
+          sdks=$(node tools/ci-robolectric-sdks.ts)
+          echo "sdks=$sdks" >> "$GITHUB_OUTPUT"
+      - name: Restore Gradle and Robolectric Maven jars
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-gradle-robolectric-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
+          restore-keys: |
+            android-gradle-robolectric-${{ runner.os }}-
+      # The text field classes, and every class that draws text through BakeViewHostContent.
+      - name: Text field and text tests
+        run: >-
+          sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest
+          --tests '*TextField*' --tests '*BakeControlAndImeTest' --tests '*Text*' --tests '*Rtl*'
+          --tests '*BakeA11yPruneTest' --tests '*LinesOfTheCoreTest' --tests '*LineOneStepWiderThanItsBoxTest'
+      - name: Counts
+        if: ${{ !cancelled() }}
+        run: |
+          reports=native/android/bakenative/build/test-results/testDebugUnitTest
+          grep -hoE '<testsuite [^>]*' "$reports"/*.xml | sed -E 's/ (timestamp|hostname|time)="[^"]*"//g'
+          node tools/ci-gradle-tests.ts native/android :bakenative:testDebugUnitTest
+          # These six must have run.
+          for class in TextFieldAlignTest TextFieldFontTest TextFieldInsetsTest TextFieldScrollTest BakeControlAndImeTest BakeA11yPruneTest; do
+            test -f "$reports/TEST-com.bakenative.$class.xml"
+          done
