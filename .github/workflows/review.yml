@@ -1,0 +1,43 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1755-24']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  HEAD_SHA: 424e66674a42cd7226f408a351181059dfc7a0a4
+  TREE: 80a3827e82313853bcc54c0f7b2ff070e62e5798
+  BASE_SHA: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b
+  K: ${{ github.workspace }}/kit
+jobs:
+  part:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {"part": "named", "script": "next-named.sh", "sets": ""}
+    env:
+      SETS: ${{ matrix.sets }}
+      NEWSEED: 77550131
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: kit, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: repo, ref: 424e66674a42cd7226f408a351181059dfc7a0a4, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y > /dev/null && npm install --no-audit --no-fund playwright@1.65.1 && npx playwright install --with-deps chromium > /dev/null
+      - run: bash "$K/${{ matrix.script }}"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: 'out-${{ matrix.part }}', path: '${{ runner.temp }}/w/out', retention-days: 7, if-no-files-found: ignore }
