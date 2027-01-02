@@ -1,0 +1,60 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-13w']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  errors:
+    runs-on: windows-2022
+    defaults: { run: { shell: bash } }
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '09872001d499a8328b2ec0c424b925eea00c1a97', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker of each side, hermesc of the published toolchain
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          git config --global core.longpaths true
+          test "$(git -C head rev-parse HEAD)" = '09872001d499a8328b2ec0c424b925eea00c1a97'; test "$(git -C parent rev-parse HEAD)" = '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'; git -C head update-ref refs/remotes/origin/main '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'
+          RUNNER_TEMP="$(cygpath -m "$RUNNER_TEMP")"; L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$(cygpath -m "$PWD")"; echo "P=$(cygpath -m "$PWD")/review/probe"; } >> "$GITHUB_ENV"; nproc; export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$(ls -d "/c/Program Files/Microsoft Visual Studio/2022/"*/VC/Tools/MSVC/*/bin/Hostx64/x64/link.exe | tail -1 | cygpath -m -f -)"
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER" >> "$GITHUB_ENV"; rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; done
+          for d in head parent; do (cd $d; cargo build --locked --release --manifest-path "$(cygpath -m "$PWD")/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1); done; echo "BAKE_CSS_LINT=[$BAKE_CSS_LINT]"
+          V=$(node -p "require('./head/packages/toolchain-win32-x64/package.json').version"); npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "@bake-native/toolchain-win32-x64@$V" || npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund @bake-native/toolchain-win32-x64@latest
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-win32-x64/bin/hermesc.exe $RUNNER_TEMP/hermesc.exe; test -x $RUNNER_TEMP/hermesc.exe; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc.exe" >> "$GITHUB_ENV"
+      - name: The tests of this change and of the one before it
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; NEW="packages/cli/test/every-error.test.ts packages/cli/src/build-errors.test.ts packages/cli/src/dev/round.test.ts packages/cli/src/file-lookup.test.ts packages/react/compiler/output-folder.test.ts packages/react/compiler/chunk-sources.test.ts"
+          cd head; pnpm exec vitest run --maxWorkers=2 --reporter=verbose $NEW > $L/new-head.log 2>&1; echo "tests exit $?"; grep -E 'Tests  |Test Files|×' $L/new-head.log | cut -c1-220 | sort -u | head -40
+          pnpm exec vitest run tests/native-programs/desktop-issues.test.ts -t 'a build into c:' --reporter verbose > $L/drive.log 2>&1; echo "c: exit $?"; grep -E 'Tests  |×|✓|Error:' $L/drive.log | cut -c1-220 | head
+      - name: Errors under every name of the folder, five targets
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; export NAMES_DIR="$(cygpath -m "$TEMP")"; test -x "$BAKE_HERMESC" || echo NO HERMESC
+          A="octane-css,octane-style,octane-import,octane-sub,react-css,react-inline,react-font,react-sheet,octane-emit,odd~1 long folder name,ODD~1"
+          for s in head parent; do APPS="$A" LANES=4 V=1 node $P/names.mjs $s web,ios,android,mac,windows > $L/names-$s-errors.txt 2>&1; echo "== $s"; cut -c1-400 $L/names-$s-errors.txt | tail -25; done
+      - name: The errors of both products, apps of every shape, five targets
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          go() { n=$1; cp $RB/$n.json $L/; for s in head parent; do STEP=12 node $P/run.mjs $s $RB/$n.json $L/$n-$s.json > $L/$n-$s.log 2>&1 & done; wait; }
+          node $P/mix.mjs gen 10617 70 $RB/w0.json; node -e "const f=require('fs'),C=JSON.parse(f.readFileSync('$RB/w0.json'));for(const c of C)c.targets=['web','ios','android','mac','windows'];f.writeFileSync('$RB/w1.json',JSON.stringify(C))"; node $P/singles.mjs $RB/singles.json; node $P/gen.mjs 10717 40 $RB/r2.json all
+          for n in w1 singles r2; do go $n; echo "== $n"; (case $n in r2) N=8 node $P/judge.mjs $L/$n.json $L/$n-head.json $L/$n-parent.json;; esac; N=12 node $P/mix.mjs judge $L/$n.json head=$L/$n-head.json parent=$L/$n-parent.json) 2>&1 | tee $L/judge-$n.txt | cut -c1-500 | head -110; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-errors, path: '${{ runner.temp }}/logs', retention-days: 7 }
