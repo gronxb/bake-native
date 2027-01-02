@@ -17,6 +17,9 @@ const CSS: &str = r#"
 .block { display: inline-block; }
 .clamp1 { -webkit-line-clamp: 1; overflow: hidden; }
 .clamp2 { -webkit-line-clamp: 2; overflow: hidden; }
+.rtl { direction: rtl; }
+.left { text-align: left; }
+.right { text-align: right; }
 "#;
 
 // The word "محمد", in parts.
@@ -382,5 +385,29 @@ fn another_width_keeps_the_answer() {
         assert_eq!(w.pieces(), 0);
         w.doc.commit(280., 180.);
         assert_eq!(w.pieces(), 0, "another window");
+    }
+}
+
+/// The host places the lines itself here, so it needs the number of `text-align`. That of an older bundle reaches it as it
+/// is, whatever the stylesheet says (#1729). With a box in the word the host gets pieces, and the side where they stand.
+#[test]
+fn the_text_align_of_an_older_bundle_reaches_a_host_without_pieces() {
+    for (class, number, whole, pieces) in [
+        ("p rtl right", 2., 2, 0),
+        ("p rtl left", 0., 0, 2),
+        ("p rtl left", crate::style_keys::TEXT_ALIGN_RIGHT, 0, 0),
+        ("p rtl right", crate::style_keys::TEXT_ALIGN_LEFT, 2, 2),
+    ] {
+        unsafe {
+            for (inner, want) in [("", whole), ("fill", pieces)] {
+                let mut w = word(class, inner, &[MEEM, HAH_MEEM, DAL]);
+                w.doc.set_style(w.p, StyleKey::TextAlign, number, UNIT_POINT);
+                w.commit();
+                assert_eq!(w.pieces() > 0, inner == "fill", "SETUP: {class} {inner:?}");
+                let id = MockHostConfig::view_from_raw((*w.p).view);
+                let sent = w.doc.host.views[&id].text_runs.as_ref().unwrap();
+                assert_eq!(sent.text_align, want, "{class} {number} {inner:?}");
+            }
+        }
     }
 }
