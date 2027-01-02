@@ -1,0 +1,60 @@
+# Not for main. Rust tests and the pages of a review: text-align in right-to-left text. Nothing secret, nothing uploaded.
+name: Text align in rtl
+on:
+  push:
+    branches: [keep/text-align-rtl-31]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  BASE: 3f81500505001334fa2029e7a936803e85e4193a
+  HEAD_SHA: 739b9001bc8f1563cbef75e76fa47114d8760f86
+defaults:
+  run: { shell: bash }
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 739b9001bc8f1563cbef75e76fa47114d8760f86, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 3f81500505001334fa2029e7a936803e85e4193a, path: base, persist-credentials: false }
+      - name: Commits and compiler
+        run: |
+          for d in head base; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable; rustc --version; mkdir -p $RUNNER_TEMP/l; echo "L=$RUNNER_TEMP/l" >> "$GITHUB_ENV"
+      - name: bake-core
+        run: |
+          cd head/native/rust; export CARGO_TARGET_DIR=$RUNNER_TEMP/th
+          x=0; cargo test --locked -p bake-core --features url-ffi --no-fail-fast > $L/core.log 2>&1 || x=$?
+          grep -E '^(error|test .*FAILED)|panicked' -A12 $L/core.log | head -200 || true; awk '/^test result:/{p+=$4;f+=$6}END{print "COUNTS core passed",p,"failed",f}' $L/core.log; exit $x
+      - name: The other crates
+        if: ${{ !cancelled() }}
+        run: |
+          cd head/native/rust; export CARGO_TARGET_DIR=$RUNNER_TEMP/th
+          x=0; cargo test --locked -p bake-css -p bake-abi -p bake-host-android -p bake-wasm --no-fail-fast > $L/others.log 2>&1 || x=$?
+          grep -E '^(error|test .*FAILED)|panicked' -A12 $L/others.log | head -120 || true; awk '/^test result:/{p+=$4;f+=$6}END{print "COUNTS others passed",p,"failed",f}' $L/others.log; exit $x
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 739b9001bc8f1563cbef75e76fa47114d8760f86, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 3f81500505001334fa2029e7a936803e85e4193a, path: base, persist-credentials: false }
+      - name: Commits and compiler
+        run: |
+          for d in head base; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable; rustc --version; mkdir -p $RUNNER_TEMP/l; echo "L=$RUNNER_TEMP/l" >> "$GITHUB_ENV"
+      - name: Wrong changes
+        run: |
+          cd head/native/rust; CARGO_TARGET_DIR=$RUNNER_TEMP/th cargo test --locked -p bake-core --test text_align_direction > $L/control.log 2>&1 || { grep -E '^error|panicked|FAILED' -A14 $L/control.log | head -150; exit 1; }; grep '^test result: ok' $L/control.log; cd $GITHUB_WORKSPACE
+          HEADDIR=$PWD/head L=$L CARGO_TARGET_DIR=$RUNNER_TEMP/th python3 tools/rev/mutants.py | tee $L/m.txt; git -C head status --short; ! grep -E 'NOT NOTICED|COMPILE ERROR|timeout' $L/m.txt
