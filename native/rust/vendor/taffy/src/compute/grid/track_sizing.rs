@@ -244,7 +244,7 @@ pub(super) fn determine_if_item_crosses_flexible_or_intrinsic_tracks(
 ) {
     // BAKE patch 27: a percentage of a size that is not known yet counts as `auto`.
     let is_intrinsic = |track: &GridTrack, size: Option<f32>| {
-        track.has_intrinsic_sizing_function() || crate::on(b'B') && size.is_none() && track.uses_percentage()
+        track.has_intrinsic_sizing_function() || crate::on(b'B') && size.is_none() && track.uses_percentage() && !(crate::on(b'5') && track.max_track_sizing_function.is_fr())
     };
     for item in items {
         item.crosses_flexible_column =

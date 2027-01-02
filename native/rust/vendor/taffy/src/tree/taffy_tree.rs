@@ -531,6 +531,7 @@ where
         let style = &self.taffy.nodes[node.into()].style;
         // The content holds a box with a ratio open only as its automatic minimum height (CSS Sizing 4 §5.1).
         let is_scroll_container = style.overflow.x.is_scroll_container() || style.overflow.y.is_scroll_container();
+        let has_ratio = style.aspect_ratio.is_some();
         let has_automatic_minimum = style.size.height.is_auto() && style.min_size.height.is_auto();
         if style.aspect_ratio.is_some() && (is_scroll_container || !has_automatic_minimum) {
             tracks.height = 0.0;
@@ -541,7 +542,7 @@ where
         #[cfg(feature = "content_size")]
         if inputs.run_mode == RunMode::PerformLayout && crate::on(b'A') {
             output.scrollable_overflow_rect = crate::tree::ScrollableOverflow::ZERO;
-            if is_scroll_container && has_template {
+            if is_scroll_container && has_template && !(has_ratio && crate::on(b'4')) {
                 let mut kept = core::mem::take(&mut self.taffy.empty_grid_tracks);
                 output.scrollable_overflow_rect = empty_grid_overflow(self, node, inputs, output.size, &mut kept);
                 self.taffy.empty_grid_tracks = kept;
