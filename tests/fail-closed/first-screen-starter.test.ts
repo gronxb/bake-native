@@ -58,12 +58,15 @@ function errorsOf(renderer: BakeRenderer, body: string, css: string): Promise<st
 test.each(RENDERERS)(
   '%s: an empty screen of a starter with Tailwind is refused',
   async (renderer) => {
-    const [empty, field, inside] = await Promise.all([
-      errorsOf(renderer, '<View />', ''),
-      errorsOf(renderer, '<View><TextInput autoFocus /></View>', '.focused:focus { outline: 2px solid red }'),
-      // Something in the page can have the focus.
-      errorsOf(renderer, '<View />', 'body:focus-within { outline: 2px solid red }'),
-    ]);
+    // One build at a time: a busy machine has few processors left.
+    const empty = await errorsOf(renderer, '<View />', '');
+    const field = await errorsOf(
+      renderer,
+      '<View><TextInput autoFocus /></View>',
+      '.focused:focus { outline: 2px solid red }',
+    );
+    // Something in the page can have the focus.
+    const inside = await errorsOf(renderer, '<View />', 'body:focus-within { outline: 2px solid red }');
     assert.equal(empty.length, 1, empty.join('\n'));
     assert.match(empty[0]!, /^first-screen-empty no visible first frame on ios/);
     assert.deepEqual([field, inside], [[], []]);
