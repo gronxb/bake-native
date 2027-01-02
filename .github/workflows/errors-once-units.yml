@@ -1,0 +1,71 @@
+name: Unit shards once
+on:
+  push:
+    branches: ['keep/1744-units-*']
+permissions:
+  contents: read
+jobs:
+  unit-tests:
+    name: Unit Tests (Linux) ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        shard: [5/8, 7/8, 3/8]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Cache cargo (bake-css-lint)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target/tools
+          shared-key: ci-js-rules-tools
+          cache-on-failure: true
+          save-if: false
+      # The web-and-docs job saves the browsers and the packages.
+      - name: Restore Playwright browsers
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Restore browser packages (Ubuntu)
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/browser-packages
+          key: browser-packages-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: browser-packages-${{ runner.os }}-
+      - name: Install browser packages (Ubuntu)
+        run: node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+      - run: pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+      - name: ffmpeg and prebuilt hermesc
+        run: |
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          dir="$RUNNER_TEMP/bake-toolchain"
+          toolchain="$(node tools/ci-toolchain.ts)"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$toolchain"
+          hermesc="$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc"
+          test -x "$hermesc" || { echo "::error::missing hermesc in @bake-native/toolchain-linux-x64"; exit 1; }
+          # Outside its package, as in scaffold.yml: the version pull request raises @bake-native/core before the
+          # toolchain of that version is on npm. bake build still checks the bytecode version.
+          stage="$RUNNER_TEMP/bake-bin"
+          mkdir -p "$stage"
+          cp "$hermesc" "$stage/hermesc"
+          echo "BAKE_HERMESC=$stage/hermesc" >> "$GITHUB_ENV"
+      - name: Build the JS packages
+        run: pnpm check --only js-build --no-cache
+      - name: Build the CSS checker
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
+        run: |
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+          echo "BAKE_CSS_LINT=$CARGO_TARGET_DIR/$host/release/bake-css-lint" >> "$GITHUB_ENV"
+      - name: Unit tests
+        run: node tools/ci-tests-cli.ts run --shard ${{ matrix.shard }}

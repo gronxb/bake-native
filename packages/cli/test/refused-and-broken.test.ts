@@ -153,6 +153,20 @@ export function App() @{
   });
 });
 
+test('two imports without a file for the platform in one line are two errors', async () => {
+  const files = {
+    'App.tsx': "import './OnlyA'; import './OnlyB';\nexport const App = () => <view />;\n",
+    'OnlyA.android.tsx': 'export {};\n',
+    'OnlyB.android.tsx': 'export {};\n',
+  };
+  const { targets } = await bake(files, 'check');
+  for (const target of ['web', 'ios']) {
+    const lines: string[] = targets[target].diagnostics;
+    const names = lines.map((line) => /^src\/App\.tsx:1:1: error: `\.\/(\w+)` has no file for/.exec(line)?.[1]);
+    assert.deepEqual(names, ['OnlyA', 'OnlyB'], lines.join('\n'));
+  }
+});
+
 test('octane: a component that ui does not have hides no other error, and is not hidden', async () => {
   const other = /^src\/App\.tsrx:\d+:\d+: error: `List` is not in @bake-native\/octane\/ui yet/;
   const list = "import { List } from '@bake-native/octane/ui';\n";
@@ -167,6 +181,16 @@ export function App() @{ <view><List /><Nope /></view> }
       [other, /: error: `<List>` is not in @bake-native\/octane\/ui yet/, /"Nope" is not exported by/],
     ],
     [{ 'App.tsrx': `${list}export function App() @{ <view><div /></view> }\n` }, [other, tag]],
+    // The same name from another module.
+    [
+      {
+        'App.tsrx': `${list}import { List as Other } from './Part.tsrx';
+export function App() @{ <view><Other /></view> }
+`,
+        'Part.tsrx': 'export const a = 1;\n',
+      },
+      [other, /"List" is not exported by "src\/Part\.tsrx"/],
+    ],
   ];
   await Promise.all(
     apps.map(async ([files, errors]) => {

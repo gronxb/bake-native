@@ -127,7 +127,8 @@ export function platformFiles(root: string, target: string, lookup: FileLookup =
   const report = (importer: string, source: string, id: string, message: string): void => {
     const file = rel(importer);
     const line = importLine(text(importer), source);
-    let finding = errors.find((e) => e.file === file && e.line === line && e.id === id);
+    // The message names the import: two of them can be on one line.
+    let finding = errors.find((e) => e.file === file && e.line === line && e.message === message);
     if (!finding) errors.push((finding = { file, line, column: 1, id, message }));
     missing.set(`${file} ${source}`, finding);
   };
