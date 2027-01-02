@@ -1,0 +1,51 @@
+name: First screen alone
+on:
+  push:
+    branches: ['keep/1745-alone-*']
+permissions:
+  contents: read
+jobs:
+  run:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rust, js]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - run: git log -3 --format=%H; rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Prebuilt hermesc
+        run: |
+          npm --prefix "$RUNNER_TEMP/tc" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          cp "$RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/hermesc"; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - run: pnpm check --only js-build --no-cache
+      - name: CSS checker
+        run: |
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target-dir "$RUNNER_TEMP/rust" -p bake-css-lint --bin bake-css-lint
+          cp "$(find "$RUNNER_TEMP/rust" -path '*release/bake-css-lint' -type f | head -1)" "$RUNNER_TEMP/lint"; echo "BAKE_CSS_LINT=$RUNNER_TEMP/lint" >> "$GITHUB_ENV"
+      - name: Rust tests
+        if: matrix.part == 'rust'
+        run: |
+          cargo test --no-fail-fast --locked --manifest-path native/rust/Cargo.toml -p bake-css -p bake-core -p bake-wasm -p bake-css-lint -p bake-abi -p bake-host-android --features bake-core/url-ffi 2>&1 | grep -E "^error|FAILED|panicked|test result|warning: unused" | tee "$RUNNER_TEMP/rs"; code=${PIPESTATUS[0]}
+          awk '/^test result/{p+=$4;f+=$6}END{print "rust passed",p,"failed",f}' "$RUNNER_TEMP/rs"; exit $code
+      - name: The captured inputs, made again
+        if: matrix.part == 'rust' && !cancelled()
+        run: |
+          F=native/rust/crates/bake-css-lint/tests/fixtures; sha1sum $F/*; cp -R $F "$RUNNER_TEMP/before"; for f in $F/*; do : > $f; done
+          KEEP_FIRST_SCREENS=1 pnpm exec vitest run tests/fail-closed/first-screen-empty.test.ts --reporter verbose 2>&1 | grep -E "✓|×|Tests |Duration|Error"
+          sha1sum $F/*; diff -r "$RUNNER_TEMP/before" $F && echo "the same bytes"; git checkout -q -- $F
+      - name: Types and rules
+        if: matrix.part == 'js'
+        env: { BAKE_CHECK_BASE: HEAD^^ }
+        run: pnpm check --only typecheck,rules --no-cache
+      - name: TypeScript tests
+        if: matrix.part == 'js' && !cancelled()
+        run: |
+          set -o pipefail; pnpm exec vitest run --maxWorkers=2 tools/ci- tools/vitest-css-lint.test.ts packages/react/src packages/compiler packages/cli/src packages/cli/cli packages/cli/test/{fail-closed,web-support,imported-css,intrinsic-tags,filter-web-only,native-font-manifest,shown-view-permission,style-numbers}.test.ts tests/fail-closed tests/built-in-views tests/aot-check tests/bake-config 2>&1 | grep -vE "^ *at " | tail -150 | cut -c1-400
