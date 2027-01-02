@@ -29,6 +29,14 @@ pub(crate) fn eval_pseudo_content(items: &[ContentItem], host: &Node) -> String 
     out
 }
 
+impl Node {
+    /// The text that stands in this element itself. Between `::before` and `::after` an anonymous child has it.
+    pub(crate) unsafe fn text_outside_children(&self) -> Option<&str> {
+        let anonymous = |&c: &*mut Node| (*c).generated == Some(GeneratedKind::AnonymousText);
+        self.text.as_deref().filter(|_| !self.children.iter().any(anonymous))
+    }
+}
+
 impl DocCore {
     /// Generated boxes participate in layout and painting, but never selector traversal.
     pub(super) unsafe fn sync_pseudos(
@@ -102,6 +110,16 @@ impl DocCore {
         }
     }
 
+    /// `pseudo` comes, goes, or has other words: the names it is a part of are asked again. One without words is a box
+    /// that can put a space into a name. A new element has renamed what is around it when it came.
+    unsafe fn rename_by_pseudo(&mut self, pseudo: *const Node) {
+        let element = (*pseudo).parent;
+        if (*element).applied.frame.is_some() {
+            (*element).dirty |= DIRTY_A11Y;
+            self.rename_outer_once(pseudo);
+        }
+    }
+
     unsafe fn sync_one_pseudo(
         &mut self,
         parent: *mut Node,
@@ -135,6 +153,9 @@ impl DocCore {
                         self.layout.mark_dirty((*ptr).layout_id);
                         self.layout_state.invalidate();
                     }
+                    if tag_differs || text_differs {
+                        self.rename_by_pseudo(ptr);
+                    }
                     false
                 } else {
                     let ptr = self.create_baked_node(want_tag);
@@ -150,6 +171,7 @@ impl DocCore {
                         }
                         None => (*parent).children.push(ptr),
                     }
+                    self.rename_by_pseudo(ptr);
                     true
                 }
             }
@@ -158,6 +180,7 @@ impl DocCore {
                     let ptr = (*parent).children.remove(pos);
                     self.retired_pseudos.push(ptr);
                     self.page_box_changed(ptr, page_background::Change::Generated);
+                    self.rename_by_pseudo(ptr);
                     true
                 } else {
                     false
