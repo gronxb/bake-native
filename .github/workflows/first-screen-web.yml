@@ -1,0 +1,36 @@
+name: First screen in a browser
+on:
+  push:
+    branches: ['keep/1745-web-*']
+permissions:
+  contents: read
+jobs:
+  run:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - run: git log -3 --format=%H; rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Prebuilt hermesc
+        run: |
+          npm --prefix "$RUNNER_TEMP/tc" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          cp "$RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/hermesc"; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - run: pnpm check --only js-build --no-cache
+      - name: CSS checker
+        run: |
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target-dir "$RUNNER_TEMP/rust" -p bake-css-lint --bin bake-css-lint
+          cp "$(find "$RUNNER_TEMP/rust" -path '*release/bake-css-lint' -type f | head -1)" "$RUNNER_TEMP/lint"; echo "BAKE_CSS_LINT=$RUNNER_TEMP/lint" >> "$GITHUB_ENV"
+      - run: pnpm exec playwright install --with-deps chromium-headless-shell
+      - name: The tests that need a browser, and those that #1744 repairs
+        run: |
+          set -o pipefail; pnpm exec vitest run --maxWorkers=2 tests/fail-closed/style-update.web.test.ts packages/cli/test/web-support.test.ts 2>&1 | grep -vE "^ *at " | tail -120 | cut -c1-400
