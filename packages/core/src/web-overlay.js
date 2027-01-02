@@ -13,7 +13,7 @@ import {
   update,
 } from './overlay.js';
 import { webLayers } from './back-handler.js';
-import { focusAsTab, inRowOrder, isTabStop, inPlace, keepTabIn, stopFrom, tabRank } from './web-tab-order.js';
+import { focusAsTab, inRowOrder, isTabStop, keepTabIn, stopFrom, tabRank } from './web-tab-order.js';
 
 export function overlayOptions(props) {
   const passThrough = props.passThrough ?? false;
@@ -35,7 +35,7 @@ function createContainer(container) {
   let stack = [];
   let current;
   let focused; // where the focus last was, and where it came from
-  let place; // a range around it. The browser moves it when that is removed: Tab goes on from there
+  let place; // a range from in it to its end. The browser moves it when that is removed: Tab goes on from there
   let before;
   let left; // the closed layer that had the focus, until its trap has closed too
   let events;
@@ -62,7 +62,7 @@ function createContainer(container) {
   // Where Tab goes when the control that had the focus cannot have it any more.
   function fromPlace(back) {
     const open = reachable(stack);
-    const at = open.findLastIndex((x) => x.el.contains(inPlace(place) ?? place.startContainer));
+    const at = open.findLastIndex((x) => x.el.contains(place.startContainer));
     if (at < 0) return undefined;
     const layers = groups();
     const beyond = back ? layers.slice(0, at) : layers.slice(at + 1);
@@ -109,6 +109,7 @@ function createContainer(container) {
         before = e.relatedTarget;
         focused = e.target;
         (place ??= doc.createRange()).selectNode(focused);
+        place.setStart(focused, 0); // what comes in before it stays out
         const layer = stack.findLast((x) => x.el.contains(focused));
         if (layer) layer.last = focused;
       } else (restore(controls(), focused, current.last) ?? current.el).focus();

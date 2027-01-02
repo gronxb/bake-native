@@ -95,32 +95,37 @@ export function focusAsTab(el) {
 /** Tab goes to the controls with a positive `tabIndex` first, from the lowest. Editable text has -1. */
 export const tabRank = (el) => (el.tabIndex > 0 ? el.tabIndex : Infinity);
 
-/** The node that the range `place` is around, or null when that has been removed. */
-export const inPlace = (place) => (place.collapsed ? null : place.startContainer.childNodes[place.startOffset]);
-
-/** The element whose `tabIndex` Tab goes on with in Chromium: the control, or when it has been removed what stands
- * before it, or after it with `back`. Null counts as no `tabIndex`: at the end of the page, and for `root`. */
-function origin(place, back, root) {
-  const { startContainer: around, startOffset: at } = place;
-  let node = inPlace(place);
-  if (!node) {
-    node = around.childNodes[at] ?? (at ? null : around);
-    for (let up = around; !node && up; up = up.parentNode) node = up.nextSibling;
-    if (node && !back) {
-      node = at ? around.childNodes[at - 1] : around;
-      while (at && node.lastChild) node = node.lastChild;
-      if (node.nodeType !== around.ELEMENT_NODE) node = node.parentNode;
-    }
-  }
-  return node !== root && node?.nodeType === around.ELEMENT_NODE ? node : null;
+/** The node before `node` in the document. */
+function previous({ previousSibling: last, parentNode }) {
+  while (last?.lastChild) last = last.lastChild;
+  return last ?? parentNode;
 }
 
-/** The stop that Tab goes to from `place`, a range around a control that cannot have the focus any more, or where it was.
- * `stops` are in the order of the rows. As in Chromium, `tabIndex` counts when `origin` has one or is a stop.
- * Otherwise Tab goes on in the document. `root` is the layer. */
+/** The node after `node` and all that is in it. */
+function following(node) {
+  while (node && !node.nextSibling) node = node.parentNode;
+  return node?.nextSibling;
+}
+
+/** The element whose `tabIndex` Tab goes on with in Chromium: the control, or when it has been removed the one before
+ * that place, or after it with `back`. Null counts as no `tabIndex`: at the end of the page, and for `root`. */
+function origin({ collapsed, startContainer: around, startOffset: at }, back, root) {
+  let node = around;
+  if (collapsed && (at || node.firstChild)) {
+    const step = back ? following : previous;
+    node = around.childNodes[at] ?? following(around);
+    if (!back) node &&= previous(node);
+    while (node && node.nodeType !== around.ELEMENT_NODE) node = step(node);
+  }
+  return node === root ? null : node;
+}
+
+/** The stop that Tab goes to from a control that cannot have the focus any more, or from where it was. `place` is a
+ * range from in that control to its end, so what comes in before the control is not in it. `stops` are in the order of
+ * the rows. As in Chromium, `tabIndex` counts when `origin` has one or is a stop. Otherwise Tab goes on in the
+ * document. `root` is the layer. */
 export function stopFrom(stops, place, back, root) {
   const around = place.startContainer;
-  const own = inPlace(place);
   const isAfter = (el) => {
     let list = around.closest('[data-bake-virtual]');
     while (list && !list.contains(el)) list = list.parentElement.closest('[data-bake-virtual]');
@@ -132,8 +137,8 @@ export function stopFrom(stops, place, back, root) {
     // A control around the place starts before it.
     return place.comparePoint(el, 0) >= 0 && !el.contains(around);
   };
-  const others = stops.filter((el) => el !== own);
   const near = origin(place, back, root);
+  const others = stops.filter((el) => el !== near);
   let isNext = isAfter;
   if (!near || stops.includes(near) || (near.tabIndex >= 0 && near.hasAttribute('tabindex'))) {
     const rank = near ? tabRank(near) : Infinity;

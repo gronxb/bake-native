@@ -85,8 +85,15 @@ export class El {
   get parentNode() {
     return this.parentElement;
   }
+  get firstChild() {
+    return this.children[0] ?? null;
+  }
   get lastChild() {
     return this.children.at(-1) ?? null;
+  }
+  get previousSibling() {
+    const all = this.parentElement?.children ?? [];
+    return all[all.indexOf(this) - 1] ?? null;
   }
   get nextSibling() {
     const all = this.parentElement?.children ?? [];
@@ -207,24 +214,34 @@ export class El {
   }
 }
 
-/** A live range around one element. The browser moves it when that element, or one around it, is removed. */
+/** A live range. The browser moves each end of it when the element it is in, or one before it there, is removed. */
 class Place {
-  startContainer!: El;
-  startOffset = 0;
-  collapsed = true;
+  private start!: [El, number];
+  private end!: [El, number];
+  get startContainer() {
+    return this.start[0];
+  }
+  get startOffset() {
+    return this.start[1];
+  }
+  get collapsed() {
+    return this.start.every((x, i) => x === this.end[i]);
+  }
   selectNode(el: El) {
-    this.startContainer = el.parentElement!;
-    this.startOffset = this.startContainer.children.indexOf(el);
-    this.collapsed = false;
+    const parent = el.parentElement!;
+    const at = parent.children.indexOf(el);
+    this.start = [parent, at];
+    this.end = [parent, at + 1];
+  }
+  setStart(el: El, offset: number) {
+    this.start = [el, offset];
   }
   removing(el: El) {
     const parent = el.parentElement!;
     const at = parent.children.indexOf(el);
-    if (el.contains(this.startContainer))
-      Object.assign(this, { startContainer: parent, startOffset: at, collapsed: true });
-    else if (parent !== this.startContainer) return;
-    else if (at < this.startOffset) this.startOffset--;
-    else if (at === this.startOffset) this.collapsed = true;
+    for (const end of [this.start, this.end])
+      if (el.contains(end[0])) end.splice(0, 2, parent, at);
+      else if (end[0] === parent && at < end[1]) end[1]--;
   }
   /** Where the point is: the index of each element on the way down to it. */
   private static way(el: El, offset: number): number[] {
@@ -238,8 +255,8 @@ class Place {
       if (i < 0) return point.length - own.length;
       return i < own.length ? point[i] - own[i] : 1;
     };
-    if (compare(Place.way(this.startContainer, this.startOffset)) < 0) return -1;
-    return compare(Place.way(this.startContainer, this.startOffset + (this.collapsed ? 0 : 1))) > 0 ? 1 : 0;
+    if (compare(Place.way(...this.start)) < 0) return -1;
+    return compare(Place.way(...this.end)) > 0 ? 1 : 0;
   }
 }
 

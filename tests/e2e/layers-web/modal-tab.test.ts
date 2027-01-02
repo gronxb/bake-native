@@ -17,12 +17,12 @@ const app = (renderer: Renderer) => {
       `gone !== '${id} field' && gone !== '${id} box'`,
       id === 'b'
         ? `<Pressable nativeID="b" disabled={off} onKeyDown={(e) => heard('b', e)}><Text>{'b'}</Text></Pressable>`
-        : `<TextInput nativeID="${id}" accessibilityLabel="${id}" onKeyDown={(e) => heard('${id}', e)} style={hidden === '${id}' ? { display: 'none' } : {}} />`,
+        : `<TextInput nativeID="${id}" accessibilityLabel="${id}" onKeyDown={(e) => heard('${id}', e)} onBlur={() => left('${id}')} style={hidden === '${id}' ? { display: 'none' } : {}} />`,
     );
   const box = (id: string) =>
     when(
       `gone !== '${id} box'`,
-      `<View>${field(id)}${when(`gone === '${id} field'`, `<Text>{'saved'}</Text>`)}</View>`,
+      `<View>${when(`error === '${id}'`, `<Text>{'error'}</Text>`)}${field(id)}${when(`gone === '${id} field'`, `<Text>{'saved'}</Text>`)}</View>`,
     );
   const rows = `<List data={rows} itemHeight={40} keyExtractor={(row) => 'r' + row} style={{ height: 200 }}
         renderItem={({ item }) => <TextInput nativeID={'r' + item} accessibilityLabel={'r' + item} style={{ height: 30 }} />} />`;
@@ -47,6 +47,8 @@ const app = (renderer: Renderer) => {
   const [gone, setGone] = useState('');
   const [hidden, setHidden] = useState('');
   const [off, setOff] = useState(false);
+  const [error, setError] = useState('');
+  const left = (id) => { if (globalThis.check) setError(id); };
   const heard = (id, e) => {
     if (e.key !== 'Tab' || !globalThis.act) return;
     const act = globalThis.act;
@@ -56,6 +58,8 @@ const app = (renderer: Renderer) => {
     else if (act === 'disable') setOff(true);
     else if (act === 'move') document.getElementById('e').after(document.getElementById(id));
     else if (act === 'blur') document.getElementById(id).blur();
+    else if (act === 'error') { document.getElementById(id).blur(); setError(id); }
+    else if (act === 'error on blur') { globalThis.check = true; document.getElementById(id).blur(); globalThis.check = false; }
     else if (act === 'focus d') document.getElementById('d').focus();
   };
   useEffect(() => { Object.assign(globalThis, { setShow, setOver }); }, []);`;
@@ -105,18 +109,21 @@ const DIALOG = `<dialog>${IDS.map((id) => `<div>${id === 'b' ? '<button id="b">b
     if (act === 'hide') target.style.display = 'none';
     if (act === 'disable') target.disabled = true;
     if (act === 'move') document.getElementById('e').after(target);
-    if (act === 'blur') target.blur();
+    if (act === 'blur' || act.startsWith('error')) target.blur();
+    if (act.startsWith('error')) target.before('error');
     if (act === 'focus d') document.getElementById('d').focus();
   });
 </script>`;
 
 /** Where the focus is after the key, and after one more press of it. */
 const ACTS: [act: string, from: string, key: string, want: string[]][] = [
-  ...['field', 'box', 'hide', 'move', 'blur'].flatMap((act): [string, string, string, string[]][] => [
-    [act, 'c', 'Tab', ['d', 'e']],
-    [act, 'c', 'Shift+Tab', ['b', 'a']],
-    [act, 'a', 'Tab', ['b', 'c']],
-  ]),
+  ...['field', 'box', 'hide', 'move', 'blur', 'error', 'error on blur'].flatMap(
+    (act): [string, string, string, string[]][] => [
+      [act, 'c', 'Tab', ['d', 'e']],
+      [act, 'c', 'Shift+Tab', ['b', 'a']],
+      [act, 'a', 'Tab', ['b', 'c']],
+    ],
+  ),
   ['disable', 'b', 'Tab', ['c', 'd']],
   ['disable', 'b', 'Shift+Tab', ['a']],
   ['focus d', 'b', 'Tab', ['e']],

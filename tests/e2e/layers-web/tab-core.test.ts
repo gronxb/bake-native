@@ -154,6 +154,22 @@ const WHERE: [name: string, html: string, from: string, act: string, key: string
     'Tab',
     'c',
   ]),
+  [
+    'alone in a box',
+    `${button('a')}<div id="g" tabindex="0">${button('x')}</div>${button('b')}`,
+    'x',
+    'remove',
+    'Shift+Tab',
+    'a',
+  ],
+  [
+    'alone in a box',
+    `${button('a')}<div id="g" tabindex="0">${button('x')}</div>${button('b')}`,
+    'x',
+    'remove',
+    'Tab',
+    'b',
+  ],
   ['with a tabIndex of 2', button('a') + button('b', 2) + button('c'), 'b', 'nothing', 'Tab', 'a'],
 ];
 
@@ -199,6 +215,55 @@ describe('the focus goes on from where the control was', () => {
             }
       assert.deepEqual(wrong, []);
     });
+});
+
+/** What a handler does around the control `el`. `p()` makes a new box. */
+const AROUND: Record<string, string> = {
+  'a box before it': 'el.before(p())',
+  'a text before it': "el.before('error')",
+  'two boxes before it': 'el.before(p(), p())',
+  'a control before it': "el.before(Object.assign(document.createElement('button'), { id: 'new' }))",
+  'a box after it': 'el.after(p())',
+  'a box on each side': '(el.before(p()), el.after(p()))',
+  'a box before it, which is taken away again': '((box) => (el.before(box), box.remove()))(p())',
+  'a box before it, then it is removed': '(el.before(p()), el.remove())',
+  'a control before it, then it is removed':
+    "(el.before(Object.assign(document.createElement('button'), { id: 'new' })), el.remove())",
+  'a box before it, then it is the last one': '(el.before(p()), el.parentElement.append(el))',
+  'a text before it, then it is the first one': "(el.before('error'), el.parentElement.prepend(el))",
+  'a text in its place': "el.replaceWith('saved')",
+  'a text in its place, before a control':
+    "el.replaceWith('saved', Object.assign(document.createElement('button'), { id: 'new', tabIndex: 2 }))",
+  'a box in its place': 'el.replaceWith(p())',
+  'a box around it': '((box) => (el.before(box), box.append(el)))(p())',
+  'the one before it is removed': 'el.previousElementSibling?.remove()',
+  'other content in it': "(el.textContent = 'new')",
+};
+test.each(Object.entries(AROUND))('a handler takes the focus away and puts %s', async (_, code) => {
+  const wrong: string[] = [];
+  for (const ranks of [
+    [0, 0, 0],
+    [0, 2, 0],
+    [2, 0, 0],
+    [0, 0, 2],
+    [0, 2, 2],
+  ])
+    for (const after of ['nothing', 'blur', 'disable', 'hide'])
+      for (const key of ['Tab', 'Shift+Tab'])
+        for (const from of ['a', 'x']) {
+          // Chromium goes back to the control itself when its content is new. A Modal goes on to the one before it.
+          if (code.includes('textContent') && after === 'blur' && key === 'Shift+Tab') continue;
+          const at: unknown[] = [];
+          for (const kind of ['dialog', 'modal'] as const) {
+            await open(kind, ['a', 'x', 'b'].map((id, i) => button(id, ranks[i])).join(''), from);
+            const acts = [`T.act['${after}'](el)`, code];
+            await run(`T.once(document, () => { const p = () => document.createElement('p'); ${acts.join(';')} })`);
+            at.push(await press(key));
+          }
+          // At its end a `<dialog>` gives the focus to the browser, and a Modal goes round.
+          if (at[0] !== 'body' && at[0] !== at[1]) wrong.push(`${ranks} ${after} ${key} ${from}: ${at}`);
+        }
+  assert.deepEqual(wrong, []);
 });
 
 test('a Tab from a control that is still there compares no places', async () => {
