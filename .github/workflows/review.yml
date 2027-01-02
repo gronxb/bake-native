@@ -1,0 +1,51 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-14q2']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  quick2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'b1f4e9ebd195af077380012d3c7f97663f01d2b2', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '09872001d499a8328b2ec0c424b925eea00c1a97', path: old, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, the CSS checker of each side where the command finds it, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = 'b1f4e9ebd195af077380012d3c7f97663f01d2b2'; test "$(git -C parent rev-parse HEAD)" = '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'; git -C head update-ref refs/remotes/origin/main '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m; echo "BAKE_CSS_LINT=[$BAKE_CSS_LINT]"
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent old; do git -C $d rev-parse HEAD 'HEAD^{tree}'; (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; (cd $d; cargo build --locked --release --manifest-path $PWD/native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1); done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Errors that could be taken for one another
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; go() { n=$1; cp $RB/$n.json $L/; for s in head parent old; do V=1 STEP=12 node $P/run.mjs $s $RB/$n.json $L/$n-$s.json 2>&1 | sed -u "s/^/$n $s /" | tee $L/$n-$s.log & done; wait; }
+          for n in adv adv2; do cp $P/$n.json $RB/$n.json; go $n; node -e "const f=require('fs'),[L,n]=[process.env.L,process.argv[1]];for(const t of ['parent','old','head']){const r=JSON.parse(f.readFileSync(L+'/'+n+'-'+t+'.json'));for(const k in r){console.log('##',t,k,'exit',r[k].code);for(const l of [...(r[k].diag??[]),...Object.entries(r[k].targets??{}).flatMap(([g,x])=>(x.diagnostics??[]).map(y=>g+' '+y))])console.log('    ',l.split('\n')[0].slice(0,170))}}" $n | tee $L/judge-$n.txt; done
+      - name: 600 random apps of new seeds with one error that ends the compile
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; go() { n=$1; cp $RB/$n.json $L/; for s in head parent old; do V=1 STEP=12 node $P/run.mjs $s $RB/$n.json $L/$n-$s.json 2>&1 | sed -u "s/^/$n $s /" | tee $L/$n-$s.log & done; wait; }
+          node $P/mix.mjs gen 20117 300 $RB/m3.json; node $P/mix.mjs gen 20217 300 $RB/m4.json
+          for n in m3 m4; do go $n; echo "== $n"; N=12 node $P/mix.mjs judge $L/$n.json head=$L/$n-head.json parent=$L/$n-parent.json 2>&1 | tee $L/judge-$n.txt | cut -c1-400 | head -80; TREES=head,parent node $P/lostclass2.mjs $L $n 2>&1 | tee $L/lost-$n.txt | cut -c1-400;
+            echo "== CONTROL: 09872001 as head, must be caught"; mkdir -p $L/ctl; cp $L/$n.json $L/$n-parent.json $L/ctl/; cp $L/$n-old.json $L/ctl/$n-head.json; TREES=head,parent node $P/lostclass2.mjs $L/ctl $n 2>&1 | tee $L/ctl/lost-$n.txt | cut -c1-300 | head -14; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-quick2, path: '${{ runner.temp }}/logs', retention-days: 7 }
