@@ -1,4 +1,5 @@
 use super::*;
+use super::layout_pass::{OTHER_TEXT, paragraph_marks};
 use crate::layout::PlacedFrom;
 
 mod offsets;
@@ -132,6 +133,12 @@ impl DocCore {
                         &mut dummy_stats,
                     );
                 }
+            }
+            // The container can be a text itself. The host gets its parts with it, and with each text around it.
+            let mut text = c;
+            while (*text).kind.is_text_host() && paragraph_marks(text) & OTHER_TEXT != 0 {
+                (*text).dirty |= DIRTY_TEXT;
+                text = (*text).parent;
             }
         }
         true
