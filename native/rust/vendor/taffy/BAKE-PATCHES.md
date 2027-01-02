@@ -499,3 +499,43 @@ result reaches its minimum. Fixed gaps and shares below the minimum leave it int
 
 Remove when upstream passes the fractional track cases in
 `bake-core/tests/grid_placement.rs` without this change.
+
+## 26. A grid without children has its tracks
+
+**Files:** `src/tree/taffy_tree.rs`, `src/compute/grid/mod.rs`, `src/compute/grid/track_sizing.rs`
+
+A box without children was always measured as a leaf, so a grid lost its tracks and gaps with its last child.
+`TaffyTree::is_empty_grid` lets the caller say which of these grids have no content of their own. Such a grid stays a leaf, which
+already handles `aspect-ratio`, percentages and limits, but the sum of its tracks (`empty_grid_tracks`) is its content now. With
+a ratio the content holds the height open only where the height and the minimum height are automatic.
+Percentage tracks of a grid without items no longer resolve against its minimum size. Without the function nothing changes.
+Boxes that are no grid do not ask it, and the tracks are not computed without a template or when both sizes are known already.
+
+Remove when upstream passes `a_grid_without_children_has_its_tracks` in `bake-core/tests/intrinsic_grids.rs` without this change.
+
+## 27. Flexible columns stay in the room of a grid that is as wide as its content
+
+**File:** `src/compute/grid/mod.rs`
+
+Without a width of its own a grid expanded its `fr` columns to the largest max-content contribution, also when the sum was wider
+than the room it got. The fit-content width is the room then, or the least width of the columns if that is wider (CSS Sizing 3
+§5.1). The columns are sized again without room, for their least width, and then for the final one. Only a grid with `fr` columns
+that do not fit does this.
+
+Remove when upstream passes `flexible_columns_stay_in_the_room_of_the_grid` in `bake-core/tests/intrinsic_grids.rs` without this
+change.
+
+## 28. A measured block with a known size still passes the margin of its children up
+
+**Files:** `src/compute/block.rs`, `src/tree/taffy_tree.rs`, `src/tree/traits.rs`
+
+A block that only measures itself returned at once for a child whose width and height are known. The margin that goes through the
+upper edge of that child (CSS 2.2 §8.3.1) was lost, and the block around it came out too low by this margin. The final layout of
+the child knew it and placed it lower, so the content ran out of the box. The child now computes its margins also while it is
+measured, as one with an automatic height does already. It still returns at once when no box inside has a margin that could go
+through, unless its height is 0 and margins may go through all of it. `has_margin_at_start` reads the styles of the first boxes
+for this. Each node keeps the answer until it or a box in it changes (`margin_at_start`), so each box is read once. A hidden box
+forgets it as well as its cache.
+
+Remove when upstream passes `a_margin_that_goes_through_a_box_with_a_height_makes_the_box_around_it_higher` in
+`bake-core/tests/placed_margins.rs` without this change.

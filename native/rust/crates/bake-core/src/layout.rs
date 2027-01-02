@@ -18,7 +18,7 @@ use taffy::prelude::{
 pub(crate) use device_grid::DeviceGrid;
 pub(crate) use fixed_box::{Room, Shrunk};
 pub(crate) use flex_text::flex_text_offset;
-use measure::{apply_leaf_baselines, measure_leaf_node};
+use measure::{apply_leaf_baselines, is_empty_grid, measure_leaf_node};
 pub(crate) use style_map::is_min_content_wide;
 use style_map::{justify_self_to_taffy, set_math_grid, to_taffy_style};
 
@@ -87,6 +87,7 @@ impl Default for TaffyLayout {
 impl TaffyLayout {
     pub fn new() -> Self {
         let mut tree = TaffyTree::new();
+        tree.is_empty_grid = Some(is_empty_grid);
         // Keep exact coordinates so platform hosts snap to physical pixels
         // (prevents 0.5dp hairlines from rounding out of bounds).
         tree.disable_rounding();
