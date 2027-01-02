@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'vitest';
-import { createFileLookup, diskIo, type FileLookupIo } from './file-lookup.ts';
+import { createFileLookup, diskIo, type FileLookupIo, longFolder } from './file-lookup.ts';
 
 function folder(t: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'bake-file-lookup-')));
@@ -114,6 +114,13 @@ test('a link to a file, a folder that cannot be listed and a listed name of anot
   assert.equal(lookup.isFile('/app/closed/Any.tsx'), true);
   assert.deepEqual(stats, ['/app/link.tsx', '/app/plain.tsx', '/app/closed/Any.tsx']);
   assert.equal(lookup.realpath('/app/link.tsx'), '/elsewhere/file.tsx');
+});
+
+test('only a short Windows name is replaced', (t) => {
+  const root = folder(t);
+  mkdirSync(join(root, 'really~1'));
+  const long = realpathSync.native(root);
+  for (const path of [join(long, 'really~1'), join(long, 'gone~1'), long, '.']) assert.equal(longFolder(path), path);
 });
 
 test('a folder is listed once and a file is asked for its link once, however many names are tried', (t) => {
