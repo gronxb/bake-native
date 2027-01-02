@@ -357,11 +357,11 @@ function wide() { return 'wide'; }`);
       created,
       /Instead: visible text or aria-label/,
     ],
-    // A value that the build reads is refused where it is written, before anything is created.
+    // A value that the build reads is refused at the start of its style object, before anything is created.
     [
       '<Row style={{ marginTop: "wide" }}><bake-text>Ready</bake-text></Row>',
       'css-value',
-      [2, 5],
+      [2, 44],
       /`margin-top: wide` is not supported on native targets.* An object in the `style` of a component is checked as CSS/,
     ],
     // One that comes from a function is found when the element is created.
@@ -445,7 +445,7 @@ export function App() { return <Tag as="${tag}"><bake-text>Ready</bake-text></Ta
   assert.deepEqual([error.file, error.line], ['src/App.tsx', 1]);
 });
 
-test('React resolves native namespace exports and takes third-party members whose source native can run', (t) => {
+test('React resolves native namespace exports and draws a third-party member whose source native can run', (t) => {
   const { build, source } = app(t, 'react', undefined, ['radix-ui']);
   source(`import * as UI from '@bake-native/react';
 export function App() { return <UI.View><UI.Text>Ready</UI.Text></UI.View>; }`);
@@ -455,13 +455,19 @@ export function App() { return <UI.View><UI.Text>Ready</UI.Text></UI.View>; }`);
   source(`import { Slot } from 'radix-ui';
 export function App() { return <Slot.Root><bake-container><bake-text>Ready</bake-text></bake-container></Slot.Root>; }`);
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
-  for (const [imports, jsx] of [
-    [
-      'AlertDialog as AlertDialogPrimitive',
-      '<AlertDialogPrimitive.Root><AlertDialogPrimitive.Trigger>Ready</AlertDialogPrimitive.Trigger></AlertDialogPrimitive.Root>',
-    ],
-    ['Dialog', '<Dialog.Root><Dialog.Trigger>Ready</Dialog.Trigger></Dialog.Root>'],
-  ]) {
+});
+
+// A refused build looks for every error, so it takes as long as one that passes: one build for each test.
+for (const [name, imports, jsx] of [
+  [
+    'AlertDialog',
+    'AlertDialog as AlertDialogPrimitive',
+    '<AlertDialogPrimitive.Root><AlertDialogPrimitive.Trigger>Ready</AlertDialogPrimitive.Trigger></AlertDialogPrimitive.Root>',
+  ],
+  ['Dialog', 'Dialog', '<Dialog.Root><Dialog.Trigger>Ready</Dialog.Trigger></Dialog.Root>'],
+]) {
+  test(`React refuses the third-party ${name} in the package's own source, which native cannot run`, (t) => {
+    const { build, source } = app(t, 'react', undefined, ['radix-ui']);
     source(`import { ${imports} } from 'radix-ui';\nexport function App() { return ${jsx}; }`);
     const result = build('ios');
     assert.equal(result.ok, false, imports);
@@ -469,7 +475,11 @@ export function App() { return <Slot.Root><bake-container><bake-text>Ready</bake
       result.errors.every((e) => e.file.includes('node_modules/')),
       imports,
     );
-  }
+  });
+}
+
+test('React reports a third-party member that is picked at run time in the package, and nothing in the app', (t) => {
+  const { build, source } = app(t, 'react', undefined, ['radix-ui']);
   source(`import { Dialog } from 'radix-ui';
 function Dynamic({ part }: { part: 'Trigger' }) { const Element = Dialog[part]; return <Element>Ready</Element>; }
 export function App() { return <Dynamic part="Trigger" />; }`);
