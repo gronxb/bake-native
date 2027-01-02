@@ -253,11 +253,11 @@ impl DocCore {
 }
 
 /// The host gets another text when a part of the paragraph has one of these.
-pub(super) const OTHER_TEXT: u16 = DIRTY_TEXT | DIRTY_CHILDREN;
+const OTHER_TEXT: u16 = DIRTY_TEXT | DIRTY_CHILDREN;
 
 /// The marks of a paragraph and its parts. A part with parts of its own is a paragraph too, and has their marks by now.
 /// A hidden part is not in the text, and keeps its marks until it shows. Its new `display` marks the node around it.
-pub(super) unsafe fn paragraph_marks(node: *const Node) -> u16 {
+unsafe fn paragraph_marks(node: *const Node) -> u16 {
     let shown = (*node).children.iter().filter(|&&part| (*part).computed.display != DISPLAY_NONE);
     shown.fold((*node).dirty, |marks, &part| marks | (*part).dirty)
 }

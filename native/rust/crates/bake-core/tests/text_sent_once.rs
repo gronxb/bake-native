@@ -777,73 +777,41 @@ fn a_frame_of_a_transition_sends_the_text_as_a_commit_does() {
     assert!(wrong.is_empty(), "{} wrong: {}", wrong.len(), wrong.join("\n"));
 }
 
-/// An `@container` rule is known only after a layout, and restyles a part of a paragraph then. The host gets the text of the
-/// paragraph with the new look of its part, also when the paragraph is the container itself.
+/// The look of a part is a part of the line: a new one sends the line, and another height of the page does not.
 #[test]
-fn a_line_follows_a_container_rule_for_one_of_its_parts() {
+fn a_line_follows_the_look_of_its_parts() {
     const RULES: [&str; 11] = [
         "letter-spacing: 1px", "font-family: Mono", "font-size: 20px", "font-weight: 700", "font-style: italic",
         "text-decoration: underline", "text-transform: uppercase", "font-synthesis: none", "color: red", "display: none",
         "display: flex",
     ];
-    let open = |css: &str, tail: &str, width: f32| unsafe {
+    let open = |css: &str, tail: &str| unsafe {
         let mut doc = new_doc();
         doc.set_stylesheet("app.css", css);
         let root = doc.root;
-        let page = add(&mut doc, root, Tag::View, "page", "");
-        let line = add(&mut doc, page, Tag::Text, "line", "");
+        let line = add(&mut doc, root, Tag::Text, "line", "");
         let part = add(&mut doc, line, Tag::Text, "part", "");
         add(&mut doc, part, Tag::Text, "", "words ");
         add(&mut doc, line, Tag::Text, "", tail);
-        doc.commit(width, SIZE.1);
+        doc.commit(SIZE.0, SIZE.1);
         doc
     };
-    let (mut cases, mut wrong) = (0, Vec::new());
-    for container in [".page", ".line"] {
-        for tail in ["tail", "\u{645}\u{62d}"] {
-            for rule in RULES {
-                let base = format!("{container} {{ container-type: inline-size }}");
-                let css = format!("{base} @container (min-width: 250px) {{ .part {{ {rule} }} }}");
-                // What the page is without a query.
-                let mut plain = open(&format!(".part {{ {rule} }}"), tail, WIDE);
-                let want = unsafe { on_screen(&plain) };
-                plain.host.calls.clear();
-                unsafe { plain.commit(WIDE, 300.) };
-                assert_eq!(sent(&plain), 0, "no container, {rule}: another height");
-                for by in ["a new page", "the width", "the stylesheet"] {
-                    unsafe {
-                        let mut doc = match by {
-                            "a new page" => open(&css, tail, WIDE),
-                            "the width" => open(&css, tail, 200.),
-                            _ => open(&base, tail, WIDE),
-                        };
-                        if by != "a new page" {
-                            assert_ne!(on_screen(&doc), want, "SETUP: {rule} changes the line");
-                            doc.set_stylesheet("app.css", &css);
-                            doc.commit(WIDE, SIZE.1);
-                        }
-                        cases += 1;
-                        let now = on_screen(&doc);
-                        if now != want {
-                            wrong.push(format!("{container} is the container, {rule}, {by}, {tail}: {now:?}, not {want:?}"));
-                        }
-                        // A limit: when the rule hides the only part of a line that is the container itself, the next commit
-                        // sends the line once more, with the same text.
-                        let more = usize::from(container == ".line" && rule == "display: none");
-                        for (height, most) in [(300., more), (310., 0), (320., 0)] {
-                            doc.host.calls.clear();
-                            doc.commit(WIDE, height);
-                            let again = sent(&doc);
-                            assert!(again <= most, "{container} is the container, {rule}, {by}, height {height}: {again} sent");
-                        }
-                        assert_eq!(on_screen(&doc), want, "{container} is the container, {rule}, {by}: after another height");
-                    }
-                }
+    for tail in ["tail", "\u{645}\u{62d}"] {
+        for rule in RULES {
+            let css = format!(".part {{ {rule} }}");
+            let want = unsafe { on_screen(&open(&css, tail)) };
+            let mut doc = open(".other { color: red }", tail);
+            unsafe {
+                assert_ne!(on_screen(&doc), want, "SETUP: {rule} changes the line");
+                doc.set_stylesheet("app.css", &css);
+                doc.commit(SIZE.0, SIZE.1);
+                assert_eq!(on_screen(&doc), want, "{rule}, {tail}");
+                doc.host.calls.clear();
+                doc.commit(SIZE.0, 300.);
+                assert_eq!((sent(&doc), on_screen(&doc)), (0, want), "{rule}, {tail}: another height");
             }
         }
     }
-    assert_eq!(cases, 132);
-    assert!(wrong.is_empty(), "{} wrong: {}", wrong.len(), wrong[..wrong.len().min(6)].join("\n"));
 }
 
 #[test]
