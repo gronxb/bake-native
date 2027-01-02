@@ -1,0 +1,11 @@
+import { createRequire } from 'node:module'; const { chromium } = createRequire(process.env.PWREQ)('playwright-core');
+const b = await chromium.launch({ headless: true, executablePath: process.env.CHROME }); console.log('Chromium', b.version()); const pg = await b.newPage(), c = await pg.context().newCDPSession(pg); await c.send('Accessibility.enable');
+const ax = async (sel) => { const { root } = await c.send('DOM.getDocument'); const { nodeId } = await c.send('DOM.querySelector', { nodeId: root.nodeId, selector: sel }); const { nodes } = await c.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false }); return nodes[0]; };
+for (const [by, error, invalid, hide] of [['e','e',true,''],['box','in',true,''],['h','e',true,''],['in','box',true,''],['h e','e',true,''],['e','e h',true,''],['','e',true,''],['e','e',false,''],['e','e',true,'e'],['box','in',true,'in'],['box','in',true,'box'],['gone','e',true,'']]) {
+  const g = (id) => (id === hide ? ' style=display:none' : ''); await pg.setContent(`<p id=h>help</p><p id=e${g('e')}>bad</p><p id=box${g('box')}><span>out </span><span id=in${g('in')}>inner</span></p><input id=f aria-label=F ${by ? `aria-describedby="${by}"` : ''} aria-errormessage="${error}" ${invalid ? 'aria-invalid=true' : ''}>`);
+  const n = await ax('#f'); console.log(`DESC describedby=${JSON.stringify(by)} errormessage=${JSON.stringify(error)} invalid=${invalid} hidden=${JSON.stringify(hide)}:`, JSON.stringify(n.description?.value ?? '')); }
+// Page 7010021: a text with its own word, named by a field.
+for (const role of ['group', 'button', 'heading', '']) for (const pseudo of ['after', 'before', '']) for (const value of ['w', 'v', null]) for (const label of [null, 'L']) for (const own of ['w', 'x']) {
+  await pg.setContent(`<style>.s::after{content:"${pseudo === 'after' ? '!' : ''}"}.s::before{content:"${pseudo === 'before' ? 'B' : ''}"}</style><input id=c ${value === null ? '' : `value=${value}`} ${label ? `aria-label=${label}` : ''}><span id=t class=s ${role ? `role=${role}` : ''} aria-labelledby=c>${own}</span>`);
+  const n = await ax('#t'); console.log('FIELD', JSON.stringify({ role, pseudo, value, label, own }), JSON.stringify(n.name?.value ?? null)); }
+await b.close();
