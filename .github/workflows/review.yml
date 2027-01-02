@@ -1,0 +1,61 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-13a']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  apps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '09872001d499a8328b2ec0c424b925eea00c1a97', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '6cc2037dae04fd1d501dca7fa64789a77924809d', path: old, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, the CSS checker of each side where the command finds it, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '09872001d499a8328b2ec0c424b925eea00c1a97'; test "$(git -C parent rev-parse HEAD)" = '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'; test "$(git -C old rev-parse HEAD)" = '6cc2037dae04fd1d501dca7fa64789a77924809d'; git -C head update-ref refs/remotes/origin/main '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m; echo "BAKE_CSS_LINT=[$BAKE_CSS_LINT]"
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent old; do git -C $d rev-parse HEAD 'HEAD^{tree}'; (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; (cd $d; cargo build --locked --release --manifest-path $PWD/native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1); done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Rules, and the tests on each product
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; NEW="packages/cli/test/every-error.test.ts packages/cli/src/build-errors.test.ts packages/cli/src/dev/round.test.ts packages/cli/test/web-support.test.ts packages/cli/test/intrinsic-tags.test.ts packages/cli/src/file-lookup.test.ts tests/built-in-views/built-in-views.test.ts tests/fail-closed/renderer-rules.test.ts packages/react/compiler/output-folder.test.ts packages/react/compiler/chunk-sources.test.ts"
+          (cd head; node tools/check.ts --base 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b --only js-build,typecheck --no-cache --keep-going > $L/typecheck.log 2>&1; echo "typecheck exit $?"; node tools/check-changeset.ts --base 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b; echo "changeset exit $?"; node tools/check-repo-rules.ts; echo "repo-rules exit $?"; node tools/ci-tests-cli.ts check; echo "ci-tests-cli exit $?"; git status --short | head)
+          F="packages/cli/test/every-error.test.ts packages/cli/src/build-errors.test.ts packages/cli/src/dev/round.test.ts packages/cli/test/intrinsic-tags.test.ts packages/cli/src/file-lookup.test.ts packages/cli/src/file-lookup.ts tests/built-in-views tests/fail-closed"
+          cp -r parent pt; cp -r old ot; for s in pt ot; do (cd head && tar cf - $F) | tar xf - -C $s; done
+          for s in head pt ot; do (cd $s; timeout 1500 pnpm exec vitest run --maxWorkers=1 --reporter=verbose $NEW > $L/new-$s.log 2>&1; echo "tests of the commit on $s exit $?" >> $L/new-$s.log) & done; wait; for s in head pt ot; do echo "== $s"; grep -E 'Tests  |Test Files|×|^tests of' $L/new-$s.log | cut -c1-200 | sort -u | head -70; done; rm -rf pt ot
+      - name: Every app of the repository with a .tsrx or .tsx
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          for s in head parent old; do node $P/corpus.mjs run $s $L/corpus-$s.json 0/1 > $L/corpus-$s.log 2>&1 & done; wait
+          for s in head parent old; do node $P/asmix.mjs $L/corpus-$s.json $L/cm-$s.json; done
+          node $P/corpus.mjs cmp $L/corpus-head.json $L/corpus-parent.json 2>&1 | tee $L/corpus.txt | tail -22
+          N=60 node $P/mix.mjs judge $L/cm-head.json.cases head=$L/cm-head.json parent=$L/cm-parent.json old=$L/cm-old.json 2>&1 | tee $L/corpus-lines.txt | cut -c1-500
+      - name: bake dev, the output folder, other names, fonts
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; for s in head parent old; do node $P/dev.mjs $s 2>&1 | tee $L/dev-$s.txt | cut -c1-300; node $P/out.mjs $s 2>&1 | tee $L/out-$s.txt | cut -c1-300; done
+          for s in head parent; do (LANES=2 V=1 node $P/names.mjs $s > $L/names-$s.txt 2>&1; node $P/fonts.mjs $s $L/fonts-$s.json > $L/fonts-$s.txt 2>&1) & done; wait
+          for s in head parent; do echo "== $s"; cut -c1-400 $L/names-$s.txt | tail -12; cut -c1-300 $L/fonts-$s.txt; done; diff $L/fonts-parent.json $L/fonts-head.json; true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-apps, path: '${{ runner.temp }}/logs', retention-days: 7 }
