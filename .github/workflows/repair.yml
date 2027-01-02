@@ -1,0 +1,123 @@
+# Not for main. Tests and probes of one exact commit. Nothing secret.
+name: Unchanged texts, the small change
+on:
+  push:
+    branches: [keep/1728-containers-small1]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  states:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 1dc67436ad6f4057cd3a01ca698d53624422c37a, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse HEAD)" = 1dc67436ad6f4057cd3a01ca698d53624422c37a
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          mkdir -p "$RUNNER_TEMP/logs"; { echo "W=$PWD"; echo "L=$RUNNER_TEMP/logs"; echo "P=$PWD/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+      - name: All tests of the core and of what stands on it
+        run: |
+          cd head/native/rust; set +e; cargo test --locked --no-fail-fast --profile unit-perf -p bake-core -p bake-css -p bake-abi -p bake-host-android -p bake-services -p bake-wasm --features bake-core/url-ffi > "$L/all.log" 2>&1; e=$?
+          grep -E "^error|^warning|FAILED|panicked" -A12 "$L/all.log" | cut -c1-900 | head -240; grep "^test result" "$L/all.log" | awk '{p+=$4; f+=$6} END {print "ALL passed", p, "failed", f}'; exit $e
+      - name: The new tests on the parent
+        if: ${{ !cancelled() }}
+        run: |
+          cp -r parent red; for x in text_sent_once text_follows_its_box motion_end_of_a_gone_box; do cp head/native/rust/crates/bake-core/tests/$x.rs red/native/rust/crates/bake-core/tests/; (cd red/native/rust; CARGO_TARGET_DIR="$T/t-parent" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-fail-fast --test $x 2>&1 | grep -E "^error|^test |signal|wrong|panicked" | cut -c1-260 | sed "s/^/PARENT /") || true; done
+      - name: Build the comparison
+        if: ${{ !cancelled() }}
+        run: |
+          for d in head parent; do cp $P/{rv_seq,rv_row}.rs $d/native/rust/crates/bake-core/tests/; (cd $d/native/rust; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq --test rv_row 2>&1 | grep -E "^error" -A12 || true); for x in seq row; do cp "$(find "$T/t-$d" -type f -perm -u+x -name "rv_$x-*" ! -name '*.d' | head -1)" "$T/$x-$d"; sha256sum "$T/$x-$d"; done; done; ! cmp -s "$T/seq-head" "$T/seq-parent"
+          "$T/seq-head" --exact rv_compare --nocapture 2>&1 | grep -E "COMPARE|panicked|test result" -A3
+      - name: The row that stopped the last run, and all of its set
+        if: ${{ !cancelled() }}
+        run: |
+          sed -n 875p $P/rows.txt | tee one.txt; for d in parent head; do echo "== $d, row 874 alone"; RV_ROWS="$PWD/one.txt" "$T/row-$d" --exact rv_row --nocapture 2>&1 | tail -20; RV_ROWS="$P/rows.txt" "$T/row-$d" --exact rv_row --nocapture > "$L/row-$d.txt" 2>&1 || true; grep -E "panicked" -A4 "$L/row-$d.txt" || true; echo "$d rows: $(grep -c '^ROW' "$L/row-$d.txt")"; done; echo "other widths: $(diff <(grep '^ROW' "$L/row-parent.txt") <(grep '^ROW' "$L/row-head.txt") | grep -c '^<' || true)"
+      - name: Pages without containers, after each change
+        if: ${{ !cancelled() }}
+        env: { RV_NOC: 1 }
+        run: bash $P/states.sh plain "0:60000 300000:30000 900000:50000 420000:20000 560000:20000"
+      - name: New pages without containers
+        if: ${{ !cancelled() }}
+        env: { RV_NOC: 1 }
+        run: bash $P/web.sh noc "0:60000 300000:30000 900000:50000 420000:20000 560000:20000"
+      - name: Pages with containers, after each change
+        if: ${{ !cancelled() }}
+        run: bash $P/states.sh box "0:30000 900000:20000"
+      - name: New pages with containers
+        if: ${{ !cancelled() }}
+        run: bash $P/web.sh boxes "0:30000 900000:20000"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-states, path: '${{ runner.temp }}/logs', retention-days: 7 }
+  costs:
+    env: { CARGO_PROFILE_RELEASE_STRIP: none, CARGO_PROFILE_RELEASE_DEBUG: line-tables-only, RV_NOC: 1 }
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 1dc67436ad6f4057cd3a01ca698d53624422c37a, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Build both commits as release
+        run: |
+          for d in head parent; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse HEAD)" = 1dc67436ad6f4057cd3a01ca698d53624422c37a
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          mkdir -p "$RUNNER_TEMP/logs"; { echo "W=$PWD"; echo "L=$RUNNER_TEMP/logs"; echo "P=$PWD/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+          export T="$RUNNER_TEMP"; sudo apt-get update > /dev/null 2>&1; sudo apt-get install -y valgrind > /dev/null 2>&1; valgrind --version
+          X="rv_instr rv_cost rv_mem rv_baked2 rv_screens"
+          for d in head parent; do for x in $X; do cp probes/probe/$x.rs $d/native/rust/crates/bake-core/tests/; done; (cd $d/native/rust; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --release -p bake-core --features url-ffi --no-run $(for x in $X; do echo --test $x; done) 2>&1 | grep -E "^error|^warning" -A12 || true); for x in $X; do cp "$(find "$T/t-$d" -type f -perm -u+x -name "$x-*" ! -name '*.d' | head -1)" "$T/$x-$d"; done; cp "$T/rv_instr-$d" "$T/x-$d"; done
+          for d in head parent; do b=$(RV_KIND=build "$T/x-$d" --exact rv_instr --nocapture | grep "DEBUG ASSERTIONS"); echo "BUILD $d release $b"; [ "$b" = "DEBUG ASSERTIONS false" ]; done; sha256sum "$T"/rv_*-head "$T"/rv_*-parent; ! cmp -s "$T/x-head" "$T/x-parent"
+      - name: A restored page without containers whose text changes
+        run: for d in parent head; do for v in "WRAP=1" "WRAP=0" "WRAP=1 LETTERS=1" "WRAP=0 MARGIN=1 LETTERS=1"; do echo "== $d $v"; env PLAIN=1 $v "$T/rv_baked2-$d" --nocapture | grep "BAKED" || true; done; done
+      - name: Calls to the host, without containers
+        if: ${{ !cancelled() }}
+        run: |
+          for d in parent head; do RV_COUNT=1000 "$T/rv_cost-$d" --exact rv_calls --nocapture | grep CALLS > "$L/calls-$d.txt"; done; python3 $P/tab.py "$L/calls-parent.txt" "$L/calls-head.txt"
+          paste -d'#' "$L/calls-parent.txt" "$L/calls-head.txt" | grep -E "CALLS (plain|line|holder|mixed|line with a hidden part) restored" | grep -E "first screen|same css, new key|height:|safe area|one text:|colour of the page" | sed -E 's/#CALLS[^:]*:/  ->  /; s/\| nodes restyled/nodes/g'
+      - name: Instructions
+        if: ${{ !cancelled() }}
+        run: |
+          ir() { local o; o=$(RUST_MIN_STACK=67108864 RV_KIND=$2 RV_N=$3 valgrind --main-stacksize=67108864 --max-stackframe=67108864 --tool=callgrind --callgrind-out-file=/dev/null "$T/x-$1" --exact rv_instr --test-threads 1 2>&1) || return 0; grep -q "1 passed" <<< "$o" || return 0; grep -oE 'refs: *[0-9,]+' <<< "$o" | tr -dc 0-9; }; export -f ir
+          one() { local a b; a=$(ir $1 $2 $3); b=$(ir $1 $2 $4); [ -n "$a" ] && [ -n "$b" ] && echo "$2 $1 $5 $(( (b-a)/($4-$3) ))" || echo "$2 $1 $5 NORESULT"; }; export -f one
+          for i in 1 2 3 4; do for k in firstplain300 firstplain1000 firstplain3000 firstrowbare300 firstrowbare1000 firsttrowbare300 firsttrowbare1000 firstbare1000; do for d in parent head; do echo "$d $k 1 3 $i"; done; done; for k in plain upper fixed holder line hiddenpart class boxclass display height sheet part manyparts frame deeptext deepclass deepsheet; do for d in parent head; do echo "$d $k 40 120 $i"; done; done; done > "$T/list"
+          xargs -P 4 -L 1 bash -c 'one "$@"' _ < "$T/list" > "$L/instr.txt"; awk '{s[$1,$2]+=$4; n[$1,$2]++; k[$1]=1} END {for (x in k) {p=s[x,"parent"]/n[x,"parent"]; h=s[x,"head"]/n[x,"head"]; printf "INSTR %-17s runs %d  parent %12d  head %12d  %+.2f %%  (%+d)\n",x,n[x,"head"],p,h,100*(h/p-1),h-p}}' "$L/instr.txt" | sort; ! grep NORESULT "$L/instr.txt"
+      - name: Where the two rows that grew spend it
+        if: ${{ !cancelled() }}
+        run: |
+          for k in fixed frame; do for d in parent head; do RUST_MIN_STACK=67108864 RV_KIND=$k RV_N=2000 valgrind --main-stacksize=67108864 --max-stackframe=67108864 --tool=callgrind --callgrind-out-file="$T/cg-$k-$d" "$T/x-$d" --exact rv_instr --test-threads 1 > /dev/null 2>&1; callgrind_annotate --threshold=99 "$T/cg-$k-$d" > "$L/self-$k-$d.txt"; echo "== SELF $k $d"; grep -E "^ *[0-9,]+ \(" "$L/self-$k-$d.txt" | head -30 | sed -E 's/\[[^]]*\]$//' | cut -c1-200; done; done
+      - name: Time and allocations of an ordinary commit
+        if: ${{ !cancelled() }}
+        run: for i in 1 2 3; do for d in parent head head parent; do "$T/rv_cost-$d" --exact rv_time --nocapture | grep "TIME" | grep -v containers | sed "s/^/$i $d /"; done; done | sort -k4 -s | tee "$L/time.txt"
+      - uses: pnpm/action-setup@v4
+        if: ${{ !cancelled() }}
+        with: { package_json_file: parent/package.json }
+      - name: The screens of the repository
+        if: ${{ !cancelled() }}
+        run: |
+          git clone -q parent app; cd app; git log -1 --format=%H; pnpm install --frozen-lockfile > "$L/install.log" 2>&1 || tail -20 "$L/install.log"
+          node tests/e2e/prepare.ts windows --skip-host --jobs 4 > "$L/prepare.log" 2>&1 || true; tail -15 "$L/prepare.log" | cut -c1-400
+          mkdir -p "$T/screens"; find . -name '*.baked' -not -path '*/node_modules/*' | while read -r f; do o="$T/screens/$(dirname "$f" | tr '/.' '__')"; mkdir -p "$o"; cp "$f" "$o/"; cp "$(dirname "$f")"/*.css "$o/" 2>/dev/null || true; done; echo "screens: $(find "$T/screens" -name '*.baked' | wc -l), with css: $(find "$T/screens" -name '*.css' | wc -l)"
+          for d in parent head; do RV_DIR="$T/screens" "$T/rv_screens-$d" --exact rv_screens --nocapture > "$L/screens-$d.txt" 2>&1 || tail -5 "$L/screens-$d.txt"; done; python3 $P/screens.py "$L/screens-parent.txt" "$L/screens-head.txt" | cut -c1-300 | head -150
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-costs, path: '${{ runner.temp }}/logs', retention-days: 7 }
