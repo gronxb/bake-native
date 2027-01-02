@@ -499,3 +499,77 @@ result reaches its minimum. Fixed gaps and shares below the minimum leave it int
 
 Remove when upstream passes the fractional track cases in
 `bake-core/tests/grid_placement.rs` without this change.
+
+## 26. A grid without children has its tracks
+
+**Files:** `src/tree/taffy_tree.rs`, `src/compute/grid/mod.rs`, `src/compute/grid/track_sizing.rs`,
+`src/compute/grid/types/named.rs`
+
+A box without children was always measured as a leaf, so a grid lost its tracks and gaps with its last child.
+`TaffyTree::is_empty_grid` lets the caller say which of these grids have no content of their own. Such a grid stays a leaf, which
+already handles `aspect-ratio`, percentages and limits, but the sum of its tracks (`empty_grid_tracks`) is its content now. With
+a ratio the content holds the height open only where the height and the minimum height are automatic.
+Percentage tracks of a grid without items no longer resolve against its minimum size. Without the function nothing changes.
+Boxes that are no grid do not ask it, and the tracks are not computed without a template or when both sizes are known already.
+`build_empty_grid` places nothing and reads no names, and the lists of its tracks are those of the last such grid
+(`EmptyGridTracks`), so an empty grid allocates nothing. The largest size of the grid limits the sum, as it limits the content of a
+grid with children.
+
+The tracks are not content that reaches out of the grid, so they are no part of the range of a box around it. Only a grid that
+scrolls has them in its own range (`empty_grid_overflow`), from the first to the last and with the padding after them.
+
+Remove when upstream passes `a_grid_without_children_has_its_tracks` in `bake-core/tests/intrinsic_grids.rs` without this change.
+
+## 27. Flexible columns stay in the room of a grid that is as wide as its content
+
+**Files:** `src/compute/grid/mod.rs`, `src/compute/grid/track_sizing.rs`, `src/compute/grid/lanes.rs`,
+`src/compute/grid/types/grid_item.rs`, `src/compute/flexbox.rs`
+
+Without a width of its own a grid expanded its `fr` columns to the largest max-content contribution, also when the sum was wider
+than the room it got. The fit-content width is the room then, or the least width of the columns if that is wider (CSS Sizing 3
+§5.1). The columns are sized again without room, for their least width, and then for the final one. Only a grid with `fr` columns
+that do not fit does this.
+
+The width of the grid is not known while its content is measured, and a percentage counts as `auto` then. A track such as
+`minmax(10%, 1fr)` therefore has an intrinsic minimum, so `determine_if_item_crosses_flexible_or_intrinsic_tracks` asks for the
+size too.
+
+A row that wraps and holds such a grid took the largest content of its lines. It is now as wide as its room, or as its widest item
+at its narrowest (CSS Sizing 3 §5.1), and the lines are collected once more when that is wider than the room. The padding and
+border of an item hold it open before its margin is added, so a negative margin takes from them too.
+
+Three more sizes of an item decide how wide such a grid or a column is. An item with `width: min-content` or `max-content` in a
+column has the height that it has at that width. The smallest size of a grid item counts its padding and border. Under a
+min-content constraint a `min-width` of its own takes the place of its content (`uses_limited_contribution`).
+
+With patch 26 the grid function has two callers and is no longer inlined, so each nested grid took 928 bytes more of the stack.
+`compute_grid` is therefore five functions. `build_grid` runs before the track sizes, `align_grid`, `place_items` and `finish_grid`
+after them. Only `compute_grid` is on the stack while the boxes inside are measured, and only `place_items` with it while they get
+their final layout. The code of the parts is as before.
+
+Remove when upstream passes `flexible_columns_stay_in_the_room_of_the_grid` in `bake-core/tests/intrinsic_grids.rs` without this
+change.
+
+## 28. A measured block with a known size still passes the margin of its children up
+
+**Files:** `src/compute/block.rs`, `src/compute/flexbox.rs`, `src/tree/cache.rs`, `src/tree/taffy_tree.rs`, `src/tree/traits.rs`
+
+A block that only measures itself returned at once for a child whose width and height are known. The margin that goes through the
+upper edge of that child (CSS 2.2 §8.3.1) was lost, and the block around it came out too low by this margin. The final layout of
+the child knew it and placed it lower, so the content ran out of the box. The child now computes its margins also while it is
+measured, as one with an automatic height does already. It still returns at once when no box inside has a margin that could go
+through, unless its height is 0 and margins may go through all of it. `has_margin_at_start` reads the styles of the first boxes
+for this. Each node keeps the answer until it or a box in it changes (`margin_at_start`), so each box is read once. A hidden box
+has neither an answer nor a cache entry.
+
+The last margin stays in a box whose height comes from its ratio, and in one whose content is higher than its `max-height`.
+
+A margin in percent takes from a width. A column that is as wide as its content measured its heights first and took the
+percentage from another width. It now finds its width first, when `has_percent_margin_inside` says that there is such a margin.
+Each node keeps this answer too, and only these columns are measured twice.
+
+Such a child now keeps an answer for a height of its parent, which the cache did not compare. A box whose `height`, `min-height` or
+`max-height` is in percent uses a cached answer only for the same height of the parent (`Cache::get_for`).
+
+Remove when upstream passes `a_margin_that_goes_through_a_box_with_a_height_makes_the_box_around_it_higher` in
+`bake-core/tests/placed_margins.rs` without this change.

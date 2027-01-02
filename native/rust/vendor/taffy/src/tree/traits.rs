@@ -324,6 +324,14 @@ pub trait LayoutFlexboxContainer: LayoutPartialTree {
     ///
     /// Interpreted in the container's axes (see [`LayoutPartialTree::get_core_container_style`]).
     fn get_flexbox_child_style(&self, child_node_id: NodeId) -> Self::FlexboxItemStyle<'_>;
+
+    /// Bake patch 28: what `keep_percent_margin_inside` was told of this node, when the tree keeps it until a box in it changes
+    fn percent_margin_inside(&self, _node_id: NodeId) -> Option<bool> {
+        None
+    }
+
+    /// Bake patch 28: whether an upper or lower margin in this node takes from a width that the node gives
+    fn keep_percent_margin_inside(&mut self, _node_id: NodeId, _found: bool) {}
 }
 
 #[cfg(feature = "grid")]
@@ -389,6 +397,14 @@ pub trait LayoutBlockContainer: LayoutPartialTree {
     ///
     /// Interpreted in the container's axes (see [`LayoutPartialTree::get_core_container_style`]).
     fn get_block_child_style(&self, child_node_id: NodeId) -> Self::BlockItemStyle<'_>;
+
+    /// Bake patch 28: what `keep_margin_at_start` was told of this node, when the tree keeps it until a box in it changes
+    fn margin_at_start(&self, _node_id: NodeId) -> Option<bool> {
+        None
+    }
+
+    /// Bake patch 28: whether a margin may go through the upper edge of this node
+    fn keep_margin_at_start(&mut self, _node_id: NodeId, _found: bool) {}
 
     /// Bake patch 21: the emptied item lists of earlier blocks, when the tree keeps them
     fn block_item_lists(&mut self) -> Option<&mut crate::compute::BlockItemLists> {

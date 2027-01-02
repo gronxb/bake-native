@@ -18,7 +18,7 @@ use crate::util::MaybeMath;
 use crate::util::debug::debug_log;
 use crate::util::sys::{Vec, f32_max, f32_min, new_vec_with_capacity};
 use crate::util::{MaybeResolve, ResolveOrZero};
-use crate::{BoxGenerationMode, BoxSizing, Dimension, Direction, RequestedAxis};
+use crate::{BoxGenerationMode, BoxSizing, CompactLength, Dimension, Direction, RequestedAxis};
 
 use super::common::alignment::apply_alignment_fallback;
 #[cfg(feature = "content_size")]
@@ -409,6 +409,33 @@ pub fn compute_flexbox_layout(
     output
 }
 
+/// BAKE patch 28: whether an upper or lower margin in this box is a part of a width that the box gives. It reads styles only, of
+/// each box once until it changes.
+fn has_percent_margin_inside(tree: &mut impl LayoutFlexboxContainer, node: NodeId) -> bool {
+    if let Some(known) = tree.percent_margin_inside(node) {
+        return known;
+    }
+    let mut found = false;
+    for index in 0..tree.child_count(node) {
+        let child = tree.get_child_id(node, index);
+        let style = tree.get_flexbox_child_style(child);
+        if style.box_generation_mode() == BoxGenerationMode::None || style.position().is_out_of_flow() {
+            continue;
+        }
+        let margin = style.margin();
+        let has_own_width = style.size().width.tag() == CompactLength::LENGTH_TAG;
+        drop(style);
+        found = margin.top.into_raw().uses_percentage()
+            || margin.bottom.into_raw().uses_percentage()
+            || !has_own_width && has_percent_margin_inside(tree, child);
+        if found {
+            break;
+        }
+    }
+    tree.keep_percent_margin_inside(node, found);
+    found
+}
+
 /// Compute a preliminary size for an item
 fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inputs: LayoutInput) -> LayoutOutput {
     let LayoutInput { known_dimensions, parent_size, available_space, run_mode, .. } = inputs;
@@ -426,6 +453,19 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
     // from its own style and the available space.
     if tree.child_count(node) == 0 {
         return compute_empty_container_layout(tree, inputs, constants);
+    }
+
+    // BAKE patch 28: the heights in a column come before its width, but a margin in percent needs the width first.
+    if constants.is_column
+        && !constants.is_wrap
+        && known_dimensions.width.is_none()
+        && inputs.axis != RequestedAxis::Horizontal
+        && has_percent_margin_inside(tree, node)
+    {
+        let measure = LayoutInput { run_mode: RunMode::ComputeSize, axis: RequestedAxis::Horizontal, ..inputs };
+        let width = compute_preliminary(tree, node, measure).size.width;
+        let known_dimensions = Size { width: Some(width), ..known_dimensions };
+        return compute_preliminary(tree, node, LayoutInput { known_dimensions, ..inputs });
     }
 
     // 9. Flex Layout Algorithm
@@ -491,6 +531,15 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
             .maybe_resolve(inner_container_size, |val, basis| tree.calc(val, basis))
             .unwrap_or(0.0);
         constants.gap.set_main(constants.dir, new_gap);
+
+        // A row that had to become wider than the available width holds more on a line than was collected above.
+        let used_main_size = constants.inner_container_size.main(constants.dir);
+        let is_wider = available_space.main(constants.dir).into_option().is_some_and(|room| used_main_size > room);
+        if constants.is_row && flex_lines.len() > 1 && is_wider {
+            drop(flex_lines);
+            let used_space = available_space.with_main(constants.dir, AvailableSpace::Definite(used_main_size));
+            flex_lines = collect_flex_lines(&constants, used_space, &mut flex_items);
+        }
     }
 
     // If only the container's main size has been requested then we are done, as nothing below changes it. This
@@ -1097,7 +1146,13 @@ fn determine_flex_base_size(
         let child_max_cross = transferred_max_size.cross(dir);
 
         // Clamp available space by min- and max- size
-        let cross_axis_available_space: AvailableSpace = match available_space.cross(dir) {
+        // BAKE patch 27: a column item that is as wide as its content has the height that it has at that width.
+        let keyword_cross_space = match child.size_style.width.tag() {
+            CompactLength::MIN_CONTENT_TAG if !dir.is_row() => Some(AvailableSpace::MinContent),
+            CompactLength::MAX_CONTENT_TAG if !dir.is_row() => Some(AvailableSpace::MaxContent),
+            _ => None,
+        };
+        let cross_axis_available_space: AvailableSpace = match keyword_cross_space.unwrap_or(available_space.cross(dir)) {
             AvailableSpace::Definite(val) => AvailableSpace::Definite(
                 (constants.divided_cross_space(cross_axis_parent_size.unwrap_or(val))
                     - child.margin.cross_axis_sum(dir))
@@ -1126,6 +1181,7 @@ fn determine_flex_base_size(
                 ckd.cross(dir).maybe_clamp(transferred_min_size.cross(dir), transferred_max_size.cross(dir)),
             );
             if child.align_self == AlignSelf::STRETCH
+                && keyword_cross_space.is_none()
                 && !child.margin_is_auto.cross_start(constants.dir)
                 && !child.margin_is_auto.cross_end(constants.dir)
                 && ckd.cross(dir).is_none()
@@ -1616,9 +1672,8 @@ fn determine_container_main_size(
                 let main_axis_gap = constants.gap.main(constants.dir);
                 let item_main_length = |child: &FlexItem| {
                     let padding_border_sum = (child.padding + child.border).main_axis_sum(constants.dir);
-                    (child.flex_basis.maybe_max(child.min_size.main(constants.dir))
-                        + child.margin.main_axis_sum(constants.dir))
-                    .max(padding_border_sum)
+                    child.flex_basis.maybe_max(child.min_size.main(constants.dir)).max(padding_border_sum)
+                        + child.margin.main_axis_sum(constants.dir)
                 };
                 let longest_line_length: f32 = lines
                     .iter()
@@ -1666,7 +1721,21 @@ fn determine_container_main_size(
                     return f32_max(size, f32_min(max_content_size, main_axis_available_space));
                 }
 
-                if lines.len() > 1 {
+                if lines.len() > 1 && constants.is_row {
+                    // More than one line: the items together want more than the available width. The
+                    // container then takes this width, but never less than its widest item needs at least
+                    // (fit-content, where the min-content size of a wrapping row is its widest item).
+                    let widest_item = lines
+                        .iter()
+                        .flat_map(|line| line.items.iter())
+                        .map(|child| {
+                            let padding_border_sum = (child.padding + child.border).main_axis_sum(constants.dir);
+                            child.fit_content_min_main_size.max(padding_border_sum)
+                                + child.margin.main_axis_sum(constants.dir)
+                        })
+                        .fold(0.0, f32_max);
+                    f32_max(widest_item, main_axis_available_space) + main_content_box_inset
+                } else if lines.len() > 1 {
                     f32_max(size, main_axis_available_space)
                 } else if constants.is_row {
                     // A single-line row container sized against a definite available width (e.g. a
@@ -1722,9 +1791,8 @@ fn determine_container_main_size(
                             .iter()
                             .map(|child| {
                                 let padding_border_sum = (child.padding + child.border).main_axis_sum(constants.dir);
-                                (child.flex_basis.maybe_max(child.min_size.main(constants.dir))
-                                    + child.margin.main_axis_sum(constants.dir))
-                                .max(padding_border_sum)
+                                child.flex_basis.maybe_max(child.min_size.main(constants.dir)).max(padding_border_sum)
+                                    + child.margin.main_axis_sum(constants.dir)
                             })
                             .sum::<f32>();
                         total_target_size + line_main_axis_gap
