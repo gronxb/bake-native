@@ -62,7 +62,7 @@ function app(): string {
   mkdirSync(join(root, 'src'));
   writeFileSync(
     join(root, 'src/App.tsx'),
-    `import './styles.css';\nexport default function App() { return <view className="app" />; }`,
+    `import './styles.css';\nexport default function App() { return <view className="app"><text>App</text></view>; }`,
   );
   writeFileSync(join(root, 'src/styles.css'), STYLES);
   for (const name of [...names.native, ...names.web]) copyFileSync(FONT, join(root, `src/${name}.ttf`));

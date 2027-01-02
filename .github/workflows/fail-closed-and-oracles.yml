@@ -38,6 +38,7 @@ jobs:
           workspaces: native/rust -> target/tools
           shared-key: ci-js-rules-tools
           save-if: false
+      - uses: ./.github/actions/css-checker
 
       - name: Build JS workspace packages
         run: pnpm build
