@@ -1,0 +1,53 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-15p']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '516be8733946ef0261a0421193f495e0f69f0ff7', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '09872001d499a8328b2ec0c424b925eea00c1a97', path: old, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, the CSS checker of each side where the command finds it, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '516be8733946ef0261a0421193f495e0f69f0ff7'; test "$(git -C parent rev-parse HEAD)" = '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'; git -C head update-ref refs/remotes/origin/main '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m; echo "BAKE_CSS_LINT=[$BAKE_CSS_LINT]"
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent old; do git -C $d rev-parse HEAD 'HEAD^{tree}'; (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; (cd $d; cargo build --locked --release --manifest-path $PWD/native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1); done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: 183 pair apps, 83 extra apps, 12 ref runs
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; go() { n=$1; cp $RB/$n.json $L/; for s in head parent old; do V=1 STEP=12 node $P/run.mjs $s $RB/$n.json $L/$n-$s.json 2>&1 | sed -u "s/^/$n $s /" | tee $L/$n-$s.log & done; wait; }
+          node $P/both.mjs gen $RB/both.json; node $P/extra.mjs gen $RB/extra.json; cp $P/ref12.json $RB/ref12.json
+          go both; echo "== both, whole report"; N=40 node $P/both.mjs judge $L/both.json parent=$L/both-parent.json head=$L/both-head.json 2>&1 | tee $L/judge-both.txt | cut -c1-300; echo "== both, each target"; BY_TARGET=1 N=40 node $P/both.mjs judge $L/both.json parent=$L/both-parent.json head=$L/both-head.json 2>&1 | tee $L/judge-both-t.txt | cut -c1-300
+          echo "== CONTROL: 09872001 as head, must be caught"; mkdir -p $L/ctl; node $P/both.mjs judge $L/both.json parent=$L/both-parent.json head=$L/both-old.json 2>&1 | tee $L/ctl/both.txt | grep -E 'LOST|^lost'
+          go extra; echo "== extra"; node $P/extra.mjs judge $L/extra.json parent=$L/extra-parent.json head=$L/extra-head.json 2>&1 | tee $L/judge-extra.txt | cut -c1-300
+          go ref12; echo "== ref12"; node $P/refrows.mjs $L/ref12.json parent=$L/ref12-parent.json head=$L/ref12-head.json 2>&1 | tee $L/judge-ref12.txt
+      - name: 20 apps with two errors that look alike, each said once, 09872001 is the control
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; go() { n=$1; cp $RB/$n.json $L/; for s in head parent old; do V=1 STEP=12 node $P/run.mjs $s $RB/$n.json $L/$n-$s.json 2>&1 | sed -u "s/^/$n $s /" | tee $L/$n-$s.log & done; wait; }
+          cp $P/pairs2.json $RB/; go pairs2; node $P/want.mjs $L/pairs2.json head=$L/pairs2-head.json old=$L/pairs2-old.json parent=$L/pairs2-parent.json 2>&1 | tee $L/judge-pairs2.txt | cut -c1-300
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-pair7, path: '${{ runner.temp }}/logs', retention-days: 7 }
