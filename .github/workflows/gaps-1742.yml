@@ -1,0 +1,50 @@
+name: Gaps of 1742 (temporary)
+on:
+  push:
+    branches: ['keep/1742-gaps-*']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+jobs:
+  gaps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        file: [web-overlay, web-tab-order]
+        shard: [1, 2, 3, 4, 5]
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - run: pnpm build
+      - name: Judge
+        run: |
+          n=$([ ${{ matrix.file }} = web-overlay ] && echo 334 || echo 366)
+          node node_modules/@tanstack/oracles/oracle-gaps/index.mjs --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/core/src/${{ matrix.file }}.js --contexts 4 --no-store --only "$(node tools/gap-shard.mjs ${{ matrix.file }} $n ${{ matrix.shard }} 5)"
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2ad998d3b9d27856c3e11a43ef40a019270b6c67
+          fetch-depth: 0
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - run: pnpm build
+      - run: pnpm --filter @bake-native/e2e-tests exec playwright install --with-deps chromium
+      - if: always()
+        run: pnpm exec vitest run packages/core packages/react packages/octane
+      - if: always()
+        run: pnpm exec vitest run tests/e2e/layers-web tests/e2e/element-api
+      - if: always()
+        run: node tools/check.ts --base 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b --only rules,typecheck,names,host-coupling,deps --keep-going
