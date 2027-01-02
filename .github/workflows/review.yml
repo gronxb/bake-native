@@ -1,0 +1,50 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-18k']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  perf:
+    strategy: { fail-fast: false, matrix: { part: ['ios', 'web-ios-android-mac-windows', 'test'] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { PART_ID: '${{ matrix.part }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '4ad04cc6245d74418f5ee3014f592671f6a043b6', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '4ad04cc6245d74418f5ee3014f592671f6a043b6'
+          test "$(git -C parent rev-parse HEAD)" = '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'
+          git -C head update-ref refs/remotes/origin/main '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc
+          rustup toolchain install stable --profile minimal && rustup default stable
+          (cd head && pnpm install --frozen-lockfile > $L/install-head.log 2>&1 && pnpm build > $L/js-head.log 2>&1) || { tail -30 $L/js-head.log $L/install-head.log; exit 1; }
+          (cd parent && pnpm install --frozen-lockfile > $L/install-parent.log 2>&1 && pnpm build > $L/js-parent.log 2>&1) || { tail -30 $L/js-parent.log $L/install-parent.log; exit 1; }
+          (cd head; cargo build --locked --release --manifest-path "$PWD/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          (cd parent; cargo build --locked --release --manifest-path "$PWD/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"; cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Time of apps without errors, and of one test, in turn
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; mkdir -p lintn; export REAL_LINT=$(find $PWD/head/native/rust/target -path "*release/bake-css-lint" -type f | head -1)
+          if [ $PART_ID != test ]; then echo '["examples/tabs","examples/tabs/react","examples/showcase","examples/showcase/react"]' > apps.json
+          node $P/lintn.mjs warm 1 check ${PART_ID//-/,} parent,head apps.json > /dev/null 2>&1; node $P/lintn.mjs time 1 check ${PART_ID//-/,} parent,head apps.json 5 2>&1 | tee $L/time.txt; cp lintn/*.json $L/; exit 0; fi
+          for k in 0 1 2 3 4 5; do [ $((k%2)) = 0 ] && O="parent head" || O="head parent"; for s in $O; do (cd $s; pnpm exec vitest run --maxWorkers=1 --reporter=verbose -t 'React resolves native namespace exports' tests/fail-closed/renderer-rules.test.ts 2>&1 | grep -E '(✓|×).*React resolves' | sed "s/^/$k $s /"); done; done | tee $L/test.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'perf-${{ matrix.part }}', path: '${{ runner.temp }}/logs', retention-days: 7 }
