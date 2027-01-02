@@ -37,3 +37,19 @@ test('an error without a list is printed, and is no finding', () => {
   assert.deepEqual(errorLines(new Error('no such file')), ['error: no such file']);
   assert.deepEqual(failureResult(new Error('no such file'), 1).errors, []);
 });
+
+test('with whole names, lines are equal only for the same words about the same place', () => {
+  const nameOf = (file: string) => file.replace('/app/', '');
+  const at = (file: string, line?: number, message = 'no') => ({ id: file, message, loc: line && { line, column: 4 } });
+  const line = (error: any) => errorLines({ errors: [error] }, nameOf)[0];
+  assert.equal(line(at('/app/src/B.tsrx?raw', 3)), 'src/B.tsrx:3:5: error: no');
+  assert.equal(line(at('/app/src/B.tsrx', 3)), line(at('src/B.tsrx', 3)));
+  const others = [
+    at('/app/B.tsrx', 3),
+    at('/app/src/B.tsrx', 4),
+    at('/app/src/B.tsrx', 3, 'not'),
+    at('/app/src/B.tsrx'),
+  ];
+  for (const other of [...others, new Error('no')]) assert.notEqual(line(other), line(at('/app/src/B.tsrx', 3)));
+  assert.deepEqual(errorLines(at('/app/src/B.tsrx', 3)), ['B.tsrx:3:5: error: no']);
+});

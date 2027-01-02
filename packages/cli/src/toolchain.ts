@@ -24,6 +24,10 @@ export const NATIVE_RENDERER = {
   capabilities: ['scoped-styles', 'visibility', 'class-name-alias', 'signal-bindings'],
 };
 
+/** Compiles a file for a native target, without the bundler. */
+export const nativePlan = (compile: (...args: any[]) => any) => (code: string, id: string) =>
+  compile(code, id, { mode: 'client', hmr: false, renderer: { id: 'native', ...NATIVE_RENDERER } });
+
 /** hermesc: $BAKE_HERMESC, else this host's @bake-native/toolchain-<platform>-<arch> package (the optional
  *  dependency an npm install brings), else bin/hermesc (`pnpm hermes` on macOS) or windows/x64/hermesc.exe
  *  (`pnpm hermes` on Windows) under $BAKE_HERMES_ARTIFACTS, then under the monorepo's

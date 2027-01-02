@@ -37,6 +37,8 @@ import { reporter, terminalColor } from './terminal.ts';
 import { printReport } from './build-report.ts';
 import { updateCheckLines } from './update-check-line.ts';
 import { errorLines, failureResult } from './build-errors.ts';
+import { projectError } from './app-source.ts';
+import { namesIn } from './build-checks.ts';
 import type { TypecheckResult } from './typecheck-pass.ts';
 import { buildWeb } from './build-web.ts';
 import { webModules } from './web-modules.ts';
@@ -306,11 +308,10 @@ export async function packageCommand(opts: Record<string, any>): Promise<void> {
   const packages = (opts.appPackages = Object.fromEntries(
     opts.targets.map((target: string) => [
       target,
-      resolveAppPackageConfig(
-        opts.root,
-        absentModules(opts.root, target),
-        { appId: opts.appIds?.(target) ?? opts.defaultAppId, name: opts.name },
-      ),
+      resolveAppPackageConfig(opts.root, absentModules(opts.root, target), {
+        appId: opts.appIds?.(target) ?? opts.defaultAppId,
+        name: opts.name,
+      }),
     ]),
   ));
   const ui = reporter(opts.json);
@@ -382,6 +383,8 @@ export interface Preflight {
   opts: Record<string, any>;
   tools: BuildTools;
   gen: string;
+  /** Why the first screen of an Octane app does not compile alone. A target that compiles the file says the same. */
+  firstScreenError?: any;
 }
 
 /**
@@ -565,6 +568,7 @@ export async function preflight(opts: Record<string, any>, cached?: Preflight | 
   }
 
   // Universal compile of App.tsrx alone, for diagnostics / the inspector.
+  let firstScreenError: any;
   if (opts.renderer === 'octane') {
     const defaultScreenEntry = opts.screens?.entries?.find(
       (s: any) => s.name === opts.screens.defaultScreen && s.entry?.endsWith('.tsrx'),
@@ -584,19 +588,24 @@ export async function preflight(opts: Record<string, any>, cached?: Preflight | 
         for (const d of res.diagnostics ?? [])
           report.diagnostics.push(`${basename(file)}: ${d.severity ?? 'warning'}: ${d.message}`);
       } catch (e: any) {
-        report.diagnostics.push(...errorLines(e));
+        firstScreenError = projectError(Object.assign(e, { id: e.rule ? e.id : (e.id ?? file) }), opts.root);
       }
   }
-  return { report, opts, tools, gen };
+  return { report, opts, tools, gen, firstScreenError };
 }
 
-/** Builds every target of `opts`; returns the report (ok, per-target results, diagnostics). */
+/**
+ * Builds every target of `opts`; returns the report (ok, per-target results, diagnostics). `said` has the errors that
+ * were shown before, and gets those of the failed targets, as lines with whole names.
+ */
 export async function buildTargets(
   input: Record<string, any>,
   update?: (message: string) => void,
+  said = new Set<string>(),
 ): Promise<BuildReport> {
-  const { report, opts, tools, gen } = await preflight(input);
+  const { report, opts, tools, gen, firstScreenError } = await preflight(input);
   if (!report.ok) return report;
+  const nameOf = namesIn(opts.root);
 
   update?.((opts.checkOnly ? 'Checking ' : 'Bundling ') + opts.targets.join(', '));
   // The previous release stays usable until every requested target and locale has passed.
@@ -623,6 +632,7 @@ export async function buildTargets(
           report.targets[target] = { ok: true, ms: performance.now() - t0, ...r };
         } catch (e: any) {
           report.ok = false;
+          for (const line of errorLines(e, nameOf)) said.add(line);
           const failed = failureResult(e, performance.now() - t0);
           const diagnostics = failed.diagnostics!;
           // A staged build is discarded as a whole below. Clean up an in-place failed bake here.
@@ -683,6 +693,8 @@ export async function buildTargets(
   } finally {
     if (stage) rmSync(stage, { recursive: true, force: true });
   }
+  if (firstScreenError)
+    report.diagnostics.push(...errorLines(firstScreenError, nameOf).filter((line) => !said.has(line)));
 
   return report;
 }
