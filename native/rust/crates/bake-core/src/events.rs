@@ -92,8 +92,8 @@ impl InputState {
             self.host_focused = std::ptr::null_mut();
         }
         if self.focused == node {
-            self.focused = std::ptr::null_mut();
-            self.focus_visible = false;
+            // As above: the nodes around it lose `:focus-within`.
+            self.set_focus(std::ptr::null_mut(), false);
         }
         self.press.forget(u64::from((*node).layout_id));
         if self.pointer_capture == node {

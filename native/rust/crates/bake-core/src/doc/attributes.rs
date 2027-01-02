@@ -36,7 +36,9 @@ impl DocCore {
         if name.eq_ignore_ascii_case("id") {
             let next = value.map(|s| s.to_owned());
             if (*node).id != next {
+                self.references.ask(node);
                 (*node).id = next;
+                self.references.ask(node);
                 self.labels_dirty = true;
                 self.layout_state.invalidate();
                 mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
@@ -47,8 +49,21 @@ impl DocCore {
             self.set_class_list(node, value.unwrap_or(""));
             return;
         }
-        if name.eq_ignore_ascii_case("for") || name.eq_ignore_ascii_case("htmlFor") {
-            self.labels_dirty = true;
+        let names_other =
+            (name.eq_ignore_ascii_case("for") || name.eq_ignore_ascii_case("htmlFor")) && (*node).get_attr(name) != value;
+        if names_other {
+            self.references.forget_label(node);
+            self.relabel(node);
+            self.has_for |= value.is_some();
+            // Without a stylesheet nothing else marks the page, and the next commit would end before it asks the fields.
+            mark_dirty(node, DIRTY_A11Y);
+        }
+        // An `<input type="hidden">` has no label, so a label around it names the next control. It gives no name either.
+        if name.eq_ignore_ascii_case("type") {
+            self.relabel(node);
+            self.references.ask_for(node);
+            // One that is no control any more is not found with the others.
+            mark_dirty(node, DIRTY_A11Y);
         }
         if name.eq_ignore_ascii_case("tabindex") {
             (*node).tab_index = value.and_then(|v| v.parse::<i32>().ok());
@@ -63,6 +78,10 @@ impl DocCore {
             let next = value.and_then(AxRole::from_aria_role);
             let prev = (*node).a11y.role_override;
             if prev != next {
+                // A text with a press handler is a label until it has a role.
+                if (*node).kind == Tag::Text && (*node).handlers & HANDLER_PRESS != 0 {
+                    self.relabel(node);
+                }
                 (*node).a11y.role_override = next;
                 mark_dirty(node, DIRTY_A11Y);
                 if prev == Some(AxRole::Banner) || next == Some(AxRole::Banner) {
@@ -103,13 +122,17 @@ impl DocCore {
         } else if name.eq_ignore_ascii_case("aria-errormessage") {
             let next: Option<Box<str>> = value.filter(|s| !s.is_empty()).map(|s| s.into());
             if (*node).a11y.error_message != next {
+                self.references.forget(node);
                 (*node).a11y.error_message = next;
+                self.references.add(node);
                 mark_dirty(node, DIRTY_A11Y);
             }
         } else if name.eq_ignore_ascii_case("aria-labelledby") {
             let next: Option<Box<str>> = value.filter(|s| !s.is_empty()).map(|s| s.into());
             if (*node).a11y.labelled_by != next {
+                self.references.forget(node);
                 (*node).a11y.labelled_by = next;
+                self.references.add(node);
                 mark_dirty(node, DIRTY_A11Y);
             }
         } else if name.eq_ignore_ascii_case("aria-label")
@@ -149,6 +172,8 @@ impl DocCore {
                 (*node).a11y.hidden = next;
                 mark_dirty(node, DIRTY_A11Y);
                 self.rename_outer(node);
+                // Also the labels in it: what gives them a name can change too.
+                self.ask_in_page(&[node], false);
             }
         } else if name.eq_ignore_ascii_case("aria-disabled") {
             let dis = resolve_disabled((*node).get_attr("disabled"), value);
@@ -314,6 +339,7 @@ impl DocCore {
                 if ctrl.placeholder != p {
                     ctrl.placeholder = p.to_owned();
                     mark_dirty(node, DIRTY_CONTROL);
+                    self.references.ask_for(node);
                     if (*node).computed.field_sizing_content {
                         mark_dirty(node, DIRTY_LAYOUT);
                         self.layout.mark_dirty((*node).layout_id);
@@ -424,7 +450,11 @@ impl DocCore {
             return;
         }
 
-        if (*node).set_attr(name, value) {
+        let changed = (*node).set_attr(name, value);
+        if names_other {
+            self.references.add_label(node);
+        }
+        if changed {
             // Options travel with the handler binding even when the listener mask stays the same.
             if (*node).kind == Tag::ScrollView && [
                 "data-bake-snap-interval", "data-bake-paging", "data-bake-scroll-horizontal", "data-bake-scroll-drag",
@@ -478,7 +508,7 @@ impl DocCore {
         let press_changed = ((*node).handlers ^ mask) & HANDLER_PRESS != 0;
         (*node).handlers = mask;
         if press_changed {
-            self.labels_dirty = true;
+            self.relabel(node);
             mark_dirty(node, DIRTY_HANDLERS | DIRTY_A11Y);
         } else {
             mark_dirty(node, DIRTY_HANDLERS);
