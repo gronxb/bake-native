@@ -1,0 +1,1 @@
+import { readFileSync, writeFileSync } from 'node:fs'; const f = 'packages/react/compiler/compiler.ts', t = readFileSync(f, 'utf8'), q = t.replace("windows = process.platform === 'win32'", 'windows = false'); if (q === t) process.exit(1); writeFileSync(f, q); console.log('applied');
