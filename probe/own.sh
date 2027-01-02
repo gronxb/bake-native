@@ -1,0 +1,3 @@
+# The test of a text that gets its own view again, on the change and on main. And with a record that is not compared when the view comes back.
+set -u; cd $W; for d in new main; do [ $d = new ] || cp new/native/rust/crates/bake-core/tests/hidden_texts.rs main/native/rust/crates/bake-core/tests/
+ (cd $d/native/rust; CARGO_TARGET_DIR=$T/t-$d CARGO_BUILD_BUILD_DIR=$T/t-$d cargo test --locked -p bake-core --features url-ffi --test hidden_texts > "$L/$d.txt" 2>&1; echo "== $d: exit $?"; grep -E "^test |^error|^test result" -A3 "$L/$d.txt" | head -60; grep -A30 "of 72 wrong" "$L/$d.txt" | cut -c1-330 | head -40); done
