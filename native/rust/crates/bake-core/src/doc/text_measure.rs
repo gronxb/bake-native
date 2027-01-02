@@ -21,9 +21,14 @@ pub(super) fn node_font_families(n: &Node) -> &[String] {
 
 /// The `font-family` of the nearest style, that of `n` or of a box around it.
 pub(super) fn font_list(n: &Node) -> Option<&Arc<Vec<String>>> {
-    std::iter::successors(Some(n), |n| unsafe { n.parent.as_ref() })
-        .find_map(|n| n.css_computed.as_deref())
-        .map(|style| &style.font_family)
+    // A loop, as each measured text comes here several times.
+    let mut node = n;
+    loop {
+        if let Some(style) = node.css_computed.as_deref() {
+            return Some(&style.font_family);
+        }
+        node = unsafe { node.parent.as_ref()? };
+    }
 }
 
 pub(super) unsafe fn single_line_height(
