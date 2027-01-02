@@ -1,0 +1,35 @@
+name: Backdrop text comparison n
+on:
+  push:
+    branches: ['keep/review-1720-r53']
+permissions:
+  contents: read
+env:
+  NO_COLOR: 1
+  CI: 1
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  parity5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: sudo mkdir -p /w1720/tmp && sudo chown -R "$USER" /w1720 && mv probe/probe /w1720/in && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f, clean: false, persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Browsers
+        run: |
+          (node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium && pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium && sudo apt-get install -y --no-install-recommends ffmpeg) > /w1720/pw.log 2>&1 || { tail -20 /w1720/pw.log; exit 1; }
+      - name: The files under test
+        run: |
+          cd tests/e2e/parity5; cp web.ts /w1720/web.base.ts; cp compare.ts /w1720/compare.base.ts; cp -r /w1720/in/p5/. .; git status --short; sha256sum web.ts compare.ts web.test.ts compare.test.ts
+      - name: The missed and the moved pages, with their numbers
+        env: { TMPDIR: /w1720/tmp }
+        run: |
+          cp /w1720/web.base.ts tests/e2e/parity5/web.base1720.ts; cp /w1720/compare.base.ts tests/e2e/parity5/compare.base1720.ts; cp /w1720/in/{probe15,web.head}.ts tests/e2e/parity5/
+          for s in 1720 72017; do for i in 0 1; do SEED=$s PART=$i/2 N=800 node tests/e2e/parity5/probe15.ts > /w1720/q-$s-$i.log 2>&1 & done; done; wait
+          cat /w1720/q-*.log | cut -c1-5000; test "$(cat /w1720/q-*.log | grep -c ^SUM15)" = 4
