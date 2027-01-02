@@ -207,6 +207,45 @@ final class FixedTextNameTests: XCTestCase {
     }
   }
 
+  /// `aria-labelledby` and `aria-errormessage` point at the text. Its new words reach both elements.
+  func testAnElementNamedByTheTextTellsItsNewWords() throws {
+    for size in [free, fixed] {
+      let page = try Page(size, old, attributes: ["id": "words"])
+      defer { page.root.destroy() }
+      let group = try page.add(0, ["role": "group", "aria-labelledby": "words"])
+      let field = try page.add(5, ["aria-label": "Name", "aria-invalid": "true", "aria-errormessage": "words"])
+      page.commit()
+      func told() throws -> [String?] {
+        page.root.host.flushPendingListUpdates()
+        let input = try XCTUnwrap(page.view(field) as? BakeTextInput)
+        return [try page.view(group).accessibilityLabel, input.accessibilityLabel, input.a11yError]
+      }
+      XCTAssertEqual(try told(), [old, "Name", old], size)
+      for next in [new, long, old] {
+        page.set(next)
+        XCTAssertEqual(try told(), [next, "Name", next], size)
+      }
+    }
+  }
+
+  /// The text is the label of a field. In a fixed box the words go to their view at once, and the commit after them sends
+  /// the name of the field.
+  func testAFieldTellsTheNewWordsOfItsLabel() throws {
+    for size in [free, fixed] {
+      let page = try Page(size, old, attributes: ["for": "field"])
+      defer { page.root.destroy() }
+      let field = try page.add(5, ["id": "field"])
+      page.commit()
+      func told() throws -> String? { try XCTUnwrap(page.view(field) as? BakeTextInput).accessibilityLabel }
+      XCTAssertEqual(try told(), old, size)
+      for next in [new, old, long] {
+        bake_native_node_set_text(page.text, next, next.utf8.count)
+        page.commit()
+        XCTAssertEqual(try told(), next, size)
+      }
+    }
+  }
+
   private let free = "width: 190px"
   private let fixed = "width: 190px; height: 20px"
 
@@ -267,6 +306,16 @@ final class FixedTextNameTests: XCTestCase {
       bake_native_node_set_attr(node, "data-bake-text", 14, "1", 1)
       bake_native_node_set_text(node, value, value.utf8.count)
       bake_native_node_insert(text, node, nil)
+      return node
+    }
+
+    /// Another element at the end of the page.
+    func add(_ kind: UInt32, _ attributes: [String: String]) throws -> OpaquePointer {
+      let node = try XCTUnwrap(bake_native_node_create(doc, kind))
+      for (key, value) in attributes {
+        bake_native_node_set_attr(node, key, key.utf8.count, value, value.utf8.count)
+      }
+      bake_native_node_insert(bake_native_doc_root(doc), node, nil)
       return node
     }
 
