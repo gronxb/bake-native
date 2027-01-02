@@ -34,7 +34,7 @@ impl InlineParagraph {
             items.iter().map(|item| match item {
                 InlineItem::Text { text, .. } => text.as_str(),
                 InlineItem::Atomic { .. } => "\u{FFFC}",
-                InlineItem::Break { .. } => "\n",
+                InlineItem::Block { .. } | InlineItem::Break { .. } => "\n",
                 InlineItem::Open(_) | InlineItem::Close(_) => "",
             })
         };
@@ -105,7 +105,7 @@ impl InlineParagraph {
         let holder = |k: usize| match self.items[pieces[k].item].kind {
             Kind::Open(b) => pieces.get(k + 1).is_some_and(|p| matches!(self.items[p.item].kind, Kind::Close(c) if c == b)).then_some(Some(b)),
             Kind::Close(_) => None,
-            Kind::Text | Kind::Atomic(_) | Kind::Break => Some(self.items[pieces[k].item].parent),
+            Kind::Text | Kind::Atomic(_) | Kind::Block(_) | Kind::Break => Some(self.items[pieces[k].item].parent),
         };
         let content: Vec<(usize, Option<usize>)> = order.into_iter().filter_map(|k| Some((k, holder(k)?))).collect();
         let around = |b: Option<usize>| std::iter::successors(b, |&b| self.boxes[b].parent);
@@ -179,7 +179,7 @@ impl InlineParagraph {
             let trailing = match kind(k) {
                 // Box edges are not characters: they keep their content's level.
                 Kind::Open(_) | Kind::Close(_) => continue,
-                Kind::Break => true,
+                Kind::Block(_) | Kind::Break => true,
                 Kind::Text => text[a..b].iter().all(|&c| c == NEWLINE || hangs(c)),
                 Kind::Atomic(_) => false,
             };
@@ -203,7 +203,7 @@ fn joined_edges(items: &[InlineItem]) -> impl Iterator<Item = (usize, usize)> + 
             }
             edge.map(|first| (first, i))
         }
-        InlineItem::Atomic { .. } | InlineItem::Break { .. } => {
+        InlineItem::Atomic { .. } | InlineItem::Block { .. } | InlineItem::Break { .. } => {
             before = None;
             None
         }
@@ -263,7 +263,7 @@ pub(super) fn split_runs(items: Vec<Item>, levels: &[u8]) -> Vec<Item> {
             }
             // An empty text has no level of its own. Another one than its neighbours have would part them.
             Kind::Text if it.start == levels.len() => out.push(Item { level: at(it.start.wrapping_sub(1)), ..it }),
-            Kind::Text | Kind::Atomic(_) | Kind::Break => out.push(Item { level: at(it.start), ..it }),
+            Kind::Text | Kind::Atomic(_) | Kind::Block(_) | Kind::Break => out.push(Item { level: at(it.start), ..it }),
             _ => out.push(it),
         }
     }

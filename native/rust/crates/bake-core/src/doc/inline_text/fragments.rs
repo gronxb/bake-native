@@ -52,29 +52,40 @@ impl ParagraphState {
             }
         }
         for (atom, &(x, y)) in self.atoms.iter().zip(&self.layout.atomics) {
-            let line = self.layout.lines.partition_point(|l| l.end <= atom.offset);
-            if line == self.layout.lines.len() {
+            let count = self.layout.lines.len();
+            // The lines of a block are lines of the paragraph. An inline-block is on one line with all that is in it.
+            let (line, step) = match atom.own_line {
+                true => (atom.first_line, 1),
+                false => (self.layout.lines.partition_point(|l| l.end <= atom.offset), 0),
+            };
+            if line >= count && !(atom.own_line && !self.clamped) {
                 continue;
             }
+            // A block without a line names the last one. One that a clamp cuts ends with the text.
+            let named = line.min(count.saturating_sub(1));
+            let shown = |line: usize| step == 0 || !self.clamped || line < count;
+            let bottom = if atom.own_line && self.clamped { self.layout.height } else { f64::INFINITY };
+            let cut = |y: f64, height: f64| height.min((bottom - y).max(0.));
             let r = atom.geometry.rect;
             self.layout.boxes.push(BoxFragment {
                 inline_box: atom.index,
-                line,
+                line: named,
                 first: true,
                 last: true,
                 x: x + r.x as f64,
                 y: y + r.y as f64,
                 width: r.w as f64,
-                height: r.h as f64,
+                height: cut(y + r.y as f64, r.h as f64),
             });
             let (dx, dy) = atom.geometry.content;
-            self.layout.boxes.extend(atom.boxes.iter().map(|f| BoxFragment {
+            self.layout.boxes.extend(atom.boxes.iter().filter(|f| shown(line + step * f.line)).map(|f| BoxFragment {
                 x: x + dx + f.x,
                 y: y + dy + f.y,
-                line,
+                line: line + step * f.line,
+                height: cut(y + dy + f.y, f.height),
                 ..*f
             }));
-            for f in &atom.paint {
+            for f in atom.paint.iter().filter(|f| shown(line + step * f.line as usize)) {
                 self.paint.push(PaintFragment {
                     run: f.run,
                     text: f.text.clone(),
@@ -85,7 +96,7 @@ impl ParagraphState {
                     utf8_end: f.utf8_end,
                     utf16_start: f.utf16_start,
                     utf16_end: f.utf16_end,
-                    line: line as u32,
+                    line: (line + step * f.line as usize) as u32,
                     rtl: f.rtl,
                     is_ellipsis: false,
                     frame: Frame {
@@ -95,6 +106,9 @@ impl ParagraphState {
                     },
                 });
             }
+        }
+        if self.holds_blocks {
+            self.paint.sort_by_key(|f| f.line);
         }
     }
 }
