@@ -6,8 +6,8 @@ use bake_host::MockHostConfig;
 type Page = Doc<MockHostConfig>;
 
 /// What `change` starts to find who has another name now, with the part of the commit that asks them: walks, nodes asked for
-/// a label, passed ancestors, visited nodes, searches of the page, and whether someone waits between the two. What an
-/// element reads when its own data is made again is not in it.
+/// a label, passed ancestors, visited nodes, searches of the page, and whether someone waits between the two. That the
+/// rest of the commit passes the children of each box around a changed element is not in it.
 unsafe fn work(doc: &mut Page, change: impl FnOnce(&mut Page)) -> [u32; 6] {
     (WALKS.set((0, 0)), STEPS.set(0), VISITS.set(0), SEARCHES.set(0));
     change(doc);
