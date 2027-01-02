@@ -1,0 +1,39 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1748-9']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: line-tables-only, CARGO_PROFILE_TEST_DEBUG: line-tables-only, CARGO_PROFILE_DEV_OPT_LEVEL: 1, CARGO_PROFILE_TEST_OPT_LEVEL: 1, CARGO_TERM_COLOR: never, HEAD_SHA: '93f5d7537a9b2f44de3e2cac343e505b4eca1768', BASE_SHA: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', OLD_SHA: '1b5663052e3cc79d5a7b38a0c6bbf8d5bb44d297' }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [cost2]
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '93f5d7537a9b2f44de3e2cac343e505b4eca1768', path: head, persist-credentials: false, fetch-depth: 2 }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        if: matrix.part == 'memory'
+        with: { ref: '1b5663052e3cc79d5a7b38a0c6bbf8d5bb44d297', path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"; git -C head rev-parse HEAD^{tree}
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; echo "P=$PWD/probes/probe" >> "$GITHUB_ENV"
+          (rustup toolchain install stable --profile minimal && rustup default stable) > /dev/null 2>&1; rustc -V; nproc
+      - name: Part
+        shell: bash
+        env: { PART: '${{ matrix.part }}' }
+        run: bash "$P/part.sh" "$PART"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: 'logs-${{ matrix.part }}', path: '${{ runner.temp }}/logs', retention-days: 7 }
