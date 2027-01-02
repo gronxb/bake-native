@@ -1,0 +1,36 @@
+name: Errors once on Windows
+on:
+  push:
+    branches: ['keep/1744-win-*']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+      - run: git log -2 --format=%H; rustup toolchain install stable --profile minimal; rustup default stable
+      - name: Prebuilt hermesc only
+        shell: bash
+        run: |
+          v=$(node -p "require('./packages/toolchain-win32-x64/package.json').version")
+          npm --prefix "$RUNNER_TEMP/tc" install --no-save --no-audit --no-fund "@bake-native/toolchain-win32-x64@$v"
+          mkdir -p "$RUNNER_TEMP/bin"; cp -r "$RUNNER_TEMP"/tc/node_modules/@bake-native/toolchain-win32-x64/bin/. "$RUNNER_TEMP/bin/"
+          echo "BAKE_HERMESC=$(cygpath -w "$RUNNER_TEMP/bin/hermesc.exe")" >> "$GITHUB_ENV"
+      - run: pnpm check --only js-build --no-cache
+      - name: CSS checker
+        run: cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint
+      - name: refused-and-broken
+        env:
+          BAKE_CSS_LINT: ${{ github.workspace }}\native\rust\target\release\bake-css-lint.exe
+        run: pnpm exec vitest run packages/cli/test/refused-and-broken.test.ts --reporter verbose
+      - name: every-error
+        if: ${{ !cancelled() }}
+        env:
+          BAKE_CSS_LINT: ${{ github.workspace }}\native\rust\target\release\bake-css-lint.exe
+        run: pnpm exec vitest run packages/cli/test/every-error.test.ts --reporter verbose
