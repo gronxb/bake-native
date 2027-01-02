@@ -1,0 +1,8 @@
+body { margin: 0 } .ltr { direction: ltr } .rtl { direction: rtl } .di { direction: inherit } .dn { direction: initial }
+.w { width: 200px } .b { display: inline-block; width: 10px; height: 10px }
+.bo { unicode-bidi: bidi-override } .pl { unicode-bidi: plaintext } .is { unicode-bidi: isolate }
+.a-left { text-align: left } .a-right { text-align: right } .a-start { text-align: start } .a-end { text-align: end }
+.a-center { text-align: center } .a-justify { text-align: justify } .a-inherit { text-align: inherit }
+.a-initial { text-align: initial } .a-unset { text-align: unset } .a-match-parent { text-align: match-parent }
+.a--webkit-left { text-align: -webkit-left } .a--webkit-right { text-align: -webkit-right }
+.a--webkit-center { text-align: -webkit-center } .a--webkit-auto { text-align: -webkit-auto }
