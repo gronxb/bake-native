@@ -273,7 +273,8 @@ pub(super) fn track_sizing_algorithm<Tree: LayoutPartialTree>(
 ) {
     // 11.4 Initialise Track sizes
     // Initialize each track’s base size and growth limit.
-    let percentage_basis = inner_node_size.get(axis).or(axis_min_size);
+    // BAKE patch 26: without items the percentages of a grid with no size of its own count for nothing, as in Chromium.
+    let percentage_basis = inner_node_size.get(axis).or(axis_min_size.filter(|_| !items.is_empty()));
     initialize_track_sizes(tree, axis_tracks, percentage_basis);
 
     // Resolve fit-content() limits against the container's inner size (these are fixed for the rest of this pass)
@@ -345,6 +346,8 @@ pub(super) fn track_sizing_algorithm<Tree: LayoutPartialTree>(
     } else {
         match available_grid_space.get(axis) {
             AvailableSpace::MinContent if axis == AbstractAxis::Inline => AvailableSpace::MinContent,
+            // BAKE patch 27: without any room a grid is as narrow as it can be.
+            AvailableSpace::Definite(room) if axis == AbstractAxis::Inline && room <= 0.0 => AvailableSpace::MinContent,
             _ => AvailableSpace::MaxContent,
         }
     };

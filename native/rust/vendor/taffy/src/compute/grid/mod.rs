@@ -227,6 +227,29 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     node: NodeId,
     inputs: LayoutInput,
 ) -> LayoutOutput {
+    compute_grid(tree, node, inputs, false)
+}
+
+/// BAKE patch 26: how much room the tracks and gaps of a grid without children take.
+#[inline(never)]
+pub(crate) fn empty_grid_tracks<Tree: LayoutGridContainer>(tree: &mut Tree, node: NodeId, inputs: LayoutInput) -> Size<f32> {
+    let inputs = LayoutInput {
+        run_mode: RunMode::ComputeSize,
+        sizing_mode: SizingMode::ContentSize,
+        axis: RequestedAxis::Both,
+        known_dimensions: Size::NONE,
+        ..inputs
+    };
+    compute_grid(tree, node, inputs, true).size
+}
+
+/// The layout of a grid, or with `only_tracks` the sums of its columns and rows.
+fn compute_grid<Tree: LayoutGridContainer>(
+    tree: &mut Tree,
+    node: NodeId,
+    inputs: LayoutInput,
+    only_tracks: bool,
+) -> LayoutOutput {
     let LayoutInput { known_dimensions, run_mode, .. } = inputs;
 
     let style = tree.get_grid_container_style(node);
@@ -426,24 +449,52 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         .any(|item| item.participates_in_baseline_alignment() || item.participates_in_last_baseline_alignment());
 
     // Run track sizing algorithm for Inline axis
-    track_sizing_algorithm(
-        tree,
-        AbstractAxis::Inline,
-        inner_min_size.get(AbstractAxis::Inline),
-        inner_max_size.get(AbstractAxis::Inline),
-        justify_content,
-        align_content,
-        available_grid_space,
-        inner_node_size,
-        &mut columns,
-        &mut rows,
-        &mut items,
-        |track: &GridTrack, parent_size: Option<f32>, tree: &Tree| {
-            track.max_track_sizing_function.definite_value(parent_size, |val, basis| tree.calc(val, basis))
-        },
-        has_baseline_aligned_item,
-    );
-    let initial_column_sum = columns.iter().map(|track| track.base_size).sum::<f32>();
+    // BAKE patch 27: flexible columns grow to what their items would like to have. A grid that is as wide as its content gets
+    // no wider than its room that way, and no narrower than its columns can be (CSS Sizing 3 §5.1). So it is sized again without
+    // room, where each column is as narrow as it can be, and then with the width that follows. One call in a loop, because a
+    // second one would take room on the stack for each nested grid.
+    let mut given = available_grid_space;
+    let (mut is_narrowest, mut fitted) = (false, None);
+    let initial_column_sum = loop {
+        track_sizing_algorithm(
+            tree,
+            AbstractAxis::Inline,
+            inner_min_size.get(AbstractAxis::Inline),
+            inner_max_size.get(AbstractAxis::Inline),
+            justify_content,
+            align_content,
+            given,
+            inner_node_size,
+            &mut columns,
+            &mut rows,
+            &mut items,
+            |track: &GridTrack, parent_size: Option<f32>, tree: &Tree| {
+                track.max_track_sizing_function.definite_value(parent_size, |val, basis| tree.calc(val, basis))
+            },
+            has_baseline_aligned_item,
+        );
+        if let Some(width) = fitted {
+            break width;
+        }
+        let sum = columns.iter().map(|track| track.base_size).sum::<f32>();
+        let (None, AvailableSpace::Definite(room)) = (inner_node_size.width, available_grid_space.width) else { break sum };
+        if is_narrowest {
+            fitted = Some(f32_max(room, sum));
+            inner_node_size.width = fitted;
+            given = available_grid_space;
+        } else if sum > room && columns.iter().any(|track| track.max_track_sizing_function.is_fr()) {
+            is_narrowest = true;
+            given.width = AvailableSpace::Definite(0.0);
+        } else {
+            break sum;
+        }
+        items.iter_mut().for_each(|item| {
+            item.grid_area_size_cache = None;
+            item.min_content_contribution_cache.width = None;
+            item.max_content_contribution_cache.width = None;
+            item.minimum_contribution_cache.width = None;
+        });
+    };
     inner_node_size.width = inner_node_size.width.or_else(|| initial_column_sum.into());
 
     // If only the container's width has been requested then we can skip sizing the rows entirely (which avoids
@@ -480,6 +531,10 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     debug_log!(dbg: columns.iter().map(|track| track.base_size).collect::<Vec<_>>());
     debug_log!("initial_row_sum", dbg:initial_row_sum);
     debug_log!(dbg: rows.iter().map(|track| track.base_size).collect::<Vec<_>>());
+
+    if only_tracks {
+        return LayoutOutput::from_outer_size(Size { width: initial_column_sum, height: initial_row_sum });
+    }
 
     // 6. Compute container size
     let resolved_style_size = known_dimensions.or(preferred_size);
