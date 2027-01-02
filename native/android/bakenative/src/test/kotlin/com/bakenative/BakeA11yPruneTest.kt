@@ -60,6 +60,33 @@ class BakeA11yPruneTest {
         assertTrue(BakeA11yPrune.isInert(plain(text("Gone").also { it.visibility = View.GONE })))
     }
 
+    /** The core clears a name with an empty record: the box is then as one that never had a name. */
+    @Test
+    fun aBoxThatLosesItsNameLeavesTheTreeAgain() {
+        val host = host()
+        val box = plain()
+        val never = plain()
+        for (round in 1..2) {
+            host.setA11y(box, 0, 0, 0, "Logo", "", "")
+            assertFalse("round $round", BakeA11yPrune.isInert(box))
+            assertEquals("Logo", box.createAccessibilityNodeInfo().contentDescription)
+            host.setA11y(box, 0, 0, 0, "", "", "")
+            assertTrue("round $round", BakeA11yPrune.isInert(box))
+            val (info, plainInfo) = box.createAccessibilityNodeInfo() to never.createAccessibilityNodeInfo()
+            assertEquals(plainInfo.contentDescription, info.contentDescription)
+            assertEquals(plainInfo.isEnabled, info.isEnabled)
+            assertEquals(plainInfo.isClickable, info.isClickable)
+        }
+        // One thing to tell is enough to stay: here only a value, a state or a role.
+        host.setA11y(box, 0, 0, 0, "", "3 of 5", "")
+        assertFalse(BakeA11yPrune.isInert(box))
+        host.setA11y(box, 0, 0, A11Y_DISABLED, "", "", "")
+        assertFalse(BakeA11yPrune.isInert(box))
+        assertFalse(box.createAccessibilityNodeInfo().isEnabled)
+        host.setA11y(box, 5, 0, 0, "", "", "")
+        assertFalse(BakeA11yPrune.isInert(box))
+    }
+
     @Test
     fun dropInertKeepsOrderAndOnlyTouchesTheAddedRange() {
         val before = plain()
