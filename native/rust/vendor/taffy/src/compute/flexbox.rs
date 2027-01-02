@@ -491,6 +491,15 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
             .maybe_resolve(inner_container_size, |val, basis| tree.calc(val, basis))
             .unwrap_or(0.0);
         constants.gap.set_main(constants.dir, new_gap);
+
+        // A row that had to become wider than the available width holds more on a line than was collected above.
+        let used_main_size = constants.inner_container_size.main(constants.dir);
+        let is_wider = available_space.main(constants.dir).into_option().is_some_and(|room| used_main_size > room);
+        if constants.is_row && flex_lines.len() > 1 && is_wider {
+            drop(flex_lines);
+            let used_space = available_space.with_main(constants.dir, AvailableSpace::Definite(used_main_size));
+            flex_lines = collect_flex_lines(&constants, used_space, &mut flex_items);
+        }
     }
 
     // If only the container's main size has been requested then we are done, as nothing below changes it. This
@@ -1616,9 +1625,8 @@ fn determine_container_main_size(
                 let main_axis_gap = constants.gap.main(constants.dir);
                 let item_main_length = |child: &FlexItem| {
                     let padding_border_sum = (child.padding + child.border).main_axis_sum(constants.dir);
-                    (child.flex_basis.maybe_max(child.min_size.main(constants.dir))
-                        + child.margin.main_axis_sum(constants.dir))
-                    .max(padding_border_sum)
+                    child.flex_basis.maybe_max(child.min_size.main(constants.dir)).max(padding_border_sum)
+                        + child.margin.main_axis_sum(constants.dir)
                 };
                 let longest_line_length: f32 = lines
                     .iter()
@@ -1666,7 +1674,21 @@ fn determine_container_main_size(
                     return f32_max(size, f32_min(max_content_size, main_axis_available_space));
                 }
 
-                if lines.len() > 1 {
+                if lines.len() > 1 && constants.is_row {
+                    // More than one line: the items together want more than the available width. The
+                    // container then takes this width, but never less than its widest item needs at least
+                    // (fit-content, where the min-content size of a wrapping row is its widest item).
+                    let widest_item = lines
+                        .iter()
+                        .flat_map(|line| line.items.iter())
+                        .map(|child| {
+                            let padding_border_sum = (child.padding + child.border).main_axis_sum(constants.dir);
+                            child.fit_content_min_main_size.max(padding_border_sum)
+                                + child.margin.main_axis_sum(constants.dir)
+                        })
+                        .fold(0.0, f32_max);
+                    f32_max(widest_item, main_axis_available_space) + main_content_box_inset
+                } else if lines.len() > 1 {
                     f32_max(size, main_axis_available_space)
                 } else if constants.is_row {
                     // A single-line row container sized against a definite available width (e.g. a
@@ -1722,9 +1744,8 @@ fn determine_container_main_size(
                             .iter()
                             .map(|child| {
                                 let padding_border_sum = (child.padding + child.border).main_axis_sum(constants.dir);
-                                (child.flex_basis.maybe_max(child.min_size.main(constants.dir))
-                                    + child.margin.main_axis_sum(constants.dir))
-                                .max(padding_border_sum)
+                                child.flex_basis.maybe_max(child.min_size.main(constants.dir)).max(padding_border_sum)
+                                    + child.margin.main_axis_sum(constants.dir)
                             })
                             .sum::<f32>();
                         total_target_size + line_main_axis_gap

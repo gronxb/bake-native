@@ -240,16 +240,21 @@ pub(super) fn determine_if_item_crosses_flexible_or_intrinsic_tracks(
     items: &mut Vec<GridItem>,
     columns: &[GridTrack],
     rows: &[GridTrack],
+    inner_node_size: Size<Option<f32>>,
 ) {
+    // BAKE patch 27: a percentage of a size that is not known yet counts as `auto`.
+    let is_intrinsic = |track: &GridTrack, size: Option<f32>| {
+        track.has_intrinsic_sizing_function() || size.is_none() && track.uses_percentage()
+    };
     for item in items {
         item.crosses_flexible_column =
             item.track_range_excluding_lines(AbstractAxis::Inline).any(|i| columns[i].is_flexible());
         item.crosses_intrinsic_column =
-            item.track_range_excluding_lines(AbstractAxis::Inline).any(|i| columns[i].has_intrinsic_sizing_function());
+            item.track_range_excluding_lines(AbstractAxis::Inline).any(|i| is_intrinsic(&columns[i], inner_node_size.width));
         item.crosses_flexible_row =
             item.track_range_excluding_lines(AbstractAxis::Block).any(|i| rows[i].is_flexible());
         item.crosses_intrinsic_row =
-            item.track_range_excluding_lines(AbstractAxis::Block).any(|i| rows[i].has_intrinsic_sizing_function());
+            item.track_range_excluding_lines(AbstractAxis::Block).any(|i| is_intrinsic(&rows[i], inner_node_size.height));
     }
 }
 
@@ -273,7 +278,8 @@ pub(super) fn track_sizing_algorithm<Tree: LayoutPartialTree>(
 ) {
     // 11.4 Initialise Track sizes
     // Initialize each track’s base size and growth limit.
-    let percentage_basis = inner_node_size.get(axis).or(axis_min_size);
+    // BAKE patch 26: without items the percentages of a grid with no size of its own count for nothing, as in Chromium.
+    let percentage_basis = inner_node_size.get(axis).or(axis_min_size.filter(|_| !items.is_empty()));
     initialize_track_sizes(tree, axis_tracks, percentage_basis);
 
     // Resolve fit-content() limits against the container's inner size (these are fixed for the rest of this pass)
@@ -345,6 +351,8 @@ pub(super) fn track_sizing_algorithm<Tree: LayoutPartialTree>(
     } else {
         match available_grid_space.get(axis) {
             AvailableSpace::MinContent if axis == AbstractAxis::Inline => AvailableSpace::MinContent,
+            // BAKE patch 27: without any room a grid is as narrow as it can be.
+            AvailableSpace::Definite(room) if axis == AbstractAxis::Inline && room <= 0.0 => AvailableSpace::MinContent,
             _ => AvailableSpace::MaxContent,
         }
     };
