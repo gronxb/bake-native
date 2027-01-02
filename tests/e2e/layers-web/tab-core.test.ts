@@ -266,6 +266,18 @@ test.each(Object.entries(AROUND))('a handler takes the focus away and puts %s', 
   assert.deepEqual(wrong, []);
 });
 
+test.each([
+  ['disables', '<input id="x">', 'el.disabled = true'],
+  ['removes', '<select id="x"><option>1</select>', 'el.remove()'],
+])('a handler gives the focus away, %s the control and prevents the Tab', async (_, x, code) => {
+  for (const kind of ['dialog', 'modal'] as const)
+    for (const key of ['Tab', 'Shift+Tab']) {
+      await open(kind, button('a') + x + button('b') + button('c') + button('d'), 'x');
+      await run(`T.once(el, (e) => { e.preventDefault(); document.getElementById('c').focus(); ${code}; })`);
+      assert.equal(await press(key), 'c', `${kind}, ${key}`);
+    }
+});
+
 test('a Tab from a control that is still there compares no places', async () => {
   await open('modal', button('a') + button('b', 2) + button('c'), 'b');
   await run('T.count(Range.prototype, "comparePoint")');

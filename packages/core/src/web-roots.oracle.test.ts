@@ -81,7 +81,7 @@ class Surface {
       Object.assign(event, { currentTarget, eventPhase });
       for (const entry of listeners()) if (entry.type === type && !ended) entry.fn(event);
     }
-    return [prevented, stopped];
+    return [prevented, ended];
   }
 }
 function browser() {
