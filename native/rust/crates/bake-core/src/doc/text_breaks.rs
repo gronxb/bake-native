@@ -8,7 +8,7 @@
 use std::borrow::Cow;
 
 use super::text::{apply_text_transform, apply_word_break_opportunities, expand_tabs};
-use super::{flex_trimmed_text, Node};
+use super::{flex_trimmed_text, restyle::has_items, Node};
 
 /// Formats raw text for display on native hosts (`host_apply`, `properties` fast path):
 /// applies CSS `text-transform`, tab expansion, flex/grid whitespace trimming, trailing
@@ -16,26 +16,44 @@ use super::{flex_trimmed_text, Node};
 ///
 /// # Safety
 /// `node` and its parent (if any) must be live.
-pub(crate) unsafe fn format_host_display_text<'a>(
-    node: &Node,
-    raw: &'a str,
-    text_transform: u8,
-) -> Cow<'a, str> {
+pub(crate) unsafe fn format_host_display_text<'a>(node: &Node, raw: &'a str, text_transform: u8) -> Cow<'a, str> {
+    unsafe { display_text(node, raw, text_transform, is_item(node)) }
+}
+
+/// Whether the box around `node` makes it an item, so that spaces at its ends can go.
+///
+/// # Safety
+/// The parent of `node` (if any) must be live.
+#[inline]
+pub(super) unsafe fn is_item(node: &Node) -> bool {
+    unsafe { node.parent.as_ref() }.is_some_and(|parent| has_items(parent.computed.display))
+}
+
+/// [`format_host_display_text`] for a caller that has asked [`is_item`] before.
+///
+/// # Safety
+/// `node` and its parent (if any) must be live.
+#[inline(always)]
+pub(super) unsafe fn display_text<'a>(node: &Node, raw: &'a str, text_transform: u8, is_item: bool) -> Cow<'a, str> {
     let ws = node.computed.inherited.white_space;
+    // Most texts are drawn as they are. This is on the way of each frame of a color transition.
+    if text_transform == 0 && ws <= 1 && node.computed.inherited.word_break != 1 && !is_item {
+        return Cow::Borrowed(raw);
+    }
     let transformed = apply_text_transform(raw, text_transform);
-    let tabbed = expand_tabs(transformed.as_ref(), ws, node.computed.inherited.tab_size);
-    let trimmed = unsafe { flex_trimmed_text(node, tabbed.as_ref()) };
+    let tabbed = expand_tabs(&transformed, ws, node.computed.inherited.tab_size);
+    let trimmed = unsafe { flex_trimmed_text(node, &tabbed) };
     let stripped = strip_display_trailing_hard_break(trimmed, ws);
-    let broken = apply_word_break_opportunities(stripped, node.computed.inherited.word_break);
-    match broken {
-        Cow::Owned(s) => Cow::Owned(s),
-        Cow::Borrowed(s) => {
-            if s.len() == raw.len() && s.as_ptr() == raw.as_ptr() {
-                Cow::Borrowed(raw)
-            } else {
-                Cow::Owned(s.to_owned())
-            }
-        }
+    if let Cow::Owned(broken) = apply_word_break_opportunities(stripped, node.computed.inherited.word_break) {
+        return Cow::Owned(broken);
+    }
+    // Each step that is left only cuts the ends, so a text of the same length is the text before it, without a copy.
+    if stripped.len() != tabbed.len() {
+        return Cow::Owned(stripped.to_owned());
+    }
+    match tabbed {
+        Cow::Owned(tabbed) => Cow::Owned(tabbed),
+        Cow::Borrowed(_) => transformed,
     }
 }
 
@@ -146,6 +164,26 @@ pub fn strip_display_trailing_hard_break(s: &str, white_space: u8) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_display_text_has_every_step() {
+        let shown = |raw: &'static str, transform, white_space, word_break| {
+            let id = taffy::NodeId::from(0u64);
+            let mut node = Node::new(std::ptr::null_mut(), Default::default(), crate::tags::Tag::Text, false, id, 1, true);
+            node.computed.inherited.white_space = white_space;
+            node.computed.inherited.tab_size = 4;
+            node.computed.inherited.word_break = word_break;
+            unsafe { format_host_display_text(&node, raw, transform) }
+        };
+        let raw = "some words";
+        assert!(matches!(shown(raw, 0, 0, 0), Cow::Borrowed(text) if std::ptr::eq(text, raw)));
+        assert_eq!(shown(raw, 1, 0, 0), "SOME WORDS");
+        assert_eq!(shown("a\tb", 1, 2, 0), "A   B");
+        assert_eq!(shown("a\tb\n", 1, 2, 0), "A   B");
+        assert_eq!(shown("ab\n", 0, 2, 0), "ab");
+        assert_eq!(shown("ab\n", 1, 2, 1), "A\u{200B}B");
+        assert_eq!(shown("ab", 0, 0, 1), "a\u{200B}b");
+    }
 
     #[test]
     fn strip_trailing_hard_breaks_and_split_match_css_text_3() {

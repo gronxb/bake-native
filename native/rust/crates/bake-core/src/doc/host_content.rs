@@ -1,6 +1,7 @@
 //! Content applied after geometry and paint have settled for a live view.
 use super::text::BALANCED_SLACK;
 use super::*;
+use crate::style::AppliedTextMeta;
 
 impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn update_balanced_text(
@@ -64,6 +65,37 @@ impl<H: NativeHostConfig> Doc<H> {
             count * font.font_size * 0.55
         };
         (width + extra_w).max(0.0)
+    }
+
+    /// Gives the host the text of `node` as it is drawn now, and remembers that. The answer is the number of calls.
+    // Inlined with `display_text`: as calls they made each frame of an animation dearer, also of one that waits.
+    #[inline(always)]
+    pub(super) unsafe fn send_text(&mut self, node: *mut Node, meta: AppliedTextMeta, unbroken: bool) -> u32 {
+        (*node).applied.text_meta = Some(meta);
+        (*node).applied.text_applied = true;
+        let is_item = text_breaks::is_item(&*node);
+        (*node).applied.text_is_item = is_item;
+        if !self.host.supports(|h| h.set_text.is_some()) {
+            return 0;
+        }
+        let view = (*node).view;
+        let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
+        let font = text_measure::run_font(&*node);
+        if let Some(p) = &(*node).paragraph {
+            let runs = p.resolved_runs(node as *const Node);
+            if runs.is_empty() {
+                self.host.apply_text(view, "", font, sent, unbroken);
+            } else {
+                self.host.apply_runs(view, &runs, sent, unbroken);
+            }
+        } else if let Some(lines) = (*node).balanced_text.as_deref() {
+            self.host.apply_text(view, lines, font, sent, unbroken);
+        } else {
+            let raw = (*node).text.as_deref().unwrap_or("");
+            let text = text_breaks::display_text(&*node, raw, meta.text_transform, is_item);
+            self.host.apply_text(view, &text, font, sent, unbroken);
+        }
+        1
     }
 
     pub(super) unsafe fn apply_content(
@@ -187,39 +219,18 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         if vk == VIEW_KIND_TEXT {
             let meta = self.text_meta(&*node, insets);
-            let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
             let unbroken = H::BREAKS_LINES && unbroken::is_unbroken(&*node, my_in_scroll.w - insets[1] - insets[3], self.dpr);
             let unbroken_moved = std::mem::replace(&mut (*node).applied.unbroken, unbroken) != unbroken;
             let mut need_text = (dirty & DIRTY_TEXT) != 0
                 || !(*node).applied.text_applied
                 || (*node).applied.text_meta != Some(meta);
             if !need_text && (insets_moved || unbroken_moved) {
+                let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
                 need_text = !self.host.set_text_insets(H::view_from_raw(view), sent.insets(), unbroken);
                 stats.host_calls += u32::from(!need_text);
             }
             if need_text {
-                if self.host.supports(|h| h.set_text.is_some()) {
-                    if let Some(p) = &(*node).paragraph {
-                        let runs = p.resolved_runs(node as *const Node);
-                        if runs.is_empty() {
-                            self.host.apply_text(view, "", text_measure::run_font(&*node), sent, unbroken);
-                        } else {
-                            self.host.apply_runs(view, &runs, sent, unbroken);
-                        }
-                    } else if let Some(bal) = (*node).balanced_text.as_deref() {
-                        self.host
-                            .apply_text(view, bal, text_measure::run_font(&*node), sent, unbroken);
-                    } else {
-                        let raw = (*node).text.as_deref().unwrap_or("");
-                        let s =
-                            text_breaks::format_host_display_text(&*node, raw, meta.text_transform);
-                        self.host
-                            .apply_text(view, &s, text_measure::run_font(&*node), sent, unbroken);
-                    }
-                    stats.host_calls += 1;
-                }
-                (*node).applied.text_meta = Some(meta);
-                (*node).applied.text_applied = true;
+                stats.host_calls += self.send_text(node, meta, unbroken);
             }
         }
 
