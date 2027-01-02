@@ -727,6 +727,20 @@ impl GridItem {
         (padding + border).sum_axes()
     }
 
+    /// Whether an intrinsic minimum takes this item's content into account beyond its minimum
+    /// contribution, as CSS Grid asks for under a min- or max-content constraint.
+    ///
+    /// Browsers leave two kinds of items out: scroll containers, and under a min-content constraint
+    /// also items with a minimum size of their own. Their minimum replaces the content.
+    pub fn uses_limited_contribution(&self, axis: AbstractAxis, available_space: AvailableSpace) -> bool {
+        let has_own_minimum = !self.min_size.get(axis).is_auto();
+        match available_space {
+            AvailableSpace::Definite(_) => false,
+            AvailableSpace::MinContent if has_own_minimum && crate::on(b'W') => false,
+            _ => !self.overflow.get(axis).is_scroll_container(),
+        }
+    }
+
     /// The part of the item's minimum contribution that does not depend on the tracks it spans: its preferred
     /// size if definite, else its minimum size if definite, else zero for scroll containers.
     /// `None` means the automatic minimum size applies.
@@ -777,6 +791,8 @@ impl GridItem {
                     .get(axis)
             })
             .or_else(|| self.overflow.get(axis).maybe_into_automatic_min_size())
+            // BAKE patch 27: no box is smaller than its padding and border.
+            .map(|size| if crate::on(b'G') { size.max(padding_border_size.get(axis)) } else { size })
     }
 
     /// The minimum contribution of an item is the smallest outer size it can have.

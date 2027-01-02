@@ -32,7 +32,7 @@ use crate::{LayoutBlockContainer, compute::compute_block_layout};
 #[cfg(feature = "flexbox")]
 use crate::{LayoutFlexboxContainer, compute::compute_flexbox_layout};
 #[cfg(feature = "grid")]
-use crate::{LayoutGridContainer, compute::compute_grid_layout, compute::grid::{EmptyGridTracks, empty_grid_tracks}};
+use crate::{LayoutGridContainer, compute::compute_grid_layout, compute::grid::{EmptyGridTracks, empty_grid_overflow, empty_grid_tracks}};
 
 #[cfg(feature = "grid")]
 use crate::compute::grid::DetailedGridInfo;
@@ -123,6 +123,9 @@ struct NodeData {
     /// BAKE patch 28: see `LayoutBlockContainer::margin_at_start`
     pub(crate) margin_at_start: Option<bool>,
 
+    /// BAKE patch 28: see `LayoutFlexboxContainer::percent_margin_inside`
+    pub(crate) percent_margin_inside: Option<bool>,
+
     /// The computation result from layout algorithm
     pub(crate) detailed_layout_info: DetailedLayoutInfo,
 }
@@ -135,6 +138,7 @@ impl NodeData {
             style,
             cache: Cache::new(),
             margin_at_start: None,
+            percent_margin_inside: None,
             unrounded_layout: Layout::new(),
             final_layout: Layout::new(),
             has_context: false,
@@ -143,18 +147,27 @@ impl NodeData {
         }
     }
 
+    /// BAKE patch 28: the cached result for `input`
+    #[inline]
+    fn cached(&self, input: &LayoutInput) -> Option<LayoutOutput> {
+        self.cache.get_for(input, || {
+            let Style { size, min_size, max_size, .. } = &self.style;
+            size.height.into_raw().uses_percentage()
+                || min_size.height.into_raw().uses_percentage()
+                || max_size.height.into_raw().uses_percentage()
+        })
+    }
+
     /// Marks a node and all of its ancestors as requiring relayout
     ///
     /// This clears any cached data and signals that the data must be recomputed.
     /// If the node was already marked as dirty, returns true
     #[inline]
     pub fn mark_dirty(&mut self) -> ClearState {
-        // BAKE patch 28: the ancestors may have read this one without a cache entry. A hidden box has neither, or a change in it
-        // would stop below the answer of a box around it.
-        match (self.cache.clear(), self.margin_at_start.take()) {
-            (ClearState::AlreadyEmpty, Some(_)) => ClearState::Cleared,
-            (state, _) => state,
-        }
+        // BAKE patch 28: each box that has an answer has a cache entry too, and a hidden box has neither.
+        self.margin_at_start = None;
+        self.percent_margin_inside = None;
+        self.cache.clear()
     }
 }
 
@@ -289,7 +302,7 @@ fn coalesce_block_size_constraint(mut available_space: Size<AvailableSpace>) -> 
 // CacheTree impl for TaffyTree
 impl<NodeContext> CacheTree for TaffyTree<NodeContext> {
     fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
-        self.nodes[node_id.into()].cache.get(input)
+        self.nodes[node_id.into()].cached(input)
     }
 
     fn cache_store(&mut self, node_id: NodeId, input: &LayoutInput, layout_output: LayoutOutput) {
@@ -522,7 +535,19 @@ where
         if style.aspect_ratio.is_some() && (is_scroll_container || !has_automatic_minimum) {
             tracks.height = 0.0;
         }
-        compute_leaf_layout(inputs, style, |val, basis| self.calc(val, basis), |_, _| tracks)
+        #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
+        let mut output = compute_leaf_layout(inputs, style, |val, basis| self.calc(val, basis), |_, _| tracks);
+        // The tracks are no content that reaches out of the grid. Only a grid that scrolls has them in its own range.
+        #[cfg(feature = "content_size")]
+        if inputs.run_mode == RunMode::PerformLayout && crate::on(b'A') {
+            output.scrollable_overflow_rect = crate::tree::ScrollableOverflow::ZERO;
+            if is_scroll_container && has_template {
+                let mut kept = core::mem::take(&mut self.taffy.empty_grid_tracks);
+                output.scrollable_overflow_rect = empty_grid_overflow(self, node, inputs, output.size, &mut kept);
+                self.taffy.empty_grid_tracks = kept;
+            }
+        }
+        output
     }
 }
 
@@ -671,7 +696,7 @@ where
     MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
 {
     fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
-        self.taffy.nodes[node_id.into()].cache.get(input)
+        self.taffy.nodes[node_id.into()].cached(input)
     }
 
     fn cache_store(&mut self, node_id: NodeId, input: &LayoutInput, layout_output: LayoutOutput) {
@@ -755,6 +780,16 @@ where
     #[inline(always)]
     fn get_flexbox_child_style(&self, child_node_id: NodeId) -> Self::FlexboxItemStyle<'_> {
         &self.taffy.nodes[child_node_id.into()].style
+    }
+
+    #[inline(always)]
+    fn percent_margin_inside(&self, node_id: NodeId) -> Option<bool> {
+        self.taffy.nodes[node_id.into()].percent_margin_inside
+    }
+
+    #[inline(always)]
+    fn keep_percent_margin_inside(&mut self, node_id: NodeId, found: bool) {
+        self.taffy.nodes[node_id.into()].percent_margin_inside = Some(found);
     }
 }
 

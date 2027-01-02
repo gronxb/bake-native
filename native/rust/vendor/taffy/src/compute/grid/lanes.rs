@@ -996,10 +996,10 @@ fn intrinsic_auto_repeat_track_sizes<Tree: LayoutGridContainer>(
     ];
     match grid_axis {
         AbstractAxis::Inline => {
-            determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &grid_axis_tracks, &stacking_axis_tracks)
+            determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &grid_axis_tracks, &stacking_axis_tracks, inner_node_size)
         }
         AbstractAxis::Block => {
-            determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &stacking_axis_tracks, &grid_axis_tracks)
+            determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &stacking_axis_tracks, &grid_axis_tracks, inner_node_size)
         }
     }
     let (grid_axis_alignment, stacking_axis_alignment) = match grid_axis {
@@ -1010,6 +1010,7 @@ fn intrinsic_auto_repeat_track_sizes<Tree: LayoutGridContainer>(
         tree,
         grid_axis,
         constants.inner_min_size.get(grid_axis),
+        false,
         constants.inner_max_size.get(grid_axis),
         grid_axis_alignment,
         stacking_axis_alignment,
@@ -1327,7 +1328,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     {
         // Whether an item participates depends on whether it crosses an intrinsic or flexible track
         resolve_item_track_indexes(&mut items, col_counts, row_counts);
-        determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &stacking_axis_tracks, &grid_axis_tracks);
+        determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &stacking_axis_tracks, &grid_axis_tracks, inner_node_size);
         margin_box_baselines = measure_margin_box_baselines(tree, &items, inner_node_size);
         shim_baseline_aligned_items(&mut items, &margin_box_baselines, track_count, |item, index| {
             (index < definite_count).then_some((item.row_indexes.start / 2) as usize)
@@ -1404,10 +1405,10 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     resolve_item_track_indexes(&mut items, col_counts, row_counts);
     match grid_axis {
         AbstractAxis::Inline => {
-            determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &grid_axis_tracks, &stacking_axis_tracks)
+            determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &grid_axis_tracks, &stacking_axis_tracks, inner_node_size)
         }
         AbstractAxis::Block => {
-            determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &stacking_axis_tracks, &grid_axis_tracks)
+            determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &stacking_axis_tracks, &grid_axis_tracks, inner_node_size)
         }
     }
 
@@ -1429,6 +1430,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         tree,
         grid_axis,
         inner_min_size.get(grid_axis),
+        false,
         inner_max_size.get(grid_axis),
         grid_axis_alignment,
         stacking_axis_alignment,
@@ -1479,6 +1481,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             tree,
             grid_axis,
             inner_min_size.get(grid_axis),
+            false,
             inner_max_size.get(grid_axis),
             grid_axis_alignment,
             stacking_axis_alignment,
