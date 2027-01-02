@@ -9,7 +9,6 @@ impl ParagraphState {
             if !node.is_null() && left(*node) {
                 *node = std::ptr::null_mut();
                 self.refresh = true;
-                self.first_pieces.take();
             }
         }
     }

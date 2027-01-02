@@ -19,16 +19,14 @@ pub(super) fn node_font_families(n: &Node) -> &[String] {
     font_list(n).map_or(&[], |families| families.as_slice())
 }
 
-/// The `font-family` of the nearest style, that of `n` or of a box around it.
+/// The `font-family` that `n` is drawn with. Each element in a box that has a style has one too, so only an anonymous text
+/// has to ask its parent.
 pub(super) fn font_list(n: &Node) -> Option<&Arc<Vec<String>>> {
-    // A loop, as each measured text comes here several times.
-    let mut node = n;
-    loop {
-        if let Some(style) = node.css_computed.as_deref() {
-            return Some(&style.font_family);
-        }
-        node = unsafe { node.parent.as_ref()? };
-    }
+    let style = match n.css_computed.as_deref() {
+        Some(style) => style,
+        None => unsafe { n.parent.as_ref()? }.css_computed.as_deref()?,
+    };
+    Some(&style.font_family)
 }
 
 pub(super) unsafe fn single_line_height(
