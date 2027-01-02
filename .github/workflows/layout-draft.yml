@@ -1,0 +1,48 @@
+name: Wrong changes that no test sees
+on: { push: { branches: [keep/1755-unseen-1] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, A: b2e12afb39d474cc0e4187126c5febe68e674d35, G: 7fc625e85dde68a03f3620fe472510882a40d81e, F: 424e66674a42cd7226f408a351181059dfc7a0a4, C: "--locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi", ALL: ABCDEGHIKLMNQSUWXYZ2, KEPT: ABCDGILNQUWXZ, MAIN: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b }
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'
+      - name: Places
+        run: |
+          P="$RUNNER_TEMP/probe"; O="$RUNNER_TEMP/o"; mkdir -p "$O/sets" "$O/n" "$O/r"; cp "$P"/sets/*.json "$O/sets/"; export CARGO_PROFILE_TEST_OPT_LEVEL=2
+          for s in final image size-in caches given; do
+            git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'; M=native/rust/vendor/taffy/src/compute/grid/mod.rs
+            case $s in
+              image) perl -0pi -e 's/&& node\.image_natural_size\.is_none\(\)//' native/rust/crates/bake-core/src/layout/measure.rs ;;
+              size-in) perl -0pi -e 's/(axis: RequestedAxis::Both,\s*)known_dimensions: Size::NONE,/$1/' $M ;;
+              caches) perl -0pi -e 's/(item\.grid_area_size_cache = None;\s*)item\.min_content_contribution_cache\.width = None;\s*item\.max_content_contribution_cache\.width = None;\s*item\.minimum_contribution_cache\.width = None;/$1/' $M ;;
+              given) perl -0pi -e 's/(inner_node_size\.width = fitted;\s*)given = available_grid_space;/$1/' $M ;;
+            esac; echo "CHANGE $s: $(git diff --numstat | xargs)"; [ $s = final ] || test "$(git diff --numstat | wc -l)" = 1
+            if [ $s = final ]; then for p in gw ge_mg gb_gs ag gz mz gy ns ra_pp_px ep charts charts_text charts_random edges edge_map; do OUT="$O/sets" python3 "$P/kit/pages/$p.py" > /dev/null; done; SEED=55004 OUT="$O/sets" python3 "$P/kit/pages/edges.py"
+              python3 -c "import json;d=json.load(open('$O/sets/charts-edges-55004.json'));json.dump([p for p in d if p['id']!='d6827'],open('$O/sets/charts-edges2.json','w'))"; fi
+            bash "$P/patch.sh"; cp "$P"/zz_chart.rs "$P"/zz3.rs "$P"/zz_count.rs native/rust/crates/bake-core/tests/
+            cargo test --no-run $C --test zz_chart --test zz3 --test zz_count > build.txt 2>&1 || { tail -40 build.txt; exit 1; }; tail -4 build.txt; mkdir -p "$RUNNER_TEMP/$s"; for t in zz_chart zz3 zz_count; do cp "$(sed -n "s|.*Executable tests/$t.rs (\(.*\))|\1|p" build.txt)" "$RUNNER_TEMP/$s/$t"; done; sha256sum "$RUNNER_TEMP/$s"/*
+          done
+          cat > "$RUNNER_TEMP/one.sh" <<'E1'
+          set -euo pipefail; IFS=: read -r on t s <<< "$1"; D="$O/$on"; mkdir -p "$D/n" "$D/r"; L="$RUNNER_TEMP/$on-$t-$s.log"; BIN="$RUNNER_TEMP/now"
+          BIN="$RUNNER_TEMP/$on"
+          case $t in zz3) export OUT="$D/r" SIDE=new SET=$s P="$O/sets" ;; zz_count) export P="$O/sets/charts-$s.json" OUT="$D/n/count-$s.tsv" ;; *) export P="$O/sets/$s.json" OUT="$D/n/${s#charts-}.tsv" ;; esac
+          cd native/rust/crates/bake-core; "$BIN/$t" > "$L" 2>&1 || { echo "STOPPED $on $t $s"; grep -A4 panicked "$L" | head -8; exit 1; }
+          E1
+          export O
+          run() { for s in map edges more edges2 boat; do echo $1:zz_chart:charts-$s; echo $1:zz_count:$s; done; for s in gw ge mg gb gs ag gz gy mz ns ra pp px ep q rd yr rt; do echo $1:zz3:$s; done; }
+          date; { run final; for g in image size-in caches given; do run $g; done; } | xargs -P 4 -n 1 bash "$RUNNER_TEMP/one.sh" || echo SOME-STOPPED > "$RUNNER_TEMP/bad"; date
+          python3 - "$O" <<'E2'
+          import sys,os,glob
+          o=sys.argv[1]
+          for d in glob.glob(o+'/*'):
+              if os.path.basename(d) in('final','sets','n','r'): continue
+              for f in glob.glob(d+'/?/*.tsv'):
+                  old=set(open(f.replace(d,o+'/final',1))); new=[l for l in open(f) if l not in old]; open(f,'w').writelines(new); print('UNLIKE',os.path.relpath(f,o),len(new))
+          E2
+           rm -r "$O/sets"; tar cJf "$RUNNER_TEMP/o.txz" -C "$O" .; sha256sum "$RUNNER_TEMP/o.txz"; echo BEGIN-DATA; base64 -w 30000 "$RUNNER_TEMP/o.txz"; echo END-DATA; test ! -e "$RUNNER_TEMP/bad"
