@@ -136,8 +136,7 @@ impl<H: NativeHostConfig> Doc<H> {
             // would stay: only the view that leaves with the focus closes it.
             stats.host_calls += self.detach_view(node);
             self.clear_hidden_frames(node, stats);
-            // The host still has the old words. What shows the text again can be a rule about another element, which
-            // does not say that the words changed.
+            // The host still has the old text. A stylesheet or a media query that shows this one again marks no text.
             (*node).applied.text_applied &= dirty & DIRTY_TEXT == 0;
             (*node).dirty = 0;
             return;
