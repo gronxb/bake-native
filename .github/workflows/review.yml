@@ -1,0 +1,39 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1748-12']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: line-tables-only, CARGO_PROFILE_TEST_DEBUG: line-tables-only, CARGO_PROFILE_DEV_OPT_LEVEL: 1, CARGO_PROFILE_TEST_OPT_LEVEL: 1, CARGO_TERM_COLOR: never, HEAD_SHA: 'de05892a65ace2632fafa9aefd901501c9f26acf', BASE_SHA: '59045af1e2798d55ca67d3cbb56498fa004c2fa2', OLD_SHA: '7b69f46a31eaf34b5210e7f58d33b54fb2ff6e02' }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [turn, strip]
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 'de05892a65ace2632fafa9aefd901501c9f26acf', path: head, persist-credentials: false, fetch-depth: 2 }
+      - uses: actions/checkout@v4
+        with: { ref: '59045af1e2798d55ca67d3cbb56498fa004c2fa2', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        if: matrix.part == 'memory' || matrix.part == 'cost3'
+        with: { ref: '7b69f46a31eaf34b5210e7f58d33b54fb2ff6e02', path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"; git -C head rev-parse HEAD^{tree}
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; echo "P=$PWD/probes/probe" >> "$GITHUB_ENV"
+          (rustup toolchain install stable --profile minimal && rustup default stable) > /dev/null 2>&1; rustc -V; nproc
+      - name: Part
+        shell: bash
+        env: { PART: '${{ matrix.part }}' }
+        run: bash "$P/part.sh" "$PART"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: 'logs-${{ matrix.part }}', path: '${{ runner.temp }}/logs', retention-days: 7 }
