@@ -1,0 +1,19 @@
+name: The next two changes on the layout repairs
+on: { push: { branches: [keep/1723-prep-3] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, M: "--locked --manifest-path native/rust/Cargo.toml" }
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    strategy: { fail-fast: false, matrix: { include: [{ name: "1756", at: "bc249f1fc799de2a57e990350ea2f4bdbbb8b78b", of: "-p bake-core --features url-ffi" }, { name: "1723", at: "c98b7c49138d472f8e2278b636b31ada6529869f", of: "-p bake-core --features url-ffi" }] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          rustup toolchain install stable --profile minimal; rustup default stable; git checkout -q ${{ matrix.at }}; git rev-parse HEAD 'HEAD^{tree}'
+          [ ${{ matrix.name }} = 1756 ] || cargo test --no-fail-fast $M ${{ matrix.of }} --test empty_grid_ranges 2>&1 | grep -E '^(test |error|    ")' || true
+          cargo test --no-fail-fast $M ${{ matrix.of }} > all.txt 2>&1 || true; grep -A14 -E '^(error|warning: unused)' all.txt | head -200 || true
+          grep -E '^test .*FAILED' all.txt || true; sed -n '/^failures:/,/^test result/p' all.txt | cut -c1-700 | head -400
+          grep '^test result' all.txt | awk '{p+=$4; f+=$6; i+=$8} END {print "ALL passed", p, "failed", f, "ignored", i; exit p == 0 || f > 0}'
