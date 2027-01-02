@@ -1,0 +1,32 @@
+name: Title pages on three systems
+on:
+  push:
+    branches: ['keep/review-1720-t*']
+permissions:
+  contents: read
+env:
+  NO_COLOR: 1
+  CI: 1
+defaults:
+  run:
+    shell: bash
+jobs:
+  titles:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: mv probe/probe "$RUNNER_TEMP/in" && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: f2092de9a18e82a49ad33ccff4cc4a46d7e690d5, clean: false, persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+      - run: pnpm --filter @bake-native/parity-tests exec playwright install chromium
+      - name: Title pages
+        run: |
+          cp "$RUNNER_TEMP/in/probe.web.test.ts" tests/e2e/parity5/web.test.ts
+          pnpm exec vitest run tests/e2e/parity5/web.test.ts -t ZZ --reporter=verbose 2>&1 | grep -aE 'ZZ [123]|✓|×|Tests|Error' | cut -c1-240
