@@ -25,14 +25,14 @@ impl InlineParagraph {
     fn on_line(&self, it: &Item, s: usize, e: usize, last: bool) -> bool {
         match it.kind {
             Kind::Text => it.start < e && it.end > s,
-            Kind::Atomic(_) | Kind::Break => it.start >= s && it.start < e,
+            Kind::Atomic(_) | Kind::Block(_) | Kind::Break => it.start >= s && it.start < e,
             Kind::Open(_) => (it.start >= s && it.start < e) || (last && it.start == e),
             Kind::Close(b) => {
                 let open = self.box_range[b].0;
                 if open == it.start {
                     (open >= s && open < e) || (last && open == e)
                 } else {
-                    it.start > s && it.start <= e
+                    (it.start > s && it.start <= e) != (!self.blocks.is_empty() && self.goes_below_a_block(it.start, s, e, last))
                 }
             }
         }
@@ -77,7 +77,7 @@ impl InlineParagraph {
                     }
                     ((a, it.end.min(clip).max(a)), w)
                 }
-                Kind::Atomic(k) => ((it.start, it.end), atomics.get(k).map_or(0.0, |a| a.width)),
+                Kind::Atomic(k) | Kind::Block(k) => ((it.start, it.end), atomics.get(k).map_or(0.0, |a| a.width)),
                 Kind::Break => ((it.start, it.end), 0.0),
                 Kind::Open(bx) => ((it.start, it.start), self.boxes[bx].edge(0)),
                 Kind::Close(bx) => ((it.start, it.start), self.boxes[bx].edge(1)),
