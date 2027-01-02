@@ -1169,7 +1169,8 @@ fn determine_flex_base_size(
             CompactLength::MIN_CONTENT_TAG if !dir.is_row() && crate::on(b'D') && is_plain => Some(AvailableSpace::MinContent),
             CompactLength::MAX_CONTENT_TAG if !dir.is_row() && crate::on(b'D') && is_plain => Some(AvailableSpace::MaxContent),
             _ => None,
-        };
+        }
+        .filter(|_| !crate::on(b'P') || child.aspect_ratio.is_none() || child.size.height.is_none());
         let cross_axis_available_space: AvailableSpace = match keyword_cross_space.filter(|_| !crate::on(b'3')).unwrap_or(available_space.cross(dir)) {
             AvailableSpace::Definite(val) => AvailableSpace::Definite(
                 (constants.divided_cross_space(cross_axis_parent_size.unwrap_or(val))

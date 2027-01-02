@@ -533,7 +533,7 @@ where
         let is_scroll_container = style.overflow.x.is_scroll_container() || style.overflow.y.is_scroll_container();
         let has_ratio = style.aspect_ratio.is_some();
         let has_percent_bound = style.min_size.height.into_raw().uses_percentage() || style.max_size.height.into_raw().uses_percentage();
-        let has_automatic_minimum = style.size.height.is_auto() && style.min_size.height.is_auto();
+        let has_automatic_minimum = (style.size.height.is_auto() || crate::on(b'R') && inputs.sizing_mode == crate::tree::SizingMode::ContentSize) && style.min_size.height.is_auto();
         if style.aspect_ratio.is_some() && (is_scroll_container || !has_automatic_minimum) {
             tracks.height = 0.0;
         }
