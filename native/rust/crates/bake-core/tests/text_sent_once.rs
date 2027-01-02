@@ -805,7 +805,11 @@ fn a_line_follows_a_container_rule_for_one_of_its_parts() {
                 let base = format!("{container} {{ container-type: inline-size }}");
                 let css = format!("{base} @container (min-width: 250px) {{ .part {{ {rule} }} }}");
                 // What the page is without a query.
-                let want = unsafe { on_screen(&open(&format!("{base} .part {{ {rule} }}"), tail, WIDE)) };
+                let mut plain = open(&format!(".part {{ {rule} }}"), tail, WIDE);
+                let want = unsafe { on_screen(&plain) };
+                plain.host.calls.clear();
+                unsafe { plain.commit(WIDE, 300.) };
+                assert_eq!(sent(&plain), 0, "no container, {rule}: another height");
                 for by in ["a new page", "the width", "the stylesheet"] {
                     unsafe {
                         let mut doc = match by {
@@ -823,11 +827,16 @@ fn a_line_follows_a_container_rule_for_one_of_its_parts() {
                         if now != want {
                             wrong.push(format!("{container} is the container, {rule}, {by}, {tail}: {now:?}, not {want:?}"));
                         }
-                        // A line that the rule left without parts is one text from the next commit on.
-                        doc.commit(WIDE, 300.);
-                        doc.host.calls.clear();
-                        doc.commit(WIDE, 310.);
-                        assert_eq!(sent(&doc), 0, "{container} is the container, {rule}, {by}: another height");
+                        // A limit: when the rule hides the only part of a line that is the container itself, the next commit
+                        // sends the line once more, with the same text.
+                        let more = usize::from(container == ".line" && rule == "display: none");
+                        for (height, most) in [(300., more), (310., 0), (320., 0)] {
+                            doc.host.calls.clear();
+                            doc.commit(WIDE, height);
+                            let again = sent(&doc);
+                            assert!(again <= most, "{container} is the container, {rule}, {by}, height {height}: {again} sent");
+                        }
+                        assert_eq!(on_screen(&doc), want, "{container} is the container, {rule}, {by}: after another height");
                     }
                 }
             }
