@@ -326,6 +326,7 @@ impl MotionEngine {
                 continue;
             }
             let node = &mut *node_ptr;
+            node.computed.animates_transform &= !restore_transform || self.animates_transform(node_ptr);
             if restore_transform
                 && !self.is_transform_animated(node_ptr)
                 && !forwards_transform_nodes.contains(&node_ptr)

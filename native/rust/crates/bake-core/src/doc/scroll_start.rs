@@ -32,6 +32,9 @@ impl DocCore {
         if !right && !low {
             return (0., 0.);
         }
+        if (*container).is_root {
+            return (self.page_start(), 0.);
+        }
         let (left, above) = self.layout.overflow_before((*container).layout_id);
         (if right { left } else { 0. }, if low { above } else { 0. })
     }
@@ -42,7 +45,7 @@ impl DocCore {
     pub(super) unsafe fn starts_at_end(&self, container: *const Node) -> (bool, bool) {
         let n = &*container;
         if n.is_root {
-            (n.computed.inherited.direction == 1, false)
+            (self.reads_from_right(), false)
         } else if n.effective_view_kind() == VIEW_KIND_SCROLL {
             // A clipped axis has no range. What runs out at its start is cut, and the content stays at its place.
             let (clipped, (right, low)) = (clipped_axes(n), self.layout.starts_at_end(n.layout_id));
