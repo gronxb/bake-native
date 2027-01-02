@@ -1,0 +1,40 @@
+name: Fail-closed tests once
+on:
+  push:
+    branches: ['keep/1745-closed-*']
+permissions:
+  contents: read
+jobs:
+  run:
+    name: ${{ matrix.at }} ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        at: [35478e9a0486c5b73ae8c54552bb9d2868ca83fd]
+        shard: [1, 2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - run: cp probe-list.mjs "$RUNNER_TEMP/list.mjs"; git checkout -q -f --detach ${{ matrix.at }} && git log -1 --format=%H; rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - run: node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium && pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+      - name: ffmpeg and prebuilt hermesc
+        run: |
+          sudo apt-get install -y --no-install-recommends ffmpeg > /dev/null
+          npm --prefix "$RUNNER_TEMP/tc" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          cp "$RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/hermesc"; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - run: pnpm check --only js-build --no-cache
+      - name: CSS checker
+        run: |
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target-dir "$RUNNER_TEMP/rust" -p bake-css-lint --bin bake-css-lint
+          cp "$(find "$RUNNER_TEMP/rust" -path '*release/bake-css-lint' -type f | head -1)" "$RUNNER_TEMP/lint"; echo "BAKE_CSS_LINT=$RUNNER_TEMP/lint" >> "$GITHUB_ENV"
+      - name: Tests
+        run: |
+          pnpm exec vitest run --shard ${{ matrix.shard }}/2 --reporter json --outputFile "$RUNNER_TEMP/r.json" tests/fail-closed > "$RUNNER_TEMP/out" 2>&1; code=$?
+          node "$RUNNER_TEMP/list.mjs" "$RUNNER_TEMP/r.json" || tail -60 "$RUNNER_TEMP/out"
+          grep -E "style-update.web|first-screen|Tests |Test Files" "$RUNNER_TEMP/out" || true
+          node -e 'for (const f of JSON.parse(fs.readFileSync(process.argv[1])).testResults) if (/style-update.web|first-screen/.test(f.name)) console.log("FILE", f.name.split("/").pop(), f.status, f.assertionResults.map(a => a.status).join(","))' "$RUNNER_TEMP/r.json"
+          exit $code
