@@ -69,6 +69,9 @@ final class LateFontTests: XCTestCase {
 
         report("after it", now)
         print("LATE FONT   \(page.shapes - shapes) texts shaped, \(now.boxes) \(now.fonts), new page \(new.boxes) \(new.fonts)")
+        Self.waitForCoreText()
+        fresh.apply(change)
+        report("the new page later", try fresh.look())
         XCTAssertTrue(now == new, "\(scene) after \(change) and the notice is not as a page that is opened now")
       }
     }
@@ -170,7 +173,7 @@ final class LateFontTests: XCTestCase {
     }
 
     private func commit() {
-      _ = bake_native_doc_commit(doc, 390, height)
+      root.commitForTesting(width: 390, height: height)
       window.layoutIfNeeded()
       CATransaction.flush()
     }
