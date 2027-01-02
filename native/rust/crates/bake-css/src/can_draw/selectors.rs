@@ -34,12 +34,13 @@ pub(super) fn can_be_page(list: &str, inside: bool) -> bool {
     subjects(list).iter().any(|subject| {
         let (name, mut rest) = subject.split_at(subject.find(ENDS).unwrap_or(subject.len()));
         match name {
-            "" | "*" | "html" | "body" => {}
+            // `#root` is a `div`.
+            "" | "*" | "html" | "body" | "div" => {}
             "&" if inside => {}
             _ if name.contains(['\\', '|']) => return true,
             _ => return false,
         }
-        let named = !matches!(name, "" | "*") || subject.contains(":root") || subject.contains("#root");
+        let named = !matches!(name, "" | "*" | "div") || subject.contains(":root") || subject.contains("#root");
         while let Some(kind) = rest.chars().next() {
             let (name, next) = rest[1..].split_at(rest[1..].find(ENDS).unwrap_or(rest.len() - 1));
             rest = next;
@@ -64,6 +65,14 @@ pub(super) fn can_be_page(list: &str, inside: bool) -> bool {
     })
 }
 
+/// Whether a nested selector matches nothing but the element around it. Another one in the list can be anything.
+pub(super) fn is_itself(list: &str) -> bool {
+    text::split_top_level(list, b',').iter().all(|one| {
+        let one = text::trim(one);
+        one.starts_with('&') && !one.contains([' ', '\t', '\n', '\r', '>', '+', '~'])
+    })
+}
+
 /// Whether a selector matches nothing but `html`, `body` and `#root`.
 pub(super) fn is_only_page(list: &str) -> bool {
     subjects(list).iter().all(|subject| {
@@ -75,12 +84,12 @@ pub(super) fn is_only_page(list: &str) -> bool {
 
 /// The selector without the states in it, so it matches whatever it can match in one of them. False: it had some.
 ///
-/// Only what the tree alone decides is certain. Any other name is a state, also one that nobody knows here. What is for
-/// the first letter or the first line counts for the whole element, because the engine has no box for these.
+/// Only what the tree alone decides is certain. Any other name is a state, also one that nobody knows here: a browser
+/// drops the whole rule for it. The engine never finds an `:empty` element. What is for the first letter or the first line counts for the whole element, because the engine has no box for these.
 pub(super) fn without_states(selector: &str) -> (String, bool) {
     const ANY: &str = ":not(#--bake-nothing)";
-    const PARTS: [&str; 2] = ["first-line", "first-letter"];
-    const CERTAIN: [&str; 11] = ["root", "host", "empty", "first-child", "last-child", "only-child", "first-of-type", "last-of-type",
+    const PARTS: [&str; 7] = ["before", "after", "placeholder", "selection", "marker", "backdrop", "file-selector-button"];
+    const CERTAIN: [&str; 10] = ["root", "host", "first-child", "last-child", "only-child", "first-of-type", "last-of-type",
         "only-of-type", "before", "after"];
     let (mut out, mut certain) = (String::with_capacity(selector.len()), true);
     let (mut rest, mut inside, mut quote) = (selector, false, None);
@@ -104,7 +113,8 @@ pub(super) fn without_states(selector: &str) -> (String, bool) {
                     args = Some(without_states(&rest[name_end + 1..close]));
                     end = close + 1;
                 }
-                let known = (name_at == 2 && !PARTS.contains(&name.as_str()))
+                // `::-moz-…`: see `Sheet::block`.
+                let known = (name_at == 2 && (PARTS.contains(&name.as_str()) || ["-webkit-", "-moz-", "-ms-"].iter().any(|prefix| name.starts_with(prefix))))
                     || match &args {
                         Some((inner, sure)) if matches!(name.as_str(), "is" | "where" | "has") => {
                             out.push_str(&format!("{}({inner})", &rest[..name_end]));
