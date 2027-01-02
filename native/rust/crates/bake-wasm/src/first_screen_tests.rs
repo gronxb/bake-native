@@ -567,7 +567,7 @@ impl Numbers {
     }
 }
 
-const DECLARATIONS: [&str; 65] = [
+const DECLARATIONS: [&str; 68] = [
     "display: none", "display: flex", "opacity: 0", "opacity: 1", "opacity: var(--o)", "visibility: hidden",
     "visibility: visible", "visibility: inherit", "color: transparent", "color: red", "color: var(--c)",
     "background: none", "background: #fff", "background: var(--c)", "background-color: transparent",
@@ -582,6 +582,7 @@ const DECLARATIONS: [&str; 65] = [
     "border-width: 1em", "animation: in 1s forwards", "animation: none", "animation-name: in", "animation-duration: 1s",
     "animation-name: var(--n)", "--n: in", "--n: none", "transition: opacity 1s", "transition: none", "all: unset",
     "all: initial", "color-scheme: light dark", "color-scheme: dark", "color-scheme: light",
+    "text-overflow: ellipsis", "-webkit-line-clamp: 1; display: -webkit-box; -webkit-box-orient: vertical", "text-overflow: clip",
 ];
 
 /// What hides, or what shows nothing by itself.
@@ -627,7 +628,7 @@ fn rule(numbers: &mut Numbers, words: &Words, quiet: bool) -> String {
         body += &any_declaration(numbers, words, quiet);
         body += numbers.one(&["; ", "; ", "; ", " !important; "]);
     }
-    let selector = numbers.one(&[".a", ".a", ".a", ".b", ".b", ".b .a", ".a::before", ":root", "html", "body", "*"]);
+    let selector = numbers.one(&[".a", ".a", ".a", ".b", ".b", ".b .a", ".a::before", ":root", "html", "body", "*", "#root"]);
     let condition = numbers.one(&[
         "@media (min-width: 600px)", "@media (max-width: 599px)", "@media (prefers-color-scheme: dark)",
         "@media (orientation: portrait)", "@media (min-width: 600px) and (prefers-color-scheme: dark)", "@media print",
@@ -635,7 +636,9 @@ fn rule(numbers: &mut Numbers, words: &Words, quiet: bool) -> String {
     if selector.ends_with("before") {
         body += numbers.one(&["content: 'x'; ", "content: ''; ", "content: none; ", ""]);
     }
-    match numbers.below(7) {
+    match numbers.below(9) {
+        7 => format!("{condition} {{ @layer {} {{ {selector} {{ {body}}} }} }}\n", numbers.one(&["x", "y"])),
+        8 => format!("body {{ &, {} {{ {condition} {{ {body}}} }} }}\n", numbers.one(&[".a", ".b"])),
         0 | 1 => format!("{selector} {{ {body}}}\n"),
         2 => format!("@layer {} {{ {selector} {{ {body}}} }}\n", numbers.one(&["x", "y"])),
         3 => format!("@layer x {{ {condition} {{ {selector} {{ {body}}} }} }}\n"),
@@ -648,6 +651,27 @@ const FRAMES: &str = "@keyframes in { from { opacity: 0 } to { opacity: 1; visib
 
 /// The width and height of the window, and whether it is dark.
 const DEVICES: [(f32, f32, bool); 4] = [(390.0, 800.0, false), (390.0, 800.0, true), (900.0, 600.0, false), (900.0, 600.0, true)];
+
+/// The styles without the rules of `rule` that do not hold on the device, as if nobody had written them. The engine
+/// reads the names in such a rule also where the rule does not hold.
+fn on_device(css: &str, (w, h, dark): (f32, f32, bool)) -> String {
+    let mut css = css.to_owned();
+    for (condition, holds) in [("(min-width: 600px) and (prefers-color-scheme: dark)", w >= 600.0 && dark), ("(min-width: 600px)", w >= 600.0), ("(min-width: 9999px)", w >= 9999.0),
+        ("(max-width: 599px)", w <= 599.0), ("(prefers-color-scheme: dark)", dark), ("(orientation: portrait)", h >= w), ("print", false)]
+    {
+        let start = format!("@media {condition} {{");
+        while let Some(at) = css.find(&start) {
+            let (mut depth, inside) = (1, at + start.len());
+            let end = inside + css[inside..].find(|c| {
+                depth += i32::from(c == '{') - i32::from(c == '}');
+                depth == 0
+            }).expect("the end of the rule");
+            let kept = if holds { format!("@media all {{{}}}", &css[inside..end]) } else { String::new() };
+            css.replace_range(at..=end, &kept);
+        }
+    }
+    css
+}
 
 /// Whether the engine paints anything on one of the devices with the styles as they are. It reads what the hosts get,
 /// not what the check reads.
@@ -675,13 +699,14 @@ fn shows(css: &str, boxes: &[&str], text: &str, devices: &[(f32, f32, bool)]) ->
             })
             || n.text.as_deref().is_some_and(|text| {
                 !text.is_empty() && (style.text_decoration != 0
-                    || (!text.trim().is_empty() && (style.inherited.color >> 24 != 0
+                    || ((!text.trim().is_empty() || style.text_overflow == 1 || style.number_of_lines > 0) && (style.inherited.color >> 24 != 0
                         || css.is_some_and(|css| css.fx.text_shadow.layers().next().is_some()))))
             });
         ((style.inherited.visibility != 1 || moves) && (itself || (moves && n.text.is_some())))
             || n.children.iter().any(|&child| paints(&*child, page))
     }
     devices.iter().any(|&(w, h, dark)| {
+        let css = &on_device(css, (w, h, dark));
         let mut session = screen(css, boxes, text);
         unsafe {
             session.doc.load_stylesheet(css);
