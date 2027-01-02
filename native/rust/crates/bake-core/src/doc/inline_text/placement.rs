@@ -137,6 +137,7 @@ impl ParagraphState {
 
     /// Takes over what the host has, and the storage, from the state this one replaces.
     pub(super) fn adopt(&mut self, mut old: ParagraphState) {
+        self.other_words = old.other_words || !self.says_the_same(&old);
         old.hits.clear();
         old.paint.clear();
         old.spans.clear();
@@ -153,14 +154,22 @@ impl ParagraphState {
         self.plain = old.plain;
     }
 
-    /// Whether what the host has of the runs is out of date: a color, an opacity,
+    /// Whether the host would draw the words of the runs as those of `old`. Only the layout knows which spaces between two
+    /// boxes stay, so another `display` can change the words while no text changes.
+    fn says_the_same(&self, old: &ParagraphState) -> bool {
+        self.joined_runs == old.joined_runs && self.runs.iter().map(|run| &run.text).eq(old.runs.iter().map(|run| &run.text))
+    }
+
+    /// Whether what the host has of the runs is out of date: their words, a color, an opacity,
     /// `font-synthesis` or the ellipsis.
     unsafe fn sync_runs(&mut self, root: *const Node) -> bool {
         let ellipsis = self.has_ellipsis.then(|| RunPaint {
             argb: (*root).computed.inherited.color,
             synthesis: inherited_font_synthesis(root),
         });
-        let mut changed = self.run_paints.len() != self.runs.len() || self.ellipsis_paint != ellipsis;
+        let mut changed = std::mem::take(&mut self.other_words)
+            || self.run_paints.len() != self.runs.len()
+            || self.ellipsis_paint != ellipsis;
         self.ellipsis_paint = ellipsis;
         if ellipsis.is_some() {
             write_family_list(&mut self.block_font_family, text_measure::node_font_families(&*root));

@@ -78,6 +78,8 @@ impl<H: NativeHostConfig> Doc<H> {
             if (*node).is_root
                 || (*node).paragraph.is_some()
                 || (*node).view.is_null()
+                // The paragraph around it draws it. It can still have the view that it had before.
+                || (*node).parent.as_ref().is_some_and(|parent| parent.paragraph.is_some())
                 || (d & !(DIRTY_TRANSFORM | DIRTY_VISUAL | DIRTY_TEXT)) != 0
                 || ((*node).applied.has_lift_candidate
                     && (d & (DIRTY_VISUAL | DIRTY_TRANSFORM)) != 0)
