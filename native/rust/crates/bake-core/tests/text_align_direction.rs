@@ -50,7 +50,7 @@ const DIRECTIONS: [&str; 2] = ["ltr", "rtl"];
 
 const KINDS: [&str; 3] = ["text", "paragraph with an inline box", "field"];
 const CSS: &str = "body { margin: 0 } .ltr { direction: ltr } .rtl { direction: rtl } .p { width: 200px } .i { width: 200px }
-    .b { display: inline-block; width: 10px; height: 10px }
+    .b { display: inline-block; width: 10px; height: 10px } .lines { display: inline-block; white-space: pre }
     .start { text-align: start } .center { text-align: center } .right { text-align: right } .end { text-align: end }
     .justify { text-align: justify } .left { text-align: left } .inherit { text-align: inherit } .unset { text-align: unset }
     .match { text-align: match-parent }";
@@ -590,21 +590,20 @@ fn a_word_of_a_text_in_a_line_sends_nothing() {
         older.doc.set_style(older.parent, StyleKey::TextAlign, 0., UNIT_POINT);
         assert_eq!(calls(&mut older).0, 0, "an older 0 over a class");
 
-        // The same change, for a box that is wider than its text: it moves the text in the box.
-        let mut in_box = page("ltr", "");
-        in_box.doc.set_class_list(in_box.inline_box, "b rtl");
-        in_box.doc.set_style(in_box.inline_box, StyleKey::Width, 100., UNIT_POINT);
-        in_box.doc.set_style(in_box.parent, StyleKey::TextAlign, 0.5, UNIT_POINT);
-        in_box.doc.commit(400., 400.);
+        // The same change, for a box with a short and a long line: the short one goes to the other side of the box.
+        let with = |number| {
+            let mut page = page("ltr", "");
+            page.doc.set_class_list(page.inline_box, "lines rtl");
+            page.doc.set_text(page.inline_box, "x\nwords");
+            page.doc.set_style(page.parent, StyleKey::TextAlign, number, UNIT_POINT);
+            page.doc.commit(400., 400.);
+            page
+        };
+        let (mut in_box, new) = (with(0.5), with(0.25));
         let before = drawn(&in_box);
         in_box.doc.set_style(in_box.parent, StyleKey::TextAlign, 0.25, UNIT_POINT);
         assert_eq!(calls(&mut in_box).0, 0, "a box in the line");
-        let mut new = page("ltr", "");
-        new.doc.set_class_list(new.inline_box, "b rtl");
-        new.doc.set_style(new.inline_box, StyleKey::Width, 100., UNIT_POINT);
-        new.doc.set_style(new.parent, StyleKey::TextAlign, 0.25, UNIT_POINT);
-        new.doc.commit(400., 400.);
-        assert_ne!(drawn(&in_box), before, "the text in the box moves");
+        assert_ne!(drawn(&in_box), before, "the short line of the box moves");
         assert_eq!(drawn(&in_box), drawn(&new), "as in a new page");
     }
 }
