@@ -14,6 +14,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { importLine } from '@bake-native/compiler';
+import type { BuildFinding } from './build-checks.ts';
 import { createFileLookup, diskIo, type FileLookup } from './file-lookup.ts';
 
 /** The platform suffixes each target tries, most specific first; the plain file comes after them. */
@@ -94,6 +95,8 @@ export function resolvePlatform(
  */
 export function platformFiles(root: string, target: string, lookup: FileLookup = createFileLookup()) {
   const errors: PlatformFinding[] = [];
+  /** The finding for each import, by the file and what it imports. */
+  const missing = new Map<string, PlatformFinding>();
   const realCache = new Map<string, string>();
   const cachedReal = (p: string): string => {
     let r = realCache.get(p);
@@ -124,8 +127,9 @@ export function platformFiles(root: string, target: string, lookup: FileLookup =
   const report = (importer: string, source: string, id: string, message: string): void => {
     const file = rel(importer);
     const line = importLine(text(importer), source);
-    if (!errors.some((e) => e.file === file && e.line === line && e.id === id))
-      errors.push({ file, line, column: 1, id, message });
+    let finding = errors.find((e) => e.file === file && e.line === line && e.id === id);
+    if (!finding) errors.push((finding = { file, line, column: 1, id, message }));
+    missing.set(`${file} ${source}`, finding);
   };
   const plugin = {
     name: 'bake-platform-files',
@@ -182,22 +186,27 @@ export function platformFiles(root: string, target: string, lookup: FileLookup =
     resolvedCache.clear();
     texts.clear();
   };
-  return { plugin, errors, forget };
+  /** Whether the finding says the same as this error of the bundler: that the import has no file. */
+  const explains = (finding: PlatformFinding, error: any): boolean =>
+    error?.code === 'UNRESOLVED_IMPORT' && missing.get(`${rel(error.id)} ${error.exporter}`) === finding;
+  return { plugin, errors, explains, forget };
 }
 
 /**
- * Runs a bundler build so a build that fails after a platform-file finding (the import could not
- * resolve) reports the finding, not the bundler's resolve error: `onFindings(errors)` throws them.
+ * Runs a bundler build. When it fails with `cause`, `onFindings(errors, cause)` throws what was found until then:
+ * imports without a file for the platform, and what the renderers and the CSS check `refused`.
  */
 export async function withPlatformFindings<T>(
   platform: { errors: PlatformFinding[] },
-  onFindings: (errors: PlatformFinding[], cause: unknown) => void,
+  onFindings: (errors: BuildFinding[], cause: unknown) => void,
   run: () => Promise<T> | T,
+  refused: readonly BuildFinding[] = [],
 ): Promise<T> {
   try {
     return await run();
   } catch (e) {
-    if (platform.errors.length) onFindings(platform.errors, e);
+    const found: BuildFinding[] = [...refused, ...platform.errors];
+    if (found.length) onFindings(found, e);
     throw e;
   }
 }
