@@ -32,7 +32,7 @@ impl InlineParagraph {
                 if open == it.start {
                     (open >= s && open < e) || (last && open == e)
                 } else {
-                    it.start > s && it.start <= e
+                    (it.start > s && it.start <= e) != (!self.blocks.is_empty() && self.goes_below_a_block(it.start, s, e, last))
                 }
             }
         }
