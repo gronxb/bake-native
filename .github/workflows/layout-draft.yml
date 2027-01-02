@@ -1,0 +1,21 @@
+name: All checks of one change on main
+on: { push: { branches: [keep/1756-final-1] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, MAIN: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, F: 925a540f56e2209cb4537b186b4db10ce5b1e82c }
+jobs:
+  final:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal --component rust-src; rustup default stable; git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'; git log -1 --format='parent %P'; test "$(git rev-parse HEAD^)" = $MAIN
+      - uses: ./.github/actions/node-and-pnpm
+      - run: node tools/check-changeset.ts --base $MAIN
+      - run: pnpm check --only rules,deps,names,typecheck,swift-api,licenses --no-cache --base $MAIN 2>&1 | tail -120
+      - if: always()
+        run: |
+          bad=0; M="--locked --manifest-path native/rust/Cargo.toml"
+          t() { n=$1; shift; cargo test --no-fail-fast $M "$@" > $n.txt 2>&1 || true; grep -E '^test .*FAILED|^error' $n.txt || true; sed -n '/^failures:/,/^test result/p' $n.txt | cut -c1-900 | head -400; grep '^test result' $n.txt | awk -v n=$n '{p+=$4; f+=$6; i+=$8} END {print "SUITE", n, "passed", p+0, "failed", f+0, "ignored", i+0; exit p == 0 || f > 0}' || bad=1; }
+          t core -p bake-core --features url-ffi; t abi -p bake-abi; t android -p bake-host-android; exit $bad
