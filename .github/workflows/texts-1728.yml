@@ -1,0 +1,128 @@
+name: Texts of one exact commit
+on:
+  push:
+    branches: ['keep/1728-look-c']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  RUST_MIN_STACK: 67108864
+defaults:
+  run: { shell: bash }
+jobs:
+  crates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '7394f250ea9ff27ffa7c851b96ccac223b4c618a', path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'e5b2f4a4ecb0612f3ece4ca4bd70d2316e11a4c0', path: new, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'af4016e72a6d088810689489174fce26ea69928e', path: first, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '6e535f249814b2197ea226cd6d03ce15f719ea31', path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mine, persist-credentials: false }
+      - name: Run
+        run: |
+          W=$PWD; T=$RUNNER_TEMP; L=$T/logs; mkdir -p "$L"; export W T L
+          test "$(git -C main rev-parse HEAD)" = 7394f250ea9ff27ffa7c851b96ccac223b4c618a; echo "main $(git -C main rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C new rev-parse HEAD)" = e5b2f4a4ecb0612f3ece4ca4bd70d2316e11a4c0; echo "new $(git -C new rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C first rev-parse HEAD)" = af4016e72a6d088810689489174fce26ea69928e; echo "first $(git -C first rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C old rev-parse HEAD)" = 6e535f249814b2197ea226cd6d03ce15f719ea31; echo "old $(git -C old rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          bash mine/probe/crates.sh
+  cost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '7394f250ea9ff27ffa7c851b96ccac223b4c618a', path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'e5b2f4a4ecb0612f3ece4ca4bd70d2316e11a4c0', path: new, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'af4016e72a6d088810689489174fce26ea69928e', path: first, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '6e535f249814b2197ea226cd6d03ce15f719ea31', path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mine, persist-credentials: false }
+      - name: Run
+        run: |
+          W=$PWD; T=$RUNNER_TEMP; L=$T/logs; mkdir -p "$L"; export W T L
+          test "$(git -C main rev-parse HEAD)" = 7394f250ea9ff27ffa7c851b96ccac223b4c618a; echo "main $(git -C main rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C new rev-parse HEAD)" = e5b2f4a4ecb0612f3ece4ca4bd70d2316e11a4c0; echo "new $(git -C new rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C first rev-parse HEAD)" = af4016e72a6d088810689489174fce26ea69928e; echo "first $(git -C first rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C old rev-parse HEAD)" = 6e535f249814b2197ea226cd6d03ce15f719ea31; echo "old $(git -C old rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          bash mine/probe/cost.sh
+  table:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '7394f250ea9ff27ffa7c851b96ccac223b4c618a', path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'e5b2f4a4ecb0612f3ece4ca4bd70d2316e11a4c0', path: new, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'af4016e72a6d088810689489174fce26ea69928e', path: first, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '6e535f249814b2197ea226cd6d03ce15f719ea31', path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mine, persist-credentials: false }
+      - name: Run
+        run: |
+          W=$PWD; T=$RUNNER_TEMP; L=$T/logs; mkdir -p "$L"; export W T L
+          test "$(git -C main rev-parse HEAD)" = 7394f250ea9ff27ffa7c851b96ccac223b4c618a; echo "main $(git -C main rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C new rev-parse HEAD)" = e5b2f4a4ecb0612f3ece4ca4bd70d2316e11a4c0; echo "new $(git -C new rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C first rev-parse HEAD)" = af4016e72a6d088810689489174fce26ea69928e; echo "first $(git -C first rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C old rev-parse HEAD)" = 6e535f249814b2197ea226cd6d03ce15f719ea31; echo "old $(git -C old rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          bash mine/probe/table.sh
+  four0:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '7394f250ea9ff27ffa7c851b96ccac223b4c618a', path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'e5b2f4a4ecb0612f3ece4ca4bd70d2316e11a4c0', path: new, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'af4016e72a6d088810689489174fce26ea69928e', path: first, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '6e535f249814b2197ea226cd6d03ce15f719ea31', path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mine, persist-credentials: false }
+      - name: Run
+        run: |
+          W=$PWD; T=$RUNNER_TEMP; L=$T/logs; mkdir -p "$L"; export W T L
+          test "$(git -C main rev-parse HEAD)" = 7394f250ea9ff27ffa7c851b96ccac223b4c618a; echo "main $(git -C main rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C new rev-parse HEAD)" = e5b2f4a4ecb0612f3ece4ca4bd70d2316e11a4c0; echo "new $(git -C new rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C first rev-parse HEAD)" = af4016e72a6d088810689489174fce26ea69928e; echo "first $(git -C first rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C old rev-parse HEAD)" = 6e535f249814b2197ea226cd6d03ce15f719ea31; echo "old $(git -C old rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          bash mine/probe/four.sh 5000000
+  four1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '7394f250ea9ff27ffa7c851b96ccac223b4c618a', path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'e5b2f4a4ecb0612f3ece4ca4bd70d2316e11a4c0', path: new, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'af4016e72a6d088810689489174fce26ea69928e', path: first, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '6e535f249814b2197ea226cd6d03ce15f719ea31', path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mine, persist-credentials: false }
+      - name: Run
+        run: |
+          W=$PWD; T=$RUNNER_TEMP; L=$T/logs; mkdir -p "$L"; export W T L
+          test "$(git -C main rev-parse HEAD)" = 7394f250ea9ff27ffa7c851b96ccac223b4c618a; echo "main $(git -C main rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C new rev-parse HEAD)" = e5b2f4a4ecb0612f3ece4ca4bd70d2316e11a4c0; echo "new $(git -C new rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C first rev-parse HEAD)" = af4016e72a6d088810689489174fce26ea69928e; echo "first $(git -C first rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C old rev-parse HEAD)" = 6e535f249814b2197ea226cd6d03ce15f719ea31; echo "old $(git -C old rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          bash mine/probe/four.sh 11000000

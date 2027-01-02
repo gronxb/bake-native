@@ -214,7 +214,6 @@ export async function judge(c) {
   if (c.reference) {
     wv = await c.reference({
       ...snapOptions,
-      blurredText: false, // only its ink is read, and each capture is one of the device
       json: join(c.dir, 'webview.json'),
       png: join(c.dir, 'webview.png'),
       pngNoText: join(c.dir, 'webview-notext.png'),

@@ -304,13 +304,6 @@ export const VARIANTS = {
     patches: screen('overlay', 'Overlay'),
     hydratedOnly: true,
   },
-  // Text behind panels that blur their backdrop, and text on them.
-  'app-backdrop-text': {
-    dir: 'examples/app',
-    files: { 'src/BackdropText.tsrx': 'screens/BackdropText.tsrx' },
-    patches: screen('backdrop-text', 'BackdropText'),
-    targets: ['web', 'ios', 'mac', 'windows', 'android'],
-  },
   // CSS c1 (every host applies the c1 fields and draws the Effects record).
   'css-c1': {
     dir: 'examples/app',

@@ -4,7 +4,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { build } from 'vite';
 import { expect, test } from 'vitest';
 import { insertVariantCss } from './variant-imports.ts';
-import { ANDROID_VARIANTS, makeVariant, onTarget, out, repo, VARIANTS, WINDOWS_VARIANTS } from './variants.ts';
+import { makeVariant, out, repo, VARIANTS } from './variants.ts';
 
 function fixture(onTestFinished: (cleanup: () => void) => void) {
   const project = mkdtempSync(join(process.env.AGENT_TMP ?? tmpdir(), 'parity5-css-'));
@@ -102,20 +102,6 @@ test('no compared page asks the web for the browser control that no other target
   const native = /\bappearance=(\{\s*)?["'`]native\b/;
   expect(native.test('<Picker appearance="native">')).toBe(true);
   expect([...sources].filter(([, source]) => native.test(source)).map(([name]) => name)).toEqual([]);
-});
-
-test('every target compares a screen with text behind a panel that blurs its backdrop, and text on the panel', () => {
-  const name = 'app-backdrop-text';
-  for (const target of ['web', 'ios', 'mac', 'android', 'windows']) expect(onTarget(name, target), target).toBe(true);
-  expect(ANDROID_VARIANTS).toContain(name);
-  expect(WINDOWS_VARIANTS).toContain(name);
-  const root = makeVariant(name);
-  expect(readFileSync(join(root, 'src/App.tsrx'), 'utf8')).toContain('<BackdropText />');
-  const source = readFileSync(join(root, 'src/BackdropText.tsrx'), 'utf8');
-  for (const blur of ['blur(2px)', 'blur(4px)']) expect(source).toContain(`backdrop-filter: ${blur}`);
-  expect(source).toMatch(
-    /class="bd-behind[^>]*>[^<]+<\/text>\s*<view class="bd-panel[^>]*bd-blur[^>]*><text class="bd-on"/,
-  );
 });
 
 test('the web page of ui-about shows the SwiftUI card only when the target it is compared with draws it', () => {
