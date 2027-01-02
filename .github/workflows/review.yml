@@ -1,0 +1,44 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-15s']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  ststart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '516be8733946ef0261a0421193f495e0f69f0ff7', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, the CSS checker of each side where the command finds it, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '516be8733946ef0261a0421193f495e0f69f0ff7'; test "$(git -C parent rev-parse HEAD)" = '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'; git -C head update-ref refs/remotes/origin/main '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m; echo "BAKE_CSS_LINT=[$BAKE_CSS_LINT]"
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Starts of the CSS checker and time
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; (cd head; cargo build --locked --release --manifest-path $PWD/native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1); mkdir -p lintn; export REAL_LINT=$(find $PWD/head/native/rust/target -path '*release/bake-css-lint' -type f | head -1); echo "$REAL_LINT"
+          (cd head; node -e "const{readdirSync,existsSync,writeFileSync}=require('fs'),{join}=require('path'),a=[];const find=(d,k)=>{for(const e of readdirSync(d,{withFileTypes:true})){if(!e.isDirectory()||/^(node_modules|dist|\.)/.test(e.name))continue;const q=d+'/'+e.name;if(existsSync(join(q,'src'))&&readdirSync(join(q,'src'),{recursive:true}).some(f=>/\.tsx$|\.tsrx$/.test(f)&&!/node_modules/.test(f)))a.push(q);if(k&&e.name!=='src')find(q,k-1)}};find('examples',3);find('tests',4);writeFileSync('../apps.json',JSON.stringify(a));console.log('apps',a.length)")
+          node $P/lintn.mjs check 4 check web,ios parent,head apps.json 2>&1 | tee $L/starts-check.txt | cut -c1-300
+          node $P/lintn.mjs build 4 build web,ios parent,head apps.json 2>&1 | tee $L/starts-build.txt | cut -c1-300; cp lintn/*.json $L/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-ststart, path: '${{ runner.temp }}/logs', retention-days: 7 }
