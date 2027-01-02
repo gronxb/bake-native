@@ -1,0 +1,53 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-13m']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  mix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '09872001d499a8328b2ec0c424b925eea00c1a97', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '6cc2037dae04fd1d501dca7fa64789a77924809d', path: old, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, the CSS checker of each side where the command finds it, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '09872001d499a8328b2ec0c424b925eea00c1a97'; test "$(git -C parent rev-parse HEAD)" = '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'; test "$(git -C old rev-parse HEAD)" = '6cc2037dae04fd1d501dca7fa64789a77924809d'; git -C head update-ref refs/remotes/origin/main '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m; echo "BAKE_CSS_LINT=[$BAKE_CSS_LINT]"
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent old; do git -C $d rev-parse HEAD 'HEAD^{tree}'; (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; (cd $d; cargo build --locked --release --manifest-path $PWD/native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1); done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Apps of every shape, one error that ends the compile among them
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          go() { n=$1; cp $RB/$n.json $L/; for s in ${TR:-head parent old}; do STEP=12 node $P/run.mjs $s $RB/$n.json $L/$n-$s.json > $L/$n-$s.log 2>&1 & done; wait; }
+          node $P/mix.mjs gen 10117 200 $RB/m1.json; node $P/mix.mjs gen 10217 200 $RB/m2.json
+          for n in m1 m2; do go $n; echo "== $n"; N=12 node $P/mix.mjs judge $L/$n.json head=$L/$n-head.json parent=$L/$n-parent.json old=$L/$n-old.json 2>&1 | tee $L/judge-$n.txt | cut -c1-500 | head -150; done
+      - name: Random apps with known errors
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          go() { n=$1; cp $RB/$n.json $L/; for s in ${TR:-head parent old}; do STEP=12 node $P/run.mjs $s $RB/$n.json $L/$n-$s.json > $L/$n-$s.log 2>&1 & done; wait; }
+          node $P/gen.mjs 10317 160 $RB/r1.json two; node $P/gen.mjs 10417 40 $RB/r2.json all; node $P/gen.mjs 10517 120 $RB/r4.json two; node $P/imports.mjs $RB/imports.json
+          for n in r1 r2 r4 imports; do go $n; echo "== $n"; (N=8 node $P/judge.mjs $L/$n.json $L/$n-head.json $L/$n-parent.json; node $P/mix.mjs judge $L/$n.json head=$L/$n-head.json parent=$L/$n-parent.json old=$L/$n-old.json) 2>&1 | tee $L/judge-$n.txt | cut -c1-500 | head -120; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-mix, path: '${{ runner.temp }}/logs', retention-days: 7 }
