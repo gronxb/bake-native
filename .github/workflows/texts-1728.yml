@@ -1,0 +1,27 @@
+name: Texts of one exact commit
+on:
+  push:
+    branches: ['keep/1728-look-d']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  RUST_MIN_STACK: 67108864
+defaults:
+  run: { shell: bash }
+jobs:
+  mut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '6f0f13ee2f42a255707d1dab60347889f9b07c27', path: new, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mine, persist-credentials: false }
+      - name: Run
+        run: |
+          W=$PWD; T=$RUNNER_TEMP; L=$T/logs; mkdir -p "$L"; export W T L
+          test "$(git -C new rev-parse HEAD)" = 6f0f13ee2f42a255707d1dab60347889f9b07c27; echo "new $(git -C new rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          bash mine/probe/mut.sh
