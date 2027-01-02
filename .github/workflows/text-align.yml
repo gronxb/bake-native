@@ -1,0 +1,149 @@
+# Not for main. Rust tests and the pages of a review: text-align in right-to-left text. Nothing secret, nothing uploaded.
+name: Text align in rtl
+on:
+  push:
+    branches: [keep/text-align-rtl-17]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  BASE: 3f81500505001334fa2029e7a936803e85e4193a
+  HEAD_SHA: ab75111e22316443680c8d2283d27ee0da68b1eb
+defaults:
+  run: { shell: bash }
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: ab75111e22316443680c8d2283d27ee0da68b1eb, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 3f81500505001334fa2029e7a936803e85e4193a, path: base, persist-credentials: false }
+      - name: Commits and compiler
+        run: |
+          for d in head base; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable; rustc --version; mkdir -p $RUNNER_TEMP/l; echo "L=$RUNNER_TEMP/l" >> "$GITHUB_ENV"
+      - name: bake-core
+        run: |
+          cd head/native/rust; export CARGO_TARGET_DIR=$RUNNER_TEMP/th
+          x=0; cargo test --locked -p bake-core --features url-ffi --no-fail-fast > $L/core.log 2>&1 || x=$?
+          grep -E '^(error|test .*FAILED)|panicked' -A12 $L/core.log | head -200 || true; awk '/^test result:/{p+=$4;f+=$6}END{print "COUNTS core passed",p,"failed",f}' $L/core.log; exit $x
+      - name: The other crates
+        if: ${{ !cancelled() }}
+        run: |
+          cd head/native/rust; export CARGO_TARGET_DIR=$RUNNER_TEMP/th
+          x=0; cargo test --locked -p bake-css -p bake-abi -p bake-host-android -p bake-wasm --no-fail-fast > $L/others.log 2>&1 || x=$?
+          grep -E '^(error|test .*FAILED)|panicked' -A12 $L/others.log | head -120 || true; awk '/^test result:/{p+=$4;f+=$6}END{print "COUNTS others passed",p,"failed",f}' $L/others.log; exit $x
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: ab75111e22316443680c8d2283d27ee0da68b1eb, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 3f81500505001334fa2029e7a936803e85e4193a, path: base, persist-credentials: false }
+      - name: Commits and compiler
+        run: |
+          for d in head base; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable; rustc --version; mkdir -p $RUNNER_TEMP/l; echo "L=$RUNNER_TEMP/l" >> "$GITHUB_ENV"
+      - name: Pages
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; P=$PWD/tools/rev; R=$L/pages; mkdir -p $R; cp $P/expect.tsv $P/pages.txt $R/; node $P/numbers.mjs $PWD/base $PWD/head | tee $R/numbers.txt
+          for d in base head; do { k=parent; f=probe1729.rs; g=tp; [ $d = head ] && k=head && f=probe1729-head.rs && g=th
+            cp $P/$f $d/native/rust/crates/bake-core/tests/probe1729.rs
+            for n in old new; do (cd $d/native/rust; PAGES=$R/pages.txt SHEET=$P/page.css NUMBERS=$R/numbers.txt NUM=$n OUT=$R/$k-$n.tsv READ=$R/$k-read.tsv CARGO_TARGET_DIR=$RUNNER_TEMP/$k cargo test -q -p bake-core --test probe1729 2>&1 | tail -15); done; } & done; wait
+          LIST=1 node $P/compare.mjs $R > $R/compare.log; echo "compare exit $?"; cut -c1-330 $R/compare.log
+          RES=$R python3 $P/show.py 621/0/2 633/0/2 639/0/2 621/0/1 639/0/1 458/0/1 468/0/3 683/2/4 606/1 695/3 2593/3 2729/3 1805/6 1942/1 796/5 1718/3 1835/1 2249/2 2895/1 2917/3 1277/4 2690/6 | cut -c1-400
+      - name: The rule of the desktop host
+        if: ${{ !cancelled() }}
+        run: |
+          { echo '#![allow(dead_code)] mod bake_css { #[derive(Debug,Clone,Copy,PartialEq)] pub enum CssTextAlign { Start, Left, Center, Right, End, Justify } } #[derive(Debug,Clone,Copy,PartialEq)] pub enum TextAlignWord { Start, End, Side, LeftOrStart, RightOrEnd }'; f=head/native/rust/crates/bake-host-gpui/src/scene/geometry.rs; sed -n '/^pub(crate) fn resolve_physical_text_align/,/^}/p' $f; sed -n '/    fn resolve_physical_text_align_flips/,/^    }/p' $f | sed 's/^    fn/#[test] fn/'; } > $L/g.rs; rustc --edition 2021 --test -o $L/g $L/g.rs && $L/g
+      - name: The whole page restyles
+        if: ${{ !cancelled() }}
+        run: |
+          P=$PWD/tools/rev; R=$L/pages; export PAGES=$R/pages.txt SHEET=$P/page.css NUMBERS=$R/numbers.txt
+          for n in old new; do echo "== $n numbers"; (cd head/native/rust; NUM=$n CARGO_TARGET_DIR=$RUNNER_TEMP/head cargo test -q -p bake-core --test probe1729 whole -- --nocapture 2>&1 | grep -E "WHOLE|panicked|error" | cut -c1-1200); done
+          NUM=new HEADDIR=$PWD/head CARGO_TARGET_DIR=$RUNNER_TEMP/head python3 $P/both.py
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: ab75111e22316443680c8d2283d27ee0da68b1eb, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 3f81500505001334fa2029e7a936803e85e4193a, path: base, persist-credentials: false }
+      - name: Commits and compiler
+        run: |
+          for d in head base; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable; rustc --version; mkdir -p $RUNNER_TEMP/l; echo "L=$RUNNER_TEMP/l" >> "$GITHUB_ENV"
+      - name: Wrong changes
+        run: |
+          cd head/native/rust; CARGO_TARGET_DIR=$RUNNER_TEMP/th cargo test --locked -p bake-core --test text_align_direction 2>&1 | grep '^test result: ok'; cd $GITHUB_WORKSPACE
+          HEADDIR=$PWD/head L=$L CARGO_TARGET_DIR=$RUNNER_TEMP/th python3 tools/rev/mutants.py | tee $L/m.txt; git -C head status --short; ! grep -E 'NOT NOTICED|COMPILE ERROR|timeout' $L/m.txt
+  kotlin:
+    name: Kotlin
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ab75111e22316443680c8d2283d27ee0da68b1eb
+          persist-credentials: false
+      - name: The commit
+        run: |
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = ab75111e22316443680c8d2283d27ee0da68b1eb
+          test "$(git rev-parse 'HEAD^{tree}')" = 0cd8a874e9b207a9c20712bf208b1ead76255872
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: Robolectric SDK levels
+        id: robolectric
+        run: |
+          sdks=$(node tools/ci-robolectric-sdks.ts)
+          echo "sdks=$sdks" >> "$GITHUB_OUTPUT"
+      - name: Restore Gradle and Robolectric Maven jars
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-gradle-robolectric-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
+          restore-keys: |
+            android-gradle-robolectric-${{ runner.os }}-
+      # The text field classes, and every class that draws text through BakeViewHostContent.
+      - name: Text field and text tests
+        run: >-
+          sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest
+          --tests '*TextField*' --tests '*BakeControlAndImeTest' --tests '*Text*' --tests '*Rtl*'
+          --tests '*LinesOfTheCoreTest' --tests '*LineOneStepWiderThanItsBoxTest'
+      - name: Counts
+        if: ${{ !cancelled() }}
+        run: |
+          reports=native/android/bakenative/build/test-results/testDebugUnitTest
+          grep -hoE '<testsuite [^>]*' "$reports"/*.xml | sed -E 's/ (timestamp|hostname|time)="[^"]*"//g'
+          node tools/ci-gradle-tests.ts native/android :bakenative:testDebugUnitTest
+          # These five must have run.
+          for class in TextFieldAlignTest TextFieldFontTest TextFieldInsetsTest TextFieldScrollTest BakeControlAndImeTest; do
+            test -f "$reports/TEST-com.bakenative.$class.xml"
+          done
