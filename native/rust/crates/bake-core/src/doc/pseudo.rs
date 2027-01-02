@@ -99,6 +99,7 @@ impl DocCore {
                 children_changed = true;
             }
         } else if let Some(pos) = existing_anon {
+            inline_text::forget_in_texts(node, Some((&(*node).children)[pos]), std::ptr::null_mut());
             let anon = (*node).children.remove(pos);
             self.retired_pseudos.push(anon);
             children_changed = true;
@@ -177,6 +178,7 @@ impl DocCore {
             }
             None => {
                 if let Some(pos) = existing_pos {
+                    inline_text::forget_in_texts(parent, Some((&(*parent).children)[pos]), std::ptr::null_mut());
                     let ptr = (*parent).children.remove(pos);
                     self.retired_pseudos.push(ptr);
                     self.page_box_changed(ptr, page_background::Change::Generated);
