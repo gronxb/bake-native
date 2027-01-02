@@ -1,0 +1,34 @@
+# Checks that a name follows the element it comes from, against the parent. It is on this branch only.
+name: Names from another element
+on:
+  push:
+    branches: ['keep/1748-crates*']
+permissions:
+  contents: read
+env:
+  BASE: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  RED: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  CHANGE: b793e46644aaa79d0932b02127f0f90a85d591cd
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  crates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../red "$RED"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head red par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: bake-core, bake-abi, bake-host-android
+        if: ${{ github.job == 'crates' }}
+        run: |
+          cd head/native/rust
+          cargo test --locked --no-fail-fast -p bake-core --features url-ffi; a=$?
+          cargo test --locked --no-fail-fast -p bake-abi -p bake-host-android && test $a = 0
