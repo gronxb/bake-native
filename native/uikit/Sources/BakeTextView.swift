@@ -389,7 +389,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     }
   }
 
-  /// Whether the app changed its default font since the last text: then the same text needs its fonts again.
+  /// Whether the app changed a font since the last text: then the same text needs its fonts again.
   private func takeFontChange() -> Bool {
     guard fontGeneration != BakeFontRegistry.generation else { return false }
     fontGeneration = BakeFontRegistry.generation
