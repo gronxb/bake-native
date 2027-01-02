@@ -8,17 +8,19 @@
 // 3. On Windows, launches the real `bake_desktop.exe` GUI window for all 4 fixtures — including
 //    exercising real Win32 OS minimize (`SW_MINIMIZE`) and restore (`SW_RESTORE`) lifecycle
 //    transitions on `page-visibility` — and verifies clean startup and shutdown without crashes.
+// 4. On Windows, builds an app into an output folder written with a small drive letter. It is here because
+//    this is the file that the Windows job of CI runs.
 //
 // Run:
 //   pnpm exec vitest run tests/native-programs/desktop-issues.test.ts
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, test } from 'vitest';
+import { afterAll, beforeAll, describe, onTestFinished, test } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../..');
@@ -253,3 +255,49 @@ describe.skipIf(!desktopTarget)('Desktop GPUI E2E (issues #241, #242, #235, #234
     );
   }
 });
+
+// Only Windows takes `c:\\app` and `C:\\app` for the same folder. What the checks do with the two spellings is tested on
+// every system in packages/react/compiler/output-folder.test.ts.
+test.skipIf(process.platform !== 'win32')(
+  'a build into c: answers as a build into C:',
+  () => {
+    // A generated view has code that only its generator may write, so the build must know it again.
+    const spec = {
+      format: 1,
+      kind: 'view',
+      name: 'Clip',
+      doc: 'A clip.',
+      size: 'css',
+      props: { source: { type: 'string' } },
+    };
+    const files = {
+      'package.json': '{ "private": true, "type": "module" }',
+      'bake.config.ts': `export default { renderer: 'react', targets: ['ios', 'web'] };\n`,
+      'native/views/Clip.view.json': JSON.stringify(spec),
+      'native/views/Clip.web.js': `export const defineClipElement = () => {};\n`,
+      'src/App.tsx': `import { Clip } from '../native/views/generated/Clip.js';\nexport const App = () => <Clip source="a" />;\n`,
+    };
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'bake-drive-letter-')));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), text);
+    }
+    symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
+    const bake = (...args: string[]) => {
+      const { status, stdout, stderr } = spawnSync(process.execPath, [bakeCli, ...args], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+      return { status, said: stdout + stderr };
+    };
+    const generated = bake('native', 'view', 'gen', join(root, 'native/views/Clip.view.json'));
+    assert.equal(generated.status, 0, generated.said);
+    const out = join(root, 'dist');
+    for (const drive of [out[0].toUpperCase(), out[0].toLowerCase()]) {
+      const { status, said } = bake('build', '-t', 'web', '--out', drive + out.slice(1));
+      assert.equal(status, 0, `${drive}: ${said}`);
+    }
+  },
+  120_000,
+);
