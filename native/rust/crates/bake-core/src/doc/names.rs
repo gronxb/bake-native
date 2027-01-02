@@ -20,6 +20,19 @@ unsafe fn holds_label(n: *const Node) -> bool {
     names_another(&*n) || (*n).children.iter().any(|&c| !c.is_null() && holds_label(c))
 }
 
+/// Without the table of names: this walk can pass the whole page, and in most pages nobody points at another element.
+unsafe fn mark_labelable_in(n: *mut Node) {
+    if n.is_null() || (*n).removed {
+        return;
+    }
+    #[cfg(test)]
+    references::VISITS.set(references::VISITS.get() + 1);
+    if named_by_another(&*n) {
+        mark_dirty(n, DIRTY_A11Y);
+    }
+    (*n).children.iter().for_each(|&c| mark_labelable_in(c));
+}
+
 /// Whom a walk over the ancestors still marks, besides labels. Each one marks all that the one before it marks.
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
 #[repr(u8)]
@@ -253,16 +266,20 @@ impl DocCore {
 
     /// Marks each element in `n` that a label can name for a new accessible name, and asks who takes that name from it.
     unsafe fn ask_labelable_in(&mut self, n: *mut Node) {
+        mark_labelable_in(n);
+        if !self.references.is_empty() {
+            self.ask_named_by_labelable_in(n);
+        }
+    }
+
+    unsafe fn ask_named_by_labelable_in(&mut self, n: *mut Node) {
         if n.is_null() || (*n).removed {
             return;
         }
-        #[cfg(test)]
-        references::VISITS.set(references::VISITS.get() + 1);
         if named_by_another(&*n) {
-            mark_dirty(n, DIRTY_A11Y);
             self.references.ask_for(n);
         }
-        (*n).children.iter().for_each(|&c| self.ask_labelable_in(c));
+        (*n).children.iter().for_each(|&c| self.ask_named_by_labelable_in(c));
     }
 }
 
