@@ -8,19 +8,24 @@
 //!
 //! A rule with a condition of the device or a state (`@media (…)`, `@container`, `:dir()`, `:hover`) can hold or not
 //! hold, so it proves nothing: what it hides goes, and what it shows is a mark.
+//!
+//! When a sheet has something that makes the order of its rules or the elements of a rule uncertain, nothing in it is a
+//! proof, and [`PageDoubts`] says so for every screen. This does not try to find out what a browser makes of it.
 
 use std::collections::{BTreeSet, HashMap};
 
 use crate::colors::{named_colors, parse_color};
-use crate::nesting::{BodyItem, split_body};
+use crate::nesting::{BodyItem, nest_selector, split_body};
+use crate::selectors_parse::parse_list;
 use crate::stylesheet::split_important;
 use crate::syntax::split_declarations;
 use crate::text;
 use crate::types::ColorScheme;
 
+mod layers;
 mod selectors;
 
-use selectors::{can_be_page, is_only_page, without_states};
+use selectors::{can_be_page, is_itself, is_only_page, without_states};
 
 /// What may be so on some device. The default is: nothing of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -37,27 +42,31 @@ pub struct Doubts {
     pub visible: bool,
     /// `opacity: 0` does not hide it.
     pub opaque: bool,
+    /// A text in it can end with an ellipsis.
+    pub cut: bool,
 }
 
 /// The custom properties that carry the doubts to the elements.
-const MARKS: [(&str, Doubts); 6] = [
+const MARKS: [(&str, Doubts); 7] = [
     ("--bake-draws", Doubts::DRAWS),
     ("--bake-paints", Doubts::PAINTS),
     ("--bake-colored", Doubts::COLORED),
     ("--bake-displayed", Doubts::DISPLAYED),
     ("--bake-visible", Doubts::VISIBLE),
     ("--bake-opaque", Doubts::OPAQUE),
+    ("--bake-cut", Doubts::CUT),
 ];
 
 impl Doubts {
     const NONE: Doubts =
-        Doubts { draws: false, paints: false, colored: false, displayed: false, visible: false, opaque: false };
+        Doubts { draws: false, paints: false, colored: false, displayed: false, visible: false, opaque: false, cut: false };
     pub const DRAWS: Doubts = Doubts { draws: true, ..Doubts::NONE };
     pub const PAINTS: Doubts = Doubts { paints: true, ..Doubts::NONE };
     pub const COLORED: Doubts = Doubts { colored: true, ..Doubts::NONE };
     pub const DISPLAYED: Doubts = Doubts { displayed: true, ..Doubts::NONE };
     pub const VISIBLE: Doubts = Doubts { visible: true, ..Doubts::NONE };
     pub const OPAQUE: Doubts = Doubts { opaque: true, ..Doubts::NONE };
+    pub const CUT: Doubts = Doubts { cut: true, ..Doubts::NONE };
     /// Nothing that hides it is certain to hide it.
     pub const SHOWN: Doubts = Doubts { displayed: true, visible: true, opaque: true, ..Doubts::NONE };
 
@@ -69,6 +78,7 @@ impl Doubts {
             displayed: self.displayed || other.displayed,
             visible: self.visible || other.visible,
             opaque: self.opaque || other.opaque,
+            cut: self.cut || other.cut,
         }
     }
 
@@ -103,17 +113,21 @@ pub struct PossibleSheet {
 /// The styles that an element may have on some device.
 pub fn possible_styles(css: &str) -> PossibleSheet {
     let css = text::strip_comments(css);
-    let mut sheet = Sheet { css: &css, values: HashMap::new(), page: PageDoubts::default(), backgrounds: BTreeSet::new() };
-    sheet.read_values((0, css.len()), false, false);
+    let mut sheet = Sheet { css: &css, values: HashMap::new(), page: PageDoubts::default(), backgrounds: BTreeSet::new(), has_other_names: false };
+    sheet.read_values((0, css.len()), true, false);
+    if sheet.has_other_names {
+        sheet.values.values_mut().for_each(|value| *value = None);
+    }
+    sheet.page.doubts.draws |= !layers::have_one_order(&css);
     let mut out = String::with_capacity(css.len() + 400);
     // A box says nothing about the boxes in it.
     for (mark, _) in MARKS {
         out.extend(["@property ", mark, "{syntax:'*';inherits:false}"]);
     }
     sheet.block((0, css.len()), Place::default(), &mut out);
-    // Two boxes of the page can have two colors.
+    // Two boxes of the page can have two colors. The one of `html` or `body` fills the window, but `#root` has a size.
     let one_box = match sheet.backgrounds.iter().next() {
-        Some(selector) => sheet.backgrounds.len() == 1 && PAGE_BOXES.contains(&selector.as_str()),
+        Some(selector) => sheet.backgrounds.len() == 1 && ["html", "body"].contains(&selector.as_str()),
         None => true,
     };
     sheet.page.doubts.draws |= sheet.page.background && !one_box;
@@ -143,6 +157,10 @@ struct Place<'a> {
     conditional: bool,
     /// The selector, when it can match a box of the page.
     page: Option<&'a str>,
+    /// The selector with the ones around it.
+    selector: &'a str,
+    /// The engine does not read the selector, so the marks would reach no element.
+    unread: bool,
 }
 
 struct Sheet<'a> {
@@ -152,41 +170,47 @@ struct Sheet<'a> {
     page: PageDoubts,
     /// The selectors that give the page a background.
     backgrounds: BTreeSet<String>,
+    /// A custom property has a name with an escape. It can be any of the others.
+    has_other_names: bool,
 }
 
 impl<'a> Sheet<'a> {
-    fn read_values(&mut self, (start, end): (usize, usize), everywhere: bool, conditional: bool) {
+    /// `top`: in no style rule and in no condition. `everywhere`: in a rule for the whole page that always holds.
+    fn read_values(&mut self, (start, end): (usize, usize), top: bool, everywhere: bool) {
         for item in split_body(self.css.as_bytes(), start, end) {
             match item {
                 BodyItem::Decl(start, end) => {
                     let Some((name, value, _)) = declaration(&self.css[start..end]) else { continue };
                     if name.starts_with("--") {
-                        let certain = everywhere && !conditional;
-                        self.values.entry(name).and_modify(|old| *old = None).or_insert(certain.then_some(value));
+                        self.has_other_names |= name.contains('\\');
+                        self.values.entry(name).and_modify(|old| *old = None).or_insert(everywhere.then_some(value));
                     }
                 }
                 BodyItem::Rule { prelude: (start, end), body } => {
                     let prelude = text::trim(&self.css[start..end]);
-                    if let Some(name) = prelude.strip_prefix("@property") {
+                    if let Some((_, name)) = prelude.split_at_checked(9).filter(|(at, _)| at.eq_ignore_ascii_case("@property")) {
+                        self.has_other_names |= name.contains('\\');
                         self.values.insert(text::trim(name).to_owned(), None);
                     }
-                    let everywhere = if prelude.starts_with('@') {
-                        everywhere
+                    let at = at_rule(prelude);
+                    if at == At::Data {
+                        continue;
+                    }
+                    if prelude.starts_with('@') {
+                        let always = at == At::Group;
+                        self.read_values(body, top && always, everywhere && always);
                     } else {
                         // `:host` alone matches nothing here.
                         let mut all = prelude.split(',').map(text::trim);
-                        all.clone().any(|one| one != ":host") && all.all(|one| [":root", "html", ":host"].contains(&one))
-                    };
-                    match at_rule(prelude) {
-                        At::Data => {}
-                        at => self.read_values(body, everywhere, conditional || at == At::Condition),
+                        let is_page = all.clone().any(|one| one != ":host") && all.all(|one| [":root", "html", ":host"].contains(&one));
+                        self.read_values(body, false, top && is_page);
                     }
                 }
             }
         }
     }
 
-    fn block(&mut self, (start, end): (usize, usize), place: Place<'a>, out: &mut String) {
+    fn block(&mut self, (start, end): (usize, usize), place: Place<'_>, out: &mut String) {
         for item in split_body(self.css.as_bytes(), start, end) {
             match item {
                 BodyItem::Decl(start, end) => self.declaration(&self.css[start..end], place, out),
@@ -197,31 +221,37 @@ impl<'a> Sheet<'a> {
                         continue;
                     }
                     let mut conditional = place.conditional || at == At::Condition;
+                    let (mut nested, mut unread) = (None, place.unread);
                     if prelude.starts_with('@') {
                         out.push_str(if at == At::Condition { "@media all" } else { prelude });
                     } else {
                         let (selector, certain) = without_states(prelude);
                         conditional |= !certain;
                         out.push_str(&selector);
+                        let selector = if place.selector.is_empty() { selector } else { nest_selector(place.selector, &selector) };
+                        // Every browser here drops a rule with one of these, as the engine does.
+                        unread |= !["::-moz-", "::-ms-"].iter().any(|name| selector.contains(name)) && parse_list(&selector, false).is_none();
+                        nested = Some(selector);
                     }
+                    let selector = nested.as_deref().unwrap_or(place.selector);
                     out.push('{');
                     let page = if prelude.starts_with('@') {
                         place.page
                     } else if !can_be_page(prelude, place.page.is_some()) {
                         None
-                    } else if prelude.starts_with('&') {
+                    } else if is_itself(prelude) {
                         place.page
                     } else {
                         Some(prelude)
                     };
-                    self.block(body, Place { conditional, page }, out);
+                    self.block(body, Place { conditional, page, selector, unread }, out);
                     out.push('}');
                 }
             }
         }
     }
 
-    fn declaration(&mut self, item: &str, Place { conditional, page }: Place, out: &mut String) {
+    fn declaration(&mut self, item: &str, Place { conditional, page, unread, .. }: Place, out: &mut String) {
         let rule = text::trim(item);
         if rule.starts_with('@') {
             // `@layer a, b;`. Any other one can bring styles from somewhere else.
@@ -248,7 +278,12 @@ impl<'a> Sheet<'a> {
                 out.push_str(part);
             }
         };
-        let doubt = match says(&name, value) {
+        let says = says(&name, value);
+        if unread {
+            self.page.doubts.draws |= matches!(says, Says::Certain(Some(_)) | Says::Maybe(_));
+            return;
+        }
+        let doubt = match says {
             Says::Nothing => return,
             Says::Certain(None) if !conditional => return keep(out, value, important),
             // It takes away what another rule shows.
@@ -292,6 +327,8 @@ impl<'a> Sheet<'a> {
 enum At {
     /// The device decides whether what is in it holds. Also a rule that nobody knows here.
     Condition,
+    /// The engine knows the answer. A browser can have another one, and where it is no, what is in it is not there.
+    Answered,
     /// A style rule, or a rule that only groups others.
     Group,
     /// Its block has no styles of elements.
@@ -303,12 +340,12 @@ fn at_rule(prelude: &str) -> At {
     let Some(rest) = low.strip_prefix('@') else { return At::Group };
     let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).unwrap_or(rest.len());
     match (&rest[..end], text::trim(&rest[end..])) {
-        ("media", "all" | "screen" | "print") | ("layer", _) => At::Group,
-        // The engine answers this one for itself.
+        ("media", "all" | "screen") | ("layer", _) => At::Group,
+        ("media", "print") => At::Answered,
         ("supports", condition)
             if ["(-bake-native:true)", "not(-bake-native:true)"].contains(&condition.replace(char::is_whitespace, "").as_str()) =>
         {
-            At::Group
+            At::Answered
         }
         ("keyframes" | "-webkit-keyframes" | "font-face" | "property" | "counter-style" | "page" | "font-feature-values", _) => At::Data,
         _ => At::Condition,
@@ -361,7 +398,7 @@ const NOTHING: &[&str] = &[
     "grid-template", "grid-template-areas", "grid-template-columns", "grid-template-rows", "height", "inline-size",
     "inset", "inset-block", "inset-block-end", "inset-block-start", "inset-inline", "inset-inline-end",
     "inset-inline-start", "isolation", "justify-content", "justify-items", "justify-self", "left", "letter-spacing",
-    "line-clamp", "line-height", "margin", "margin-after", "margin-before", "margin-block", "margin-block-end",
+    "line-height", "margin", "margin-after", "margin-before", "margin-block", "margin-block-end",
     "margin-block-start", "margin-bottom", "margin-end", "margin-inline", "margin-inline-end", "margin-inline-start",
     "margin-left", "margin-right", "margin-start", "margin-top", "max-block-size", "max-height", "max-inline-size",
     "max-width", "min-block-size", "min-height", "min-inline-size", "min-width", "object-fit", "object-position", "order",
@@ -375,7 +412,7 @@ const NOTHING: &[&str] = &[
     "scroll-margin-top", "scroll-padding", "scroll-padding-block", "scroll-padding-block-end",
     "scroll-padding-block-start", "scroll-padding-bottom", "scroll-padding-inline", "scroll-padding-inline-end",
     "scroll-padding-inline-start", "scroll-padding-left", "scroll-padding-right", "scroll-padding-top", "stroke",
-    "stroke-opacity", "stroke-width", "tab-size", "tap-highlight-color", "text-align", "text-indent", "text-overflow",
+    "stroke-opacity", "stroke-width", "tab-size", "tap-highlight-color", "text-align", "text-indent",
     "text-rendering", "text-size-adjust", "text-transform", "text-underline-offset", "text-wrap", "top", "touch-action",
     "transform", "transform-origin", "transition-delay", "transition-timing-function", "translate", "unicode-bidi",
     "white-space", "width", "word-break", "word-wrap", "z-index",
@@ -431,6 +468,9 @@ fn says(name: &str, value: &str) -> Says {
             Some(_) => Certain(Some(Doubts::PAINTS)),
             _ => Maybe(Doubts::PAINTS),
         },
+        "line-clamp" if is(&["none"]) => Nothing,
+        "text-overflow" if is(&["clip"]) => Nothing,
+        "line-clamp" | "text-overflow" => Maybe(Doubts::CUT),
         "background-image" | "border-image" | "border-image-source" => unless(is(&["none"]), Doubts::PAINTS),
         "box-shadow" | "text-shadow" => unless(is(&["none"]) || is_clear_shadow(&low), Doubts::PAINTS),
         "text-decoration" | "text-decoration-line" => unless(is(&["none"]), Doubts::PAINTS),
