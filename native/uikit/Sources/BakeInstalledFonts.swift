@@ -64,6 +64,9 @@ struct BakeInstalledFonts {
   /// Only families that are installed: another one can still be registered.
   private var families: [String: BakeDefaultFontFaces] = [:]
 
+  /// The names that were asked and had no font.
+  private var missing: Set<String> = []
+
   /// The names that were asked with `isOfTheApp`, also those of no font.
   private var ofTheApp: [String: Bool] = [:]
   private static let mostNames = 64
@@ -78,6 +81,16 @@ struct BakeInstalledFonts {
   var questions: Int { families.values.reduce(0) { $0 + $1.questions } }
 
   mutating func has(_ family: String) -> Bool { faces(family) != nil }
+
+  /// How many names `haveChanged` looks up.
+  var askedNames: Int { families.count + missing.count }
+
+  /// Whether a family that was asked has other fonts than it had then. iOS also tells of a change when it opens its own
+  /// fonts, which changes nothing for a page.
+  func haveChanged() -> Bool {
+    var now = BakeInstalledFonts()
+    return families.contains { now.faces($0.key)?.names != $0.value.names } || missing.contains { now.has($0) }
+  }
 
   /// True for a font that the app registered: its file is not one of the system's. The answer stays until the app
   /// sets its default font, so a list that ends in names of other platforms costs nothing.
@@ -127,7 +140,10 @@ struct BakeInstalledFonts {
   private mutating func faces(_ family: String) -> BakeDefaultFontFaces? {
     if let known = families[family] { return known }
     let asked = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
-    guard let match = CTFontDescriptorCreateMatchingFontDescriptor(asked, nil) else { return nil }
+    guard let match = CTFontDescriptorCreateMatchingFontDescriptor(asked, nil) else {
+      if missing.count < Self.mostNames { missing.insert(family) }
+      return nil
+    }
     // `Times` is another name of `Times New Roman`.
     var names = (CTFontDescriptorCopyAttribute(match, kCTFontFamilyNameAttribute) as? String)
       .map { UIFont.fontNames(forFamilyName: $0) } ?? []

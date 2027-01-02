@@ -14,12 +14,14 @@ mod ellipsis;
 mod ellipsis_doc_tests;
 #[cfg(test)]
 mod ellipsis_sign_tests;
+mod forget;
 mod fragments;
 mod geometry;
 #[cfg(test)]
 mod joined_doc_tests;
 mod known_widths;
 pub(super) mod kerning;
+pub(super) use forget::{forget_all, forget_in_texts};
 #[cfg(test)]
 mod kerning_doc_tests;
 #[cfg(test)]
@@ -63,6 +65,8 @@ pub(crate) struct ParagraphState {
     width: Option<MeasureWidth>,
     /// Of the paragraph and of the texts inside it: the host has one view for all of them.
     pub(super) handlers: u32,
+    /// The nodes in `runs` and `boxes` are in the tree below this text. One that leaves it is null until the next layout
+    /// (`forget_in_texts`).
     runs: Vec<Run>,
     boxes: Vec<(*mut Node, Option<usize>)>,
     hits: Vec<(usize, LayoutNodeId, Frame)>,

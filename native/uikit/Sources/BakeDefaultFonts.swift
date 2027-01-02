@@ -12,7 +12,7 @@ private struct BakeCachedFont {
 enum BakeFontRegistry {
   static var defaultFamily: String?
   static var defaultFaces: BakeDefaultFontFaces?
-  /// Counts the changes of the default font. A text that is on screen takes its font again when this is another number.
+  /// Counts the changes of the default font and of the fonts that pages asked for. A text that is on screen takes its font again when this is another number.
   private(set) static var generation = 0
   private static var defaultNames: [String] = []
   /// The cache empties itself at 512 entries.
@@ -28,6 +28,38 @@ enum BakeFontRegistry {
     defaultNames = names
     invalidateCaches()
     return changed
+  }
+
+  private static var observer: (any NSObjectProtocol)?
+  private static var willLook = false
+  /// How often a notice of CoreText was followed by a look at the fonts that pages asked for.
+  private(set) static var looks = 0
+
+  /// Calls `changed` after the app registered or took away a font that a page asked for, or one of the default family.
+  /// CoreText tells of each font, and of dozens when iOS opens its own: all that came together are one look.
+  static func followRegisteredFonts(_ changed: @escaping @MainActor () -> Void) {
+    guard observer == nil else { return }
+    let name = Notification.Name(kCTFontManagerRegisteredFontsChangedNotification as String)
+    observer = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+      MainActor.assumeIsolated {
+        guard !willLook else { return }
+        willLook = true
+        DispatchQueue.main.async {
+          willLook = false
+          looks += 1
+          if takeRegisteredFonts() { changed() }
+        }
+      }
+    }
+  }
+
+  private static func takeRegisteredFonts() -> Bool {
+    let names = defaultFamily.map { UIFont.fontNames(forFamilyName: $0) } ?? []
+    guard names != defaultNames || BakeInstalledFonts.shared.haveChanged() else { return false }
+    defaultNames = names
+    generation += 1
+    invalidateCaches()
+    return true
   }
 
   /// The font that draws a style of the default family.
