@@ -1,0 +1,31 @@
+name: Wrong changes and one title
+on:
+  push:
+    branches: ['keep/review-1720-v*']
+permissions:
+  contents: read
+env:
+  NO_COLOR: 1
+  CI: 1
+defaults:
+  run:
+    shell: bash
+jobs:
+  titles:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        part: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: mv probe/probe "$RUNNER_TEMP/in" && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: f2092de9a18e82a49ad33ccff4cc4a46d7e690d5, clean: false, persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+      - run: pnpm --filter @bake-native/parity-tests exec playwright install chromium
+      - name: Wrong changes
+        run: LIST="$RUNNER_TEMP/in/mut7.mjs" OLD="$RUNNER_TEMP/in/web.test.ts" NEW="$RUNNER_TEMP/in/new.web.test.ts" PART=${{ matrix.part }}/6 node "$RUNNER_TEMP/in/mutx.mjs"
