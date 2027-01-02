@@ -33,6 +33,7 @@ import {
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { PNG } from 'pngjs';
 import { comparePixels, DEFAULTS } from '../../parity/lib/compare.ts';
 import { layerCuts } from './layer-paint.ts';
@@ -40,6 +41,9 @@ import { clipMasks, withoutMargin } from './mask-clip.ts';
 import { INNER_BUTTON } from '../../../packages/core/src/inner-button.js';
 import { NATIVE_CONTAINER, containerMasks, withNativeContainers } from './native-container.ts';
 import { shownPage, visibleParts } from './page-view.ts';
+
+/** How far around its letters a text on a box that blurs keeps its anti-aliasing allowance, in CSS px (textAA). */
+export const LETTER_ROOM = 2;
 
 export const RECT_TOLERANCE = 0.5;
 export const COLOR_TOLERANCE = 2;
@@ -62,7 +66,8 @@ export const PIXEL_TOLERANCES = {
  * edges. Nothing else differs, so the allowance is narrow:
  *   where     only pixels of glyph ink: Chromium's capture minus the same page without glyphs
  *             (`chromium-notext.png`, `-webkit-text-fill-color: transparent`), dilated by `inkRadius`
- *             device px, inside a text node whose box matches Chromium's
+ *             device px, inside a text node whose box matches Chromium's, and not where a box blurs
+ *             the glyphs (`blurred` in the web dump)
  *   colour    every such native pixel is a mix of the background under it (from the no-text
  *             capture, moved by the native background's own offset there when it differs by a
  *             level or a few) and the node's colour: per-channel coverage within [-0.15, 1.15] and
@@ -1056,6 +1061,34 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
     if (cfg && why.length) failures.push(node);
     if (!node.ok) disallow(k);
   });
+  // On the pixels of a text that a box blurs (web.ts `blurred`), no anti-aliasing is allowed, except for the `letters` of
+  // a text on that box, and LETTER_ROOM around them for a host that draws them a little beside. Letters that are not judged
+  // here (generated text, the value of a field) are blurred as well; where the platform draws the field, its mask
+  // (platformMasks) still hides them. The checks above stay: the pixels alone do not show letters that a strong
+  // blur leaves only a few levels from their background.
+  const noted = (key: 'blurred' | 'letters', by = 0) => {
+    const at = new Uint8Array(okPx.length);
+    for (const w of web.nodes) {
+      if (!w[key]) continue;
+      const [left, top, width, bytes] = w[key];
+      for (const [i, set] of inflateSync(Buffer.from(bytes, 'base64')).entries()) {
+        if (!set) continue;
+        const [x, y] = [left + (i % width), top + Math.floor(i / width)];
+        for (let py = Math.max(0, y - by); py <= Math.min(H - 1, y + by); py++)
+          at.fill(1, py * W + Math.max(0, x - by), py * W + Math.min(W, x + by + 1));
+      }
+    }
+    return at;
+  };
+  if (web.nodes.some((w) => w.blurred)) {
+    const blurred = noted('blurred');
+    const over = noted('letters', Math.ceil(LETTER_ROOM * scale));
+    for (let i = 0; i < okPx.length; i++) {
+      if (!okPx[i] || !blurred[i] || over[i]) continue;
+      const { w } = nodes[owner[i]];
+      if (w.blurred || w.letters) okPx[i] = 0;
+    }
+  }
   return { allow: (x, y) => x < W && y < H && okPx[y * W + x] === 1, nodes: out, failures };
 }
 
