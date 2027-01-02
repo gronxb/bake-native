@@ -379,6 +379,9 @@ impl DocCore {
                 self.follow_box(node);
             }
             // The text of a paragraph is that of the parts it shows, and the spaces at their edges. Another box has no text.
+            if new_computed.display != old_computed.display && (*node).kind == Tag::Text {
+                (*node).dirty |= DIRTY_TEXT;
+            }
             if new_computed.display != old_computed.display
                 && let Some(parent) = (*node).parent.as_mut()
             {
