@@ -13,7 +13,7 @@ import {
   update,
 } from './overlay.js';
 import { webLayers } from './back-handler.js';
-import { focusAsTab, inRowOrder, isTabStop } from './web-tab-order.js';
+import { focusAsTab, inRowOrder, isTabStop, keepTabIn, stopFrom, tabRank } from './web-tab-order.js';
 
 export function overlayOptions(props) {
   const passThrough = props.passThrough ?? false;
@@ -27,9 +27,6 @@ export function overlayOptions(props) {
 const containers = new WeakMap();
 const owners = new WeakMap();
 
-/** A positive `tabIndex` comes first. Editable text has -1. */
-const tabRank = (el) => (el.tabIndex > 0 ? el.tabIndex : Infinity);
-
 function createContainer(container) {
   const doc = container.ownerDocument;
   const active = new Map();
@@ -38,24 +35,38 @@ function createContainer(container) {
   let stack = [];
   let current;
   let focused; // where the focus last was, and where it came from
+  let place; // a range from in it to its end. The browser moves it when that is removed: Tab goes on from there
   let before;
   let left; // the closed layer that had the focus, until its trap has closed too
   let events;
   let styles;
   let press;
+  let untrap; // ends `trapTab`, while a layer keeps the focus
   let shown = []; // the layers in the browser's top layer, lowest first
-  const focusable = (root) =>
+  const inRows = (root) =>
     inRowOrder(
       [...root.querySelectorAll('button,input,textarea,select,a[href],[tabindex],[contenteditable]')].filter(isTabStop),
-    ).sort((a, b) => tabRank(a) - tabRank(b));
-
-  // The controls the focus may be on, in Tab order. A layer inside another one comes after it.
-  function controls() {
-    const layers = reachable(stack);
-    if (!layers.length) return focusable(container);
-    return layers.flatMap(({ el }, i) =>
-      focusable(el).filter((control) => !layers.slice(i + 1).some((above) => above.el.contains(control))),
     );
+  const byRank = (els) => [...els].sort((a, b) => tabRank(a) - tabRank(b));
+  const focusable = (root) => byRank(inRows(root));
+
+  // The controls of each layer that the focus may be in. Those of a layer inside another one are only in the inner one.
+  const groups = () =>
+    reachable(stack).map(({ el }, i, layers) =>
+      inRows(el).filter((control) => !layers.slice(i + 1).some((above) => above.el.contains(control))),
+    );
+
+  // The controls the focus may be on, in Tab order: layer after layer.
+  const controls = () => (reachable(stack).length ? groups().flatMap(byRank) : focusable(container));
+
+  // Where Tab goes when the control that had the focus cannot have it any more.
+  function fromPlace(back) {
+    const open = reachable(stack);
+    const at = open.findLastIndex((x) => x.el.contains(place.startContainer));
+    if (at < 0) return undefined;
+    const layers = groups();
+    const beyond = back ? layers.slice(0, at) : layers.slice(at + 1);
+    return stopFrom(layers[at], place, back, open[at].el) ?? beyond.flatMap(byRank).at(back ? -1 : 0);
   }
 
   // Removing the focused element leaves the focus on the body. It still counts as where it was.
@@ -91,17 +102,14 @@ function createContainer(container) {
       press = null;
       release(start, hit(e), dragged);
     });
-    on('keydown', (e) => {
-      if (!current || e.key !== 'Tab') return;
-      e.preventDefault();
-      focusAsTab(cycle(controls(), doc.activeElement, e.shiftKey) ?? current.el);
-    });
     on('focusin', (e) => {
       // `autoFocus` acts before the effect that shows its layer.
       const opening = e.target.closest('.bake-modal');
       if (!current || (opening && !active.has(opening)) || reachable(stack).some((x) => x.el.contains(e.target))) {
         before = e.relatedTarget;
         focused = e.target;
+        (place ??= doc.createRange()).selectNode(focused);
+        place.setStart(focused, 0); // what comes in before it stays out
         const layer = stack.findLast((x) => x.el.contains(focused));
         if (layer) layer.last = focused;
       } else (restore(controls(), focused, current.last) ?? current.el).focus();
@@ -124,6 +132,20 @@ function createContainer(container) {
     };
     on('wheel', contain);
     on('touchmove', contain);
+  }
+
+  // After the handlers of the app, as the browser does. A handler that stops the event leaves Tab to the browser.
+  // The rest of the root is inert then, but from the last control Tab can leave the root.
+  function trapTab(e) {
+    const inside = e.composedPath().includes(container);
+    if (inside) {
+      e.preventDefault();
+      const stops = controls();
+      const from = doc.activeElement;
+      const next = stops.includes(from) || !place ? undefined : fromPlace(e.shiftKey);
+      focusAsTab(next ?? cycle(stops, from, e.shiftKey) ?? current.el);
+    }
+    return inside;
   }
 
   // Puts the layers above the whole page. The browser stacks popovers in the order they are shown, so all
@@ -206,6 +228,8 @@ function createContainer(container) {
     for (const el of inert) el.inert = false;
     inert.clear();
     current = reachable(stack)[0];
+    if (current) untrap ??= keepTabIn(doc, trapTab);
+    else untrap = untrap?.();
     settle();
     if (closed) leave(closed, closed === prev);
     else if (current !== prev) {
@@ -213,6 +237,7 @@ function createContainer(container) {
       (dest ?? current?.el)?.focus({ preventScroll: true });
     }
     if (!stack.length) {
+      place = undefined;
       events.abort();
       styles.remove();
       containers.delete(container);
