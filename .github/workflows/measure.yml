@@ -1,0 +1,50 @@
+name: First screen cost
+on:
+  push:
+    branches: ['keep/1745-measure-*']
+permissions:
+  contents: read
+env:
+  MAIN: 4151fe59d92213c9340a75341d203a64fd1870c3
+  NEW: 553d8963fc1a63d1d91b5aef361eafb224b4b2f1
+jobs:
+  time:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 5 }
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Prebuilt hermesc
+        run: |
+          npm --prefix "$RUNNER_TEMP/tc" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          cp "$RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/hermesc"; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Main, packages and tools
+        run: |
+          set -e; git worktree add --detach ../parent "$MAIN"; (cd ../parent && pnpm install --frozen-lockfile --prefer-offline >/dev/null)
+          for d in "$PWD" "$(cd ../parent && pwd)"; do
+            (cd "$d" && git log -1 --format=%H && pnpm check --only js-build --no-cache && cargo build -q --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint && cp native/rust/target/release/bake-css-lint lint-probe && ls -l lint-probe)
+          done
+      - name: Time
+        run: node .github/probe/abab.mjs "$(cd ../parent && pwd)" "$PWD" 5
+  size:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 5 }
+      - run: rustup toolchain install stable --profile minimal --component rust-src --target aarch64-linux-android,wasm32-unknown-unknown,aarch64-apple-ios && rustup default stable
+      - name: Engines of both commits
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$bin/aarch64-linux-android26-clang" CXX_aarch64_linux_android="$bin/aarch64-linux-android26-clang++" AR_aarch64_linux_android="$bin/llvm-ar" CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android26-clang" CARGO_INCREMENTAL=0
+          O="$RUNNER_TEMP/o"; mkdir -p $O; code=0
+          for c in "$MAIN" "$NEW"; do
+            git checkout -q -f --detach "$c"; s=${c:0:8}
+            b() { (cd native/rust && cargo rustc -q --locked --lib --release "$@") || { code=1; echo "FAILED $s $*"; }; }
+            b -p bake-host-android --target aarch64-linux-android --crate-type staticlib; cp native/rust/target/aarch64-linux-android/release/libbakenative.a $O/android-$s.a
+            b -p bake-wasm --target wasm32-unknown-unknown --crate-type cdylib; cp native/rust/target/wasm32-unknown-unknown/release/bake_wasm.wasm $O/studio-$s.wasm
+            b -p bake-abi --target aarch64-apple-ios --crate-type staticlib; cp native/rust/target/aarch64-apple-ios/release/libbake_abi.a $O/ios-$s.a
+          done
+          cd $O; ls -l; sha256sum *; for f in *.a; do echo "$f"; "$bin/llvm-size" -t $f | tail -1; done; exit $code
