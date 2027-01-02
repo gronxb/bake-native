@@ -1,0 +1,64 @@
+# Checks the names that come from another element, on random pages, against the parent. It is on this branch only.
+name: Names from another element
+on:
+  push:
+    branches: ['keep/1748-seeds*']
+permissions:
+  contents: read
+env:
+  BASE: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  CHANGE: cec9466c0430d44faad8d293574fb4e17608d69f
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - &tools
+        uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - &rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - &trees
+        name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - run: bash tools/names-probe/seeds.sh "$PWD" "$PWD/tools/names-probe"
+  rest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - *tools
+      - *rust
+      - *trees
+      - name: The changed tests, on the change and with the sources of the parent
+        run: |
+          cd head/native/rust; cargo test --locked --no-fail-fast -p bake-core --features url-ffi --test hidden_texts --test label_inputs --test late_names
+          cd ../../../par/native/rust; git -C .. checkout -q "$CHANGE" -- rust/crates/bake-core/tests
+          ! cargo test --locked --no-fail-fast -p bake-core --features url-ffi --test hidden_texts --test label_inputs > out.txt 2>&1; grep -E '^test |^test result|^error|of 240 wrong|panicked' -A2 out.txt | head -60
+          rm out.txt; git -C .. reset -q --hard "$BASE"
+      - name: Pages without a for, with a Text around each field
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q valgrind
+          bash tools/names-probe/ir.sh "$PWD" "$PWD/tools/names-probe"
+      - uses: pnpm/action-setup@v4
+        if: ${{ !cancelled() }}
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        if: ${{ !cancelled() }}
+        with: { node-version: 24 }
+      - name: Octane, a whole build
+        if: ${{ !cancelled() }}
+        run: |
+          cd head; pnpm install --frozen-lockfile > ../install.txt 2>&1 || { tail -30 ../install.txt; exit 1; }
+          pnpm build > ../build.txt 2>&1 || { tail -40 ../build.txt; exit 1; }
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint
+          export BAKE_CSS_LINT=$PWD/native/rust/target/release/bake-css-lint BAKE_HERMESC=$PWD/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc
+          [ -x "$BAKE_HERMESC" ] || { echo "::warning::no hermesc there"; unset BAKE_HERMESC; }
+          bash ../tools/names-probe/octane.sh "$PWD"
