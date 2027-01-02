@@ -1,0 +1,42 @@
+# Not for main. Rust tests and the pages of a review: text-align in right-to-left text. Nothing secret, nothing uploaded.
+name: Text align in rtl
+on:
+  push:
+    branches: [keep/text-align-rtl-46]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  BASE: c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd
+  HEAD_SHA: 7cfe292bc7f3f97d76479f3f23838165ca180073
+defaults:
+  run: { shell: bash }
+jobs:
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 7cfe292bc7f3f97d76479f3f23838165ca180073, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd, path: base, persist-credentials: false }
+      - name: Commits and compiler
+        run: |
+          for d in head base; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable; rustc --version; mkdir -p $RUNNER_TEMP/l; echo "L=$RUNNER_TEMP/l" >> "$GITHUB_ENV"
+      - name: Warnings of the compiler and of clippy, before and after
+        run: |
+          rustup component add clippy > /dev/null 2>&1; cargo clippy --version
+          for d in base head; do (cd $d/native/rust; CARGO_TARGET_DIR=$RUNNER_TEMP/$d cargo clippy --locked -p bake-core -p bake-wasm --all-targets --message-format short > $L/$d.log 2>&1; echo $? > $L/$d.exit; grep -E '(warning|error)' $L/$d.log | grep -vE 'generated|could not compile' | sed -E 's/:[0-9]+:[0-9]+:/:/' | sort | uniq -c > $L/$d.txt) & done; wait
+          echo "clippy exit base $(cat $L/base.exit) head $(cat $L/head.exit)"; wc -l $L/base.txt $L/head.txt; grep -c 'Checking bake-core' $L/head.log
+          echo "== only before (<) and only after (>)"; diff $L/base.txt $L/head.txt || true
+          [ $(cat $L/head.exit) = $(cat $L/base.exit) ]; ! diff $L/base.txt $L/head.txt | grep '^>'
+          cd head/native/rust; CARGO_TARGET_DIR=$RUNNER_TEMP/b cargo build --locked -p bake-core > $L/build.log 2>&1; grep -A6 '^warning' $L/build.log || echo "the compiler has no warning"
+      - name: The tests of text-align
+        if: ${{ !cancelled() }}
+        run: cd head/native/rust; CARGO_TARGET_DIR=$RUNNER_TEMP/b cargo test --locked -p bake-core --test text_align_direction 2>&1 | tail -4

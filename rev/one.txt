@@ -1,0 +1,33 @@
+page mixed 10688 1
+n 0 -1 b rtl center - -
+n 1 0 b ltr end - ltr
+n 2 0 b a-right - - -
+n 3 2 t - inherit - rtl
+n 4 1 p di - - -
+n 5 2 b - - - -
+n 6 0 b ltr a-left end - -
+n 7 6 b a-right - - rtl
+n 8 1 h ltr a-end - - -
+n 9 6 p dn - - -
+n 10 5 a a-center - - -
+n 11 2 b a-end - - -
+commit
+set 1 align -
+set 7 class di a-center
+commit
+set 3 dirstyle ltr
+set 9 dirstyle rtl
+commit
+set 1 class -
+set 2 align right
+commit
+set 5 dirattr -
+set 8 dirattr -
+commit
+set 6 class dn
+set 4 class rtl a-inherit
+commit
+set 10 class a-match-parent
+set 8 dirattr ltr
+commit
+end
