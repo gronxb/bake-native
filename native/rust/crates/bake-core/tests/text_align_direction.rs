@@ -146,7 +146,7 @@ unsafe fn check(page: &Page, row: &Row, field: &Row, direction: usize, how: &str
         if ALIGNED_BY_THE_HOST.contains(&kid) {
             let (text_align, sent_direction) = sent(page, kid);
             let got = side_of(text_align, sent_direction);
-            if got != want || usize::from(sent_direction) != direction || (text_align == 3) != row.justify {
+            if got != want || usize::from(sent_direction) != direction || (text_align == 3) != (row.justify && kid != 2) {
                 wrong.push(format!("{how}, {kind}, {} {}: Chromium {want:?}, host {got:?} ({text_align})", DIRECTIONS[direction], row.word));
             }
         }
@@ -346,7 +346,7 @@ fn a_word_that_is_taken_back_leaves_the_one_below() {
 /// and its own number for iOS and Android, which have put it on different sides.
 #[test]
 fn the_numbers_of_an_older_bundle_keep_their_sides() {
-    for (direction, start, field) in [(0u8, Left, [0, 1, 2, 3]), (1, Right, [5, 1, 4, 3])] {
+    for (direction, start, field) in [(0u8, Left, [0, 1, 2, 0]), (1, Right, [5, 1, 4, 0])] {
         for number in 0..4u8 {
             for from in ["the element", "the parent", "the parent, with inherit", "the parent, with unset"] {
                 let inherits = from.contains("with");
@@ -483,6 +483,152 @@ fn match_parent_keeps_a_number_of_an_older_bundle() {
                 assert_eq!(placed_side(&page), paragraph, "paragraph, {number}, {below}");
                 assert_eq!(sent(&page, 2), (field, 1), "field, {number}, {below}");
             }
+        }
+    }
+}
+
+/// A field that reads left to right below such a parent has followed the language of the device on iOS and Android. It gets the
+/// numbers that say so, and a text the ones it always had.
+#[test]
+fn match_parent_keeps_the_old_number_for_a_field_that_reads_left_to_right() {
+    for (number, text, field) in [(0., 2, 4), (2., 0, 5)] {
+        for through_another in [false, true] {
+            unsafe {
+                let mut page = page("rtl", "ltr match");
+                if through_another {
+                    let between = page.doc.create_node(Tag::View);
+                    page.doc.set_class_list(between, "ltr match");
+                    page.doc.insert_node(page.parent, between, null_mut());
+                    for kid in page.kids {
+                        page.doc.insert_node(between, kid, null_mut());
+                        page.doc.set_class_list(kid, "i inherit");
+                    }
+                }
+                page.doc.set_style(page.parent, StyleKey::TextAlign, number, UNIT_POINT);
+                page.doc.commit(400., 400.);
+                assert_eq!(sent(&page, 0), (text, 0), "text, {number}, {through_another}");
+                assert_eq!(sent(&page, 2), (field, 0), "field, {number}, {through_another}");
+            }
+        }
+    }
+}
+
+/// A style object that has another word for the side on which all stands makes no call at all: nothing is there to commit.
+#[test]
+fn another_word_for_the_same_side_makes_no_call() {
+    for (direction, words) in [("ltr", [0.5, 0.25, 0.5]), ("ltr", [2.5, 2.25, 2.5]), ("rtl", [2.5, 0.25, 2.5]), ("rtl", [0.5, 2.25, 0.5])] {
+        for on_parent in [false, true] {
+            unsafe {
+                let mut page = page(direction, "");
+                let nodes = if on_parent { vec![page.parent] } else { page.kids.to_vec() };
+                for (at, word) in words.into_iter().enumerate() {
+                    for &node in &nodes {
+                        page.doc.set_style(node, StyleKey::TextAlign, word, UNIT_POINT);
+                    }
+                    page.doc.host.calls.clear();
+                    page.doc.commit(400., 400.);
+                    let calls = page.doc.host.calls.len();
+                    assert!(at == 0 || calls == 0, "{calls} calls for {word} in {direction}, on the parent: {on_parent}");
+                }
+            }
+        }
+    }
+}
+
+/// The word that made no call counts as soon as something reads the other way, as in a page that had it from the start.
+#[test]
+fn a_word_that_made_no_call_counts_later() {
+    const QUERY: &str = ".p { container-type: inline-size } @container (min-width: 300px) { .i { direction: rtl } }";
+    type Later = unsafe fn(&mut Page);
+    unsafe fn class(page: &mut Page, node: *mut Node, class: &str) {
+        page.doc.set_class_list(node, class);
+    }
+    let changes: [(&str, Later); 7] = [
+        ("the parent reads the other way", |page| unsafe { class(page, page.parent, "p rtl") }),
+        ("the parent reads the other way by its style", |page| unsafe {
+            page.doc.set_style(page.parent, StyleKey::Direction, 1., UNIT_POINT);
+        }),
+        ("the children read the other way", |page| unsafe {
+            for kid in page.kids {
+                class(page, kid, "i rtl inherit");
+            }
+        }),
+        ("a child comes that reads the other way", |page| unsafe {
+            let text = page.doc.create_node(Tag::Text);
+            page.doc.set_text(text, "words");
+            page.doc.set_class_list(text, "i rtl");
+            page.doc.insert_node(page.parent, text, null_mut());
+            page.kids[0] = text;
+        }),
+        ("a child goes away and comes back the other way", |page| unsafe {
+            let text = page.kids[0];
+            page.doc.insert_node(page.doc.root, text, null_mut());
+            page.doc.commit(400., 400.);
+            page.doc.set_class_list(text, "i rtl");
+            page.doc.insert_node(page.parent, text, null_mut());
+        }),
+        ("a stylesheet turns all", |page| unsafe { page.doc.replace_stylesheet(&format!("{CSS} .p {{ direction: rtl }}")) }),
+        ("a container query turns the children", |page| unsafe {
+            page.doc.set_style(page.parent, StyleKey::Width, 320., UNIT_POINT);
+        }),
+    ];
+    for (what, later) in changes {
+        for (from, to) in [(0.25, 0.5), (0.5, 0.25), (2.25, 2.5), (2.5, 2.25)] {
+            unsafe {
+                let with = |words: &[f64]| {
+                    let css = if what.contains("query") { format!("{CSS} {QUERY}") } else { CSS.to_owned() };
+                    let mut page = page_with(&css, 400., "ltr", "");
+                    for &word in words {
+                        page.doc.set_style(page.parent, StyleKey::TextAlign, word, UNIT_POINT);
+                        page.doc.commit(400., 400.);
+                    }
+                    later(&mut page);
+                    page.doc.commit(400., 400.);
+                    (sent(&page, 0), sent(&page, 2), drawn(&page), (*page.kids[0]).computed.inherited.text_align)
+                };
+                let (held, new, before) = (with(&[from, to]), with(&[to]), with(&[from]));
+                assert_ne!(new.3, before.3, "SETUP: the two words are two sides now, {what}, {from} to {to}");
+                assert_eq!(held, new, "{what}, {from} to {to}");
+            }
+        }
+    }
+}
+
+/// A word below which something reads the other way is no other word for the same side: it moves that at once.
+#[test]
+fn a_word_moves_what_reads_the_other_way_below() {
+    unsafe {
+        let mut page = page("ltr", "");
+        page.doc.set_style(page.parent, StyleKey::TextAlign, 0.5, UNIT_POINT);
+        // Two levels down.
+        let (between, deep) = (page.doc.create_node(Tag::View), page.doc.create_node(Tag::Text));
+        page.doc.set_text(deep, "words");
+        page.doc.set_class_list(deep, "i rtl");
+        page.doc.insert_node(between, deep, null_mut());
+        page.doc.insert_node(page.parent, between, null_mut());
+        page.doc.commit(400., 400.);
+        page.kids[0] = deep;
+        assert_eq!(sent(&page, 0), (2, 1), "left");
+        page.doc.set_style(page.parent, StyleKey::TextAlign, 0.25, UNIT_POINT);
+        page.doc.commit(400., 400.);
+        assert_eq!(sent(&page, 0), (0, 1), "start");
+    }
+}
+
+/// An `<input>` has one line, and `justify` puts that at the start: to take it back sends nothing new.
+#[test]
+fn justify_of_an_input_is_its_start() {
+    for direction in DIRECTIONS {
+        unsafe {
+            let mut page = page(direction, "");
+            page.doc.set_style(page.kids[2], StyleKey::TextAlign, 3., UNIT_POINT);
+            page.doc.commit(400., 400.);
+            assert_eq!(sent(&page, 2).0, 0, "{direction}");
+            page.doc.set_style(page.kids[2], StyleKey::TextAlign, 0., UNIT_UNSET);
+            page.doc.host.calls.clear();
+            page.doc.commit(400., 400.);
+            let texts = page.doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetText { .. })).count();
+            assert_eq!(texts, 0, "{direction}");
         }
     }
 }

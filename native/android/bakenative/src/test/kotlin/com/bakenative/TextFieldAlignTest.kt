@@ -50,9 +50,13 @@ class TextFieldAlignTest {
                 assertEquals("start in rtl, $at", Gravity.RIGHT, side(field, align = 0, direction = 1))
                 assertEquals("end in rtl, $at", Gravity.LEFT, side(field, align = 2, direction = 1))
                 val end = if (language == View.LAYOUT_DIRECTION_RTL) Gravity.LEFT else Gravity.RIGHT
-                assertEquals("right or end of older JavaScript in rtl, $at", end, side(field, align = 4, direction = 1))
+                for (direction in 0..1) {
+                    assertEquals("right or end of older JavaScript, $direction, $at", end, side(field, align = 4, direction = direction))
+                }
                 val start = if (language == View.LAYOUT_DIRECTION_RTL) Gravity.RIGHT else Gravity.LEFT
-                assertEquals("left or start of older JavaScript in rtl, $at", start, side(field, align = 5, direction = 1))
+                for (direction in 0..1) {
+                    assertEquals("left or start of older JavaScript, $direction, $at", start, side(field, align = 5, direction = direction))
+                }
                 assertEquals("center, $at", Gravity.CENTER_HORIZONTAL, side(field, align = 1, direction = 1))
             }
         }

@@ -133,18 +133,21 @@ pub fn merge_css_and_inline(
         CssLineHeight::Normal | CssLineHeight::Px(_) => NO_LINE_HEIGHT_FACTOR_BITS,
     };
 
-    let of_parent = |word| {
-        parent_inherited.text_align_word == word
-            && TextAlignWord::comes_from_parent(css.declared.get("text-align").map(String::as_str))
-    };
-    let old_parent = of_parent(TextAlignWord::LeftOrStart) || of_parent(TextAlignWord::RightOrEnd);
+    // An older number of the parent, if the stylesheet leaves the word to it.
+    let old = Some(parent_inherited.text_align_word)
+        .filter(|word| word.is_old() && TextAlignWord::comes_from_parent(css.declared.get("text-align").map(String::as_str)));
+    let matched = old.is_some_and(|word| {
+        parent_inherited.direction == 1 || matches!(word, TextAlignWord::MatchedLeft | TextAlignWord::MatchedRight)
+    });
     let (text_align, text_align_word) = match css.text_align {
         // The stylesheet has no word for a 0 or a 2 of older JavaScript, so the parent says whether this was one.
-        CssTextAlign::Start if of_parent(TextAlignWord::LeftOrStart) => (0, TextAlignWord::LeftOrStart),
-        CssTextAlign::End if of_parent(TextAlignWord::RightOrEnd) => (2, TextAlignWord::RightOrEnd),
+        CssTextAlign::Start if old == Some(TextAlignWord::LeftOrStart) => (0, TextAlignWord::LeftOrStart),
+        CssTextAlign::End if old == Some(TextAlignWord::RightOrEnd) => (2, TextAlignWord::RightOrEnd),
         // `match-parent` has made a side of it. In rtl that is the other one, for a start is on the right.
-        CssTextAlign::Left if old_parent => (0, TextAlignWord::LeftOrStart),
-        CssTextAlign::Right if old_parent => (2, TextAlignWord::RightOrEnd),
+        CssTextAlign::Left if matched => (0, TextAlignWord::MatchedLeft),
+        CssTextAlign::Right if matched => (2, TextAlignWord::MatchedRight),
+        CssTextAlign::Left if old.is_some() => (0, TextAlignWord::LeftOrStart),
+        CssTextAlign::Right if old.is_some() => (2, TextAlignWord::RightOrEnd),
         CssTextAlign::Start => (0, TextAlignWord::Start),
         CssTextAlign::End => (2, TextAlignWord::End),
         CssTextAlign::Left => (0, TextAlignWord::Side),

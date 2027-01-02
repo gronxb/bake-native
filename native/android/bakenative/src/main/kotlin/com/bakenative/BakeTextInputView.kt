@@ -71,7 +71,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         // 0 is the start of the CSS direction and 2 its end. `Gravity.START` follows the language of the screen instead.
         val hGrav = when {
             textAlign == 1 -> Gravity.CENTER_HORIZONTAL
-            // The `right` or `end` and the `left` or `start` of older JavaScript in rtl: they stay where they were.
+            // The `right` or `end` and the `left` or `start` of older JavaScript, where they can be either side: they stay where they were.
             textAlign == 4 -> Gravity.END
             textAlign == 5 -> Gravity.START
             (textAlign == 2) != (direction == 1) -> Gravity.RIGHT

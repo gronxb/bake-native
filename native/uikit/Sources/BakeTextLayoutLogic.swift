@@ -81,9 +81,14 @@ enum BakeTextLayoutLogic {
     }
   }
 
-  /// A text field or textarea stands as a label does. `.natural` would follow the language of the device or of the typed text.
+  /// A text field or textarea stands as a label does. `.natural` follows the language of the device or of the typed text.
+  /// 4 and 5 come from older JavaScript, which has one number for two sides: these fields stay where they have been.
   static func fieldAlignment(textAlign: UInt8, direction: UInt8) -> BakeTextAlignmentKind {
-    labelAlignment(textAlign: textAlign, direction: direction)
+    switch textAlign {
+    case 4: .right
+    case 5: direction == 1 ? .right : .natural
+    default: labelAlignment(textAlign: textAlign, direction: direction)
+    }
   }
 
   /// How far the text of a field moves up in a line of `lineHeight`. TextKit puts the space that a CSS

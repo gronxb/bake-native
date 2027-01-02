@@ -83,8 +83,8 @@ pub(crate) fn inherit_inline_style(
                     (3, _) => CssTextAlign::Justify,
                     (_, TextAlignWord::Start | TextAlignWord::LeftOrStart) => CssTextAlign::Start,
                     (_, TextAlignWord::End | TextAlignWord::RightOrEnd) => CssTextAlign::End,
-                    (2, TextAlignWord::Side) => CssTextAlign::Right,
-                    (_, TextAlignWord::Side) => CssTextAlign::Left,
+                    (2, _) => CssTextAlign::Right,
+                    _ => CssTextAlign::Left,
                 });
             }
             StyleKey::TextTransform => {

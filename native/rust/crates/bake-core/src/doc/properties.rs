@@ -80,6 +80,21 @@ impl DocCore {
         }
     }
 
+    /// Whether this `text-align` is only another word for the side on which the element and all below it stand, as `start`
+    /// for `left` where everything reads from left to right. Then nothing moves and no commit has to run. The word itself
+    /// counts as soon as something below reads the other way, and what changes that restyles this element too.
+    unsafe fn names_the_same_side(&self, node: *const Node, number: f64) -> bool {
+        unsafe fn all_read(node: *const Node, direction: u8) -> bool {
+            (*node).computed.inherited.direction == direction && (*node).children.iter().all(|&c| all_read(c, direction))
+        }
+        let now = &(*node).computed.inherited;
+        // What restyles anyway needs no look at all below it. A container query restyles from its container on, in the layout.
+        (*node).dirty & DIRTY_STYLE == 0
+            && now.stands_as(number)
+            && !self.css.has_container_queries()
+            && all_read(node, now.direction)
+    }
+
     /// Returns true when the caller must immediately publish the new background.
     ///
     /// # Safety
@@ -150,6 +165,10 @@ impl DocCore {
                 self.page_painted(node, next_bg, vis.opacity, page_background::Change::DirectColor);
                 return true;
             }
+            return false;
+        }
+        if key == StyleKey::TextAlign && unit == crate::style_keys::UNIT_POINT && self.names_the_same_side(node, value) {
+            (*node).late_style = true;
             return false;
         }
         let mut bits = DIRTY_STYLE;

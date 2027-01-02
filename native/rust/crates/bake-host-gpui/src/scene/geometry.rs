@@ -142,8 +142,8 @@ pub(crate) fn resolve_physical_text_align(
 ) -> u8 {
     use bake_css::CssTextAlign;
     match (align, word) {
-        (0, TextAlignWord::LeftOrStart) if rtl => if css_align == Some(CssTextAlign::Left) { 0 } else { 2 },
-        (2, TextAlignWord::RightOrEnd) if rtl => if css_align == Some(CssTextAlign::End) { 0 } else { 2 },
+        (0, TextAlignWord::LeftOrStart | TextAlignWord::MatchedLeft) if rtl => if css_align == Some(CssTextAlign::Left) { 0 } else { 2 },
+        (2, TextAlignWord::RightOrEnd | TextAlignWord::MatchedRight) if rtl => if css_align == Some(CssTextAlign::End) { 0 } else { 2 },
         (0 | 2, _) if rtl => 2 - align,
         _ => align,
     }

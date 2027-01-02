@@ -34,6 +34,9 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     // the right.
     XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 4, direction: 1), .right)
     XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 5, direction: 1), .right)
+    // In LTR they come from `match-parent` below an RTL parent, and 5 has always followed the language.
+    XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 4, direction: 0), .right)
+    XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 5, direction: 0), .natural)
   }
 
   func testOnlyATooLargePlaceholderGetsAnOrigin() {

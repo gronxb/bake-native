@@ -43,10 +43,13 @@ impl DocCore {
         h: f32,
         stats: &mut CommitStats,
     ) {
-        let dirty = (*node).dirty;
-        if dirty == 0 && !force_inherit {
+        if (*node).dirty == 0 && !force_inherit {
             return;
         }
+        if std::mem::take(&mut (*node).late_style) {
+            (*node).dirty |= DIRTY_STYLE;
+        }
+        let dirty = (*node).dirty;
         stats.nodes_visited += 1;
 
         let old_self_display_none = !(*node).is_root && (*node).computed.display == DISPLAY_NONE;
