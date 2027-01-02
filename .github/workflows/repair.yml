@@ -1,0 +1,212 @@
+# Not for main. Tests and probes of one exact commit. Nothing secret.
+name: Unchanged texts, two repairs
+on:
+  push:
+    branches: [keep/1728-containers-small11]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 80e72797536016525403831d08033daa25d43ff1, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: bf214d02bce970e18cd666d8b501063b03a9ed17, path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - name: The commits, and a program of each
+        run: |
+          for d in head old main; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse HEAD)" = 80e72797536016525403831d08033daa25d43ff1
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          L="$RUNNER_TEMP/logs"; P="$PWD/probes/probe"; T="$RUNNER_TEMP"; mkdir -p "$L" "$T/o"; { echo "L=$L"; echo "P=$P"; echo "T=$T"; } >> "$GITHUB_ENV"
+          cat > "$T/build.sh" <<'EOF'
+          # build.sh DIR lib|seq: one test program of a tree
+          v=$1; (cd $v/native/rust; CARGO_TARGET_DIR="$T/t-$v" CARGO_BUILD_BUILD_DIR="$T/t-$v" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run $([ $2 = lib ] && echo --lib || echo --test rv_seq) > "$T/build-$v.txt" 2>&1) || { grep -E "^error" -A12 "$T/build-$v.txt" | tail -40; exit 1; }
+          n=$([ $2 = lib ] && echo bake_core || echo rv_seq); cp "$(find "$T/t-$v" -type f -perm -u+x -name "$n-*" ! -name '*.d' ! -name '*.so' | head -1)" "$T/$2-$v"
+          EOF
+          export T; (cd head/native/rust; cargo check --locked -p bake-core --features url-ffi --all-targets 2>&1 | tail -3)
+          for v in noref noto noview; do cp -r head $v; done; cp -r main mainoffs
+          python3 - <<'EOF'
+          b='%s/native/rust/crates/bake-core/src/doc/inline_text/forget.rs'
+          for v,x,y in (('noref','                self.refresh = true;\n',''),('noto',' && !is_in_text(to, text)',''),('noview','    while !node.is_null() && (*node).kind == Tag::Text {\n','    while !node.is_null() {\n')):
+              s=open(b%v).read(); assert s.count(x)==1,v; open(b%v,'w').write(s.replace(x,y))
+          f='%s/native/rust/crates/bake-core/src/doc/layout_queries/offsets.rs'; s=open(f%'head').read(); i=s.index('    /// Until the next commit a part keeps'); j=s.index('    /// A paragraph with a span for each class'); m=open(f%'main').read(); k=m.index('    /// A paragraph with a span for each class'); open(f%'mainoffs','w').write(m[:k]+s[i:j]+m[k:])
+          EOF
+          for v in head noref noto noview mainoffs; do bash "$T/build.sh" $v lib; done; sha256sum "$T"/lib-*; test "$(sha256sum "$T"/lib-* | cut -d' ' -f1 | sort -u | wc -l)" = 5
+      - name: The small tests, each in a process of its own
+        run: |
+          A=a_text_that_is_a_container_has_a_new_layout_when_a_part_loses_its_generated_box; O=a_part_that_moves_inside_its_text_has_its_old_place_until_the_next_commit; V=a_text_remembers_no_node_that_left_it
+          t() { "$T/lib-$1" $2 --nocapture > "$L/small-$1-$2.txt" 2>&1 && e=0 || e=$?; n=$(grep -c "^running 1 test" "$L/small-$1-$2.txt" || true); echo "SMALL $1 $2: exit $e, ran $n"; grep -E "panicked|null pointer|aborting|left:|right:|asked before|remembers a node" "$L/small-$1-$2.txt" | head -6 || true; test "$n" = 1; case $3 in pass) test $e = 0;; abort) test $e = 134;; fail) test $e = 101;; esac; }
+          cd "$RUNNER_TEMP"; t head $A pass; t head $O pass; t head $V pass; t noref $A abort; t noto $O fail; t noview $V fail; t mainoffs $O pass
+          (cd "$GITHUB_WORKSPACE/head/native/rust/crates/bake-core"; "$T/lib-head") > "$L/unit.txt" 2>&1 && e=0 || e=$?; grep -E "FAILED|^test result" "$L/unit.txt" | head; test $e = 0
+      - name: Four programs that count
+        if: ${{ !cancelled() }}
+        run: |
+          cp -r head lines; python3 $P/lines.py lines; diff -r head/native/rust lines/native/rust || true
+          for v in head lines old main; do cp $P/rv_seq.rs $v/native/rust/crates/bake-core/tests/; python3 $P/count.py $v; bash "$T/build.sh" $v seq; done; sha256sum "$T"/seq-*; test "$(sha256sum "$T"/seq-* | cut -d' ' -f1 | sort -u | wc -l)" = 4
+      - name: The pages
+        if: ${{ !cancelled() }}
+        run: |
+          one() { case $3 in plain) export RV_NOC=1;; freed) export RV_NOC=1 RV_ASK=1;; esac; export RV_LAYOUTS=1 RV_MODE=file; o="$T/o/$3-$1-$2"; RV_FROM=$2 RV_SEEDS=500 RV_OUT="$o" timeout 1500 "$T/seq-$1" --exact rv_seq > "$o.log" 2>&1 && return 0; e=$?
+            [ $e = 134 ] || { echo "FAILED $*: $e"; tail -20 "$o.log"; return 0; }
+            # A page stopped the program: each page of this part in a process of its own.
+            : > "$o"; : > "$o.layouts"; for s in $(seq $2 $(($2+499))); do if RV_FROM=$s RV_SEEDS=1 RV_OUT="$o.x" "$T/seq-$1" --exact rv_seq > "$o.log" 2>&1; then cat "$o.x" >> "$o"; cat "$o.x.layouts" >> "$o.layouts"; else echo "STOPPED $1 $3 $s: $(grep -m1 -A1 panicked "$o.log" | tr '\n' ' ' | cut -c1-200)"; fi; done; rm -f "$o.x" "$o.x.layouts"; }; export -f one
+          seeds() { for r in "$@"; do seq ${r%:*} 500 $((${r%:*}+${r#*:}-1)); done; }
+          all="0:60000 300000:30000 900000:50000 420000:20000 560000:20000 1000000:5500"; part="0:10000 912500:500 918500:500 923500:500 947000:500"
+          { for v in head lines main; do for k in container plain freed; do seeds $all | sed "s/.*/$v & $k/"; done; done; seeds $part | sed "s/.*/old & container/"; for k in plain freed; do seeds $all | sed "s/.*/old & $k/"; done; } | xargs -P 4 -L 1 bash -c 'one "$@"' _ | tee "$L/stopped.txt" | head -200
+          echo "stopped pages in the four parts:"; for v in old head; do echo "$v: $(grep -E "^STOPPED $v container (9127|9128|9129|912[5-9]|918[5-9]|923[5-9]|947[0-4])" "$L/stopped.txt" | awk '{print $4}' | tr '\n' ' ')"; done
+      - name: The same pages with every line that went, and what each code does
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'EOF' | tee "$L/same.txt"
+          import glob, os
+          T = os.environ['T'] + '/o/'; bad = 0
+          names = ('layouts', 'texts sent', 'other host calls and sent', 'texts measured', 'paragraphs prepared')
+          for k in ('container', 'plain', 'freed'):
+              def load(v, end):
+                  return {l.split('|')[0].split(' ')[0]: l.rstrip('\n') for f in glob.glob(f'{T}{k}-{v}-*') if not f.endswith('.log') and f.endswith('.layouts') == end for l in open(f)}
+              P = {v: load(v, False) for v in ('main', 'old', 'head', 'lines')}; C = {v: {s: [int(x) for x in l.split()[1:]] for s, l in load(v, True).items()} for v in P}
+              H, N = P['head'], P['lines']; seen = lambda l: [x.split(',', 2)[2] if x.count(',') >= 2 else x for x in l.split('|')]; other = [s for s in H if s in N and seen(H[s]) != seen(N[s])]; calls = [s for s in H if s in N and seen(H[s]) == seen(N[s]) and H[s] != N[s]]
+              print(f'{k}: now {len(H)} pages, with every line that went {len(N)}, differ in what is on the screen {len(other)} {other[:12]}, only in the calls {len(calls)} {calls[:6]}; stopped inside {sum("|panic" in l for l in H.values())} and {sum("|panic" in l for l in N.values())}')
+              for s in other[:5] + calls[:3]: print('   now  ', H[s][:600]); print('   lines', N[s][:600])
+              bad += len(other) + (set(H) != set(N)) + (len(H) != 185500)
+              both = set(C['head']) & set(C['main']) & set(C['old']); print(f'  {len(both)} pages that all three finish:')
+              for i, n in enumerate(names): print(f'    {n}: main {sum(C["main"][s][i] for s in both)}, bf214d02 {sum(C["old"][s][i] for s in both)}, now {sum(C["head"][s][i] for s in both)}; now more than bf214d02 on {sum(C["head"][s][i] > C["old"][s][i] for s in both)} pages {[s for s in both if C["head"][s][i] > C["old"][s][i]][:6]}, fewer on {sum(C["head"][s][i] < C["old"][s][i] for s in both)}; now more than main on {sum(C["head"][s][i] > C["main"][s][i] for s in both)}')
+              wide = set(C['head']) & set(C['lines'])
+              for i, n in enumerate(names): print(f'    {n}: now {sum(C["head"][s][i] for s in wide)}, with every line {sum(C["lines"][s][i] for s in wide)}; now more on {sum(C["head"][s][i] > C["lines"][s][i] for s in wide)} pages, fewer on {sum(C["head"][s][i] < C["lines"][s][i] for s in wide)}')
+          raise SystemExit(bad > 0)
+          EOF
+      - name: Nothing stopped and nothing failed
+        if: ${{ !cancelled() }}
+        run: |
+          ! grep -E "^FAILED|^STOPPED (head|lines)" "$L/stopped.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: pages, path: '${{ runner.temp }}/logs', retention-days: 7 }
+  address:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 80e72797536016525403831d08033daa25d43ff1, path: right, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 80e72797536016525403831d08033daa25d43ff1, path: now, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: bf214d02bce970e18cd666d8b501063b03a9ed17, path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - name: The commit and four programs
+        run: |
+          echo "right $(git -C right rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; test "$(git -C right rev-parse HEAD)" = 80e72797536016525403831d08033daa25d43ff1
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          L="$RUNNER_TEMP/logs"; P="$PWD/probes/probe"; T="$RUNNER_TEMP"; mkdir -p "$L/p"; { echo "L=$L"; echo "P=$P"; echo "T=$T"; } >> "$GITHUB_ENV"
+          rm -f right/native/rust/crates/bake-core/tests/rv_*.rs; cp $P/{rv_seq,rv_reuse}.rs right/native/rust/crates/bake-core/tests/; python3 $P/var.py right asked
+          for v in wrong-table old-table wrong-font; do cp -r right $v; python3 $P/var.py $v $v; echo "== $v"; diff -r right/native/rust $v/native/rust || true; done
+          for v in right wrong-table old-table wrong-font; do
+            (cd $v/native/rust; CARGO_TARGET_DIR="$T/t-$v" CARGO_BUILD_BUILD_DIR="$T/t-$v" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq --test rv_reuse > "$T/build.txt" 2>&1 || { grep -E "^error" -A12 "$T/build.txt"; exit 1; })
+            for x in seq reuse; do cp "$(find "$T/t-$v" -type f -perm -u+x -name "rv_$x-*" ! -name '*.d' | head -1)" "$T/$x-$v"; done
+          done
+          sha256sum "$T"/seq-* "$T"/reuse-*; test "$(sha256sum "$T"/seq-* "$T"/reuse-* | cut -d' ' -f1 | sort -u | wc -l)" = 8
+          cat > "$T/pages.sh" <<'EOF'
+          # pages.sh PROGRAM RANGE…: random pages, and each seed with an old place or an old node
+          v=$1; shift; export v RV_ASK=1 RV_MODE=file; [ -n "${CONTAINERS:-}" ] || export RV_NOC=1; mkdir -p "$L/p/$v"
+          run() { RV_FROM=$1 RV_SEEDS=500 RV_OUT="$L/p/$v/o-$1.txt" timeout 1500 "$T/seq-$v" --exact rv_seq --nocapture > "$L/p/$v/l-$1.txt" 2>&1 || { echo "FAILED $v $1: $?"; tail -20 "$L/p/$v/l-$1.txt"; }; }; export -f run
+          for r in "$@"; do seq ${r%:*} 500 $((${r%:*}+${r#*:}-1)); done | xargs -P 4 -L 1 bash -c 'run "$@"' _ > "$L/failed-$v.txt"; cat "$L/failed-$v.txt" | head -20
+          cat "$L/p/$v"/l-*.txt | grep -oE "OLD seed .*" > "$L/old-$v.txt" || true
+          cat "$L/p/$v"/l-*.txt | grep -o "REUSE random.*" | grep -oE "[0-9]+" | paste -d' ' - - - - - - - | awk -v v=$v '{for(i=1;i<=7;i++) s[i]+=$i} END {print v ": asked tables", s[1]+0, "found", s[2]+0, "old nodes", s[3]+0, "| a node at a used address", s[4]+0, "before its place", s[5]+0, "in a table", s[6]+0, "| old places", s[7]+0}' | tee "$L/sum-$v.txt"
+          echo "$v: pages $(cat "$L/p/$v"/o-*.txt | wc -l), panics $(cat "$L/p/$v"/o-*.txt | grep -c '|panic' || true), pages with an old place or node $(wc -l < "$L/old-$v.txt")"; head -8 "$L/old-$v.txt"
+          cat "$L/p/$v"/l-*.txt | grep -oE "(STALE|FONT LIST).*" | head -5 || true
+          EOF
+      - name: The right code, by hand
+        run: |
+          "$T/reuse-right" --nocapture --test-threads 1 2>&1 | tee "$L/hand-right.txt"; grep -q "2 passed" "$L/hand-right.txt"
+      - name: Control 1, the table stays after a new width, by hand
+        if: ${{ !cancelled() }}
+        run: |
+          "$T/reuse-wrong-table" --nocapture --test-threads 1 > "$L/hand-wrong-table.txt" 2>&1 && e=0 || e=$?; grep -E "MOVED|REUSE|^test |panicked" -A1 "$L/hand-wrong-table.txt"; n=$(grep -c "STALE a place" "$L/hand-wrong-table.txt" || true)
+          if [ $e = 0 ] || [ $n = 0 ]; then echo "NOT CAUGHT: exit $e, old places $n"; exit 1; fi; echo "CAUGHT: exit $e, old places $n"
+      - name: Control 2, the table goes on into the new lines, by hand
+        if: ${{ !cancelled() }}
+        run: |
+          "$T/reuse-old-table" --nocapture --test-threads 1 > "$L/hand-old-table.txt" 2>&1 && e=0 || e=$?; grep -E "MOVED|REUSE|BY HAND|^test |panicked" -A1 "$L/hand-old-table.txt"; n=$(grep -c "STALE the place of node" "$L/hand-old-table.txt" || true)
+          if [ $e = 0 ] || [ $n = 0 ]; then echo "NOT CAUGHT: exit $e, old nodes $n"; exit 1; fi; echo "CAUGHT: exit $e, old nodes $n"
+      - name: Control 3, the font is not asked of the parent, random pages
+        if: ${{ !cancelled() }}
+        run: |
+          bash "$T/pages.sh" wrong-font 0:2000; n=$(cat "$L"/p/wrong-font/l-*.txt | grep -c "FONT LIST" || true); if [ $n = 0 ]; then echo "NOT CAUGHT: no other font"; exit 1; fi; echo "CAUGHT: $n other fonts"
+      - name: The 125 pages with an old place
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$L/few"; cp -r old oldasked; cp $P/{rv_seq,rv_reuse}.rs oldasked/native/rust/crates/bake-core/tests/; python3 $P/var.py oldasked asked; for v in now old main; do cp $P/rv_seq.rs $v/native/rust/crates/bake-core/tests/; done
+          for v in now old main oldasked; do (cd $v/native/rust; CARGO_TARGET_DIR="$T/t-$v" CARGO_BUILD_BUILD_DIR="$T/t-$v" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq > "$T/build.txt" 2>&1 || { grep -E "^error" -A12 "$T/build.txt"; exit 1; }); cp "$(find "$T/t-$v" -type f -perm -u+x -name "rv_seq-*" ! -name '*.d' | head -1)" "$T/few-$v"; done; cp "$T/seq-right" "$T/few-nowasked"; sha256sum "$T"/few-*; test "$(sha256sum "$T"/few-* | cut -d' ' -f1 | sort -u | wc -l)" = 5
+          export RV_NOC=1 RV_ASK=1 RV_MODE=file RV_SEEDS=1
+          one() { for v in nowasked oldasked; do RV_FROM=$1 RV_OUT="$L/few/$v-$1.out" "$T/few-$v" --exact rv_seq --nocapture > "$L/few/$v-$1.txt" 2>&1 || echo "FAILED $v $1"; done
+            for v in now old main; do RV_OFFS=1 RV_FROM=$1 RV_OUT="$L/few/$v-$1.out" "$T/few-$v" --exact rv_seq --nocapture > "$L/few/$v-$1.txt" 2>&1 || echo "FAILED $v $1"; RV_LATE=1 RV_OFFS=1 RV_FROM=$1 RV_OUT="$L/few/late$v-$1.out" "$T/few-$v" --exact rv_seq --nocapture > "$L/few/late$v-$1.txt" 2>&1 || echo "FAILED late $v $1"; done; }; export -f one
+          xargs -P 4 -L 1 bash -c 'one "$@"' _ < $P/seeds125.txt | tee "$L/few-failed.txt"
+          for v in oldasked nowasked; do echo "FEW $v: $(cat "$L"/few/$v-*.txt | grep -c "STALE a place" || true) old places on $(grep -l "STALE a place" "$L"/few/$v-*.txt | wc -l) pages; the answers: $(cat "$L"/few/$v-*.txt | grep -oE "STALE a place: kept [^,]*, now [^;]*" | sed 's/.*, //' | sort | uniq -c | sort -rn | tr '\n' ';')"; done
+          grep -lE "STALE a place.*now (264|72);" "$L"/few/oldasked-*.txt | xargs -n1 basename || true
+          python3 - <<'EOF' | tee "$L/few.txt"
+          import os
+          L = os.environ['L'] + '/few/'; seeds = open(os.environ['P'] + '/seeds125.txt').read().split(); off = lambda v, s: [l for l in open(f'{L}{v}-{s}.txt').read().split('\n') if l.startswith('OFF ')]; bad = lambda v, s: [l for l in open(f'{L}{v}-{s}.txt').read().split('\n') if l.startswith('OFFBAD')]
+          fail = 0
+          for a, b in (('main', 'old'), ('latemain', 'lateold'), ('main', 'now'), ('latemain', 'latenow'), ('now', 'latenow'), ('main', 'latemain')):
+              n = {}
+              for s in seeds:
+                  x, y = off(a, s), off(b, s); assert len(x) == len(y) > 0; k = sum(p != q for p, q in zip(x, y))
+                  if k: n[s] = k
+              print(f'{a} against {b}: {len(n)} pages, {sum(n.values())} answers differ {n if len(n) < 6 else ""}'); fail += a != b and b in ('now', 'latenow') and set(n) - {'318232'} != set()
+          for v in ('main', 'latemain', 'old', 'now', 'latenow'): print(f'{v}: {sum(len(bad(v, s)) for s in seeds)} answers after a commit that a new page does not give, on {[s for s in seeds if bad(v, s)]}')
+          for v in ('main', 'now'): print(v, '318232', *bad(v, '318232'), sep='\n   ')
+          fail += any(bad(v, s) for v in ('now', 'latenow') for s in seeds)
+          raise SystemExit(fail > 0)
+          EOF
+          test ! -s "$L/few-failed.txt"; ! cat "$L"/few/nowasked-*.txt | grep "STALE"; test "$(cat "$L"/few/oldasked-*.txt | grep -c "STALE a place")" -gt 0
+      - name: The right code, random pages
+        if: ${{ !cancelled() }}
+        run: |
+          bash "$T/pages.sh" right 0:60000 300000:30000 900000:50000 420000:20000 560000:20000 1000000:5500
+          if [ -s "$L/failed-right.txt" ] || [ -s "$L/old-right.txt" ] || cat "$L"/p/right/o-*.txt | grep '|panic' > /dev/null; then echo "WRONG: a failed part, an old place or a panic, see above"; exit 1; fi; awk '{exit !($6 > 0 && $17 > 0)}' "$L/sum-right.txt"
+      - name: The right code, random pages with containers
+        if: ${{ !cancelled() }}
+        run: |
+          mv "$L/p/right" "$L/p/right-none"; mv "$L/sum-right.txt" "$L/sum-right-none.txt"; mv "$L/old-right.txt" "$L/old-right-none.txt"; mv "$L/failed-right.txt" "$L/failed-right-none.txt"
+          CONTAINERS=1 bash "$T/pages.sh" right 0:30000 900000:50000
+          if [ -s "$L/failed-right.txt" ] || grep -vq "old nodes 0" "$L/old-right.txt" || cat "$L"/p/right/o-*.txt | grep '|panic' > /dev/null; then echo "WRONG: a failed part, an old node or a panic, see above"; exit 1; fi; echo "old places with containers: $(wc -l < "$L/old-right.txt") pages"
+      - name: Control 1, random pages
+        if: ${{ !cancelled() }}
+        run: |
+          bash "$T/pages.sh" wrong-table 0:60000 300000:30000 900000:50000 420000:20000 560000:20000 1000000:5500
+          if [ ! -s "$L/old-wrong-table.txt" ]; then echo "NOT CAUGHT: no random page needs the line"; exit 1; fi; echo "CAUGHT: $(wc -l < "$L/old-wrong-table.txt") pages"
+      - name: Control 2, random pages
+        if: ${{ !cancelled() }}
+        run: |
+          bash "$T/pages.sh" old-table 0:60000 1000000:5500; n=$(grep -vc "old nodes 0" "$L/old-old-table.txt" || true); if [ "$n" = 0 ]; then echo "NOT CAUGHT: no old node on a random page"; exit 1; fi; echo "CAUGHT: old nodes on $n pages"
+      - name: The tests of the repository without the line
+        if: ${{ !cancelled() }}
+        run: |
+          git -C right checkout -q -- .; (cd right; python3 - <<'EOF'
+          p='native/rust/crates/bake-core/src/doc/inline_text/placement.rs'; s=open(p).read(); a='        p.first_pieces.take();\n'; assert s.count(a)==1; open(p,'w').write(s.replace(a,''))
+          EOF
+          git diff --stat); rm -f right/native/rust/crates/bake-core/tests/rv_*.rs
+          (cd right/native/rust; CARGO_TARGET_DIR="$T/t-tests" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-fail-fast --lib > "$L/tests.txt" 2>&1) && e=0 || e=$?; grep -E "^error|^test result|^test .*FAILED|panicked" -A3 "$L/tests.txt" | cut -c1-400 | head -40
+          if ! grep -q "^test .*FAILED" "$L/tests.txt"; then echo "NOT CAUGHT by a test, exit $e"; exit 1; fi; echo "CAUGHT by $(grep -c "^test .*FAILED" "$L/tests.txt") tests"
+      - name: Drop the long lists
+        if: ${{ !cancelled() }}
+        run: rm -rf "$L/p"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: address, path: '${{ runner.temp }}/logs', retention-days: 7 }
