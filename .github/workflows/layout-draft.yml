@@ -1,0 +1,135 @@
+name: The second shape of the layout repairs
+on: { push: { branches: [keep/1755-last-2] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, A: b2e12afb39d474cc0e4187126c5febe68e674d35, G: 7fc625e85dde68a03f3620fe472510882a40d81e, F: 424e66674a42cd7226f408a351181059dfc7a0a4, C: "--locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi", ALL: ABCDEGHIKLMNQSUWXYZ2, KEPT: ABCDGILNQUWXZ, MAIN: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b }
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'
+      - name: Places
+        run: |
+          P="$RUNNER_TEMP/probe"; O="$RUNNER_TEMP/o"; mkdir -p "$O/sets" "$O/n" "$O/r"; cp "$P"/sets/*.json "$O/sets/"; export CARGO_PROFILE_TEST_OPT_LEVEL=2
+          for s in blocked main now final; do
+            case $s in main) git checkout -q -f $MAIN ;; blocked) git checkout -q -f $A ;; now) git checkout -q -f $G ;; final) git checkout -q -f $F ;; esac; git rev-parse HEAD 'HEAD^{tree}'
+            if [ $s = blocked ]; then for p in gw ge_mg gb_gs ag gz mz gy ns ra_pp_px ep charts charts_text charts_random edges edge_map; do OUT="$O/sets" python3 "$P/kit/pages/$p.py" > /dev/null; done; SEED=55004 OUT="$O/sets" python3 "$P/kit/pages/edges.py"
+              python3 -c "import json;d=json.load(open('$O/sets/charts-edges-55004.json'));json.dump([p for p in d if p['id']!='d6827'],open('$O/sets/charts-edges2.json','w'))"; fi
+            bash "$P/patch.sh"; cp "$P"/zz_chart.rs "$P"/zz3.rs "$P"/zz_count.rs native/rust/crates/bake-core/tests/
+            cargo test --no-run $C --test zz_chart --test zz3 --test zz_count > build.txt 2>&1 || { tail -40 build.txt; exit 1; }; tail -4 build.txt; mkdir -p "$RUNNER_TEMP/$s"; for t in zz_chart zz3 zz_count; do cp "$(sed -n "s|.*Executable tests/$t.rs (\(.*\))|\1|p" build.txt)" "$RUNNER_TEMP/$s/$t"; done; sha256sum "$RUNNER_TEMP/$s"/*
+          done
+          cat > "$RUNNER_TEMP/one.sh" <<'E1'
+          set -euo pipefail; IFS=: read -r on t s <<< "$1"; D="$O/$on"; mkdir -p "$D/n" "$D/r"; L="$RUNNER_TEMP/$on-$t-$s.log"; BIN="$RUNNER_TEMP/now"
+          case $on in blocked|main|final) BIN="$RUNNER_TEMP/$on" ;; kept) export OFF=$(tr -d "$KEPT" <<< "$ALL") ;; esac
+          case $t in zz3) export OUT="$D/r" SIDE=new SET=$s P="$O/sets" ;; zz_count) export P="$O/sets/charts-$s.json" OUT="$D/n/count-$s.tsv" ;; *) export P="$O/sets/$s.json" OUT="$D/n/${s#charts-}.tsv" ;; esac
+          cd native/rust/crates/bake-core; "$BIN/$t" > "$L" 2>&1 || { echo "STOPPED $on $t $s"; grep -A4 panicked "$L" | head -8; exit 1; }
+          E1
+          for t in zz_chart zz3 zz_count; do for s in blocked main now; do cmp -s "$RUNNER_TEMP/$s/$t" "$RUNNER_TEMP/final/$t" && { echo "SAME PROGRAM $s $t"; exit 1; }; done; done
+          cat > "$RUNNER_TEMP/same.py" <<'E3'
+          import sys,os,glob
+          o=sys.argv[1]; bad=pages=0
+          for f in sorted(glob.glob(o+'/kept/?/*.tsv')):
+              g=f.replace('/kept/','/final/')
+              if not os.path.exists(g): print('MISSING',g); bad+=1; continue
+              a,b=open(f).read().split('\n'),open(g).read().split('\n'); d=[(x,y) for x,y in zip(a,b) if x!=y]; bad+=len(d)+abs(len(a)-len(b)); pages+=len(a)
+              if d: print('DIFFERS',os.path.basename(f),len(d),'of',len(a)); [print('  kept ',x[:500]+'\n  final',y[:500]) for x,y in d[:20]]
+          print('KEPT = FINAL' if not bad else 'KEPT DIFFERS FROM FINAL',bad,'of',pages); sys.exit(bad>0)
+          E3
+          export O; date; for on in blocked kept final; do for s in zz_chart:charts-boat zz_count:boat zz3:q; do echo $on:$s; done; done | xargs -P 4 -n 1 bash "$RUNNER_TEMP/one.sh"
+          python3 "$RUNNER_TEMP/same.py" "$O"; cmp -s "$O/blocked/n/boat.tsv" "$O/final/n/boat.tsv" && { echo "THE REPAIRS DO NOTHING"; exit 1; }
+          run() { for s in map edges more edges2 boat; do echo $1:zz_chart:charts-$s; echo $1:zz_count:$s; done; for s in gw ge mg gb gs ag gz gy mz ns ra pp px ep q rd yr rt; do echo $1:zz3:$s; done; }
+          date; { run blocked; run main; run kept; run final; } | xargs -P 4 -n 1 bash "$RUNNER_TEMP/one.sh" || echo SOME-STOPPED > "$RUNNER_TEMP/bad"; date
+          python3 "$RUNNER_TEMP/same.py" "$O" || touch "$RUNNER_TEMP/bad"
+          python3 - "$O" <<'E2'
+          import sys,os,glob
+          o=sys.argv[1]
+          for d in glob.glob(o+'/*'):
+              if os.path.basename(d) in('blocked','sets','n','r'): continue
+              for f in glob.glob(d+'/?/*.tsv'):
+                  old=set(open(f.replace(d,o+'/blocked',1))); new=[l for l in open(f) if l not in old]; open(f,'w').writelines(new)
+          E2
+          wc -l "$O"/final/?/* | tail -1; rm -r "$O/kept"; rm -r "$O/sets"; tar cJf "$RUNNER_TEMP/o.txz" -C "$O" .; sha256sum "$RUNNER_TEMP/o.txz"; echo BEGIN-DATA; base64 -w 30000 "$RUNNER_TEMP/o.txz"; echo END-DATA; test ! -e "$RUNNER_TEMP/bad"
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'
+      - name: All tests of bake-core
+        run: |
+          cargo test --no-fail-fast $C > all.txt 2>&1 || true; grep -E '^test .*FAILED|^error' all.txt || true
+          sed -n '/^failures:/,/^test result/p' all.txt | cut -c1-900 | head -300; grep -A12 -E '^(error|warning: unused)' all.txt | head -120 || true
+          grep '^test result' all.txt | awk '{p+=$4; f+=$6; i+=$8} END {print "ALL passed", p, "failed", f, "ignored", i; exit p == 0 || f > 0}'
+      - name: The tests without one repair each, and on the blocked commit
+        if: always()
+        run: |
+          T=native/rust/crates/bake-core/tests; N="--test intrinsic_grids --test grid_pages --test percent_heights --test placed_margins --test empty_grid_ranges"; mkdir -p "$RUNNER_TEMP/t"; git checkout -q -f $F; cp $T/{intrinsic_grids,grid_pages,percent_heights,placed_margins,empty_grid_ranges}.rs "$RUNNER_TEMP/t/"
+          git checkout -q -f $G; git rev-parse HEAD; cp "$RUNNER_TEMP"/t/*.rs $T/; REST=$(tr -d "$KEPT" <<< "$ALL")
+          for o in "" A B C D G I L N Q U W X Z; do OFF="$REST$o" cargo test --no-fail-fast $C $N > red.txt 2>&1 || true; echo "WITHOUT ${o:-nothing}: $(grep -c '^test .*ok$' red.txt) ok; red: $(grep -E '^test .*FAILED' red.txt | awk '{print $2}' | xargs)"; done
+          git checkout -q -f $A; git rev-parse HEAD; cp "$RUNNER_TEMP"/t/*.rs $T/; cargo test --no-fail-fast $C $N > red.txt 2>&1 || true; grep -E '^test ' red.txt | sed 's/^/ON-A /'; grep -E '^"?[0-9]+ of [0-9]+' red.txt || true
+  guards:
+    needs: [tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    strategy: { fail-fast: false, matrix: { part: [0, 1] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'
+      - run: PART=${{ matrix.part }} bash "$RUNNER_TEMP/probe/guards-fin2.sh"
+  hosts:
+    needs: [tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'
+      - run: |
+          cargo test --no-fail-fast --locked --manifest-path native/rust/Cargo.toml -p bake-abi -p bake-host-android > all.txt 2>&1 || true; grep -E '^test .*FAILED|^error' all.txt || true
+          sed -n '/^failures:/,/^test result/p' all.txt | cut -c1-900 | head -200; grep -A12 -E '^error' all.txt | head -80 || true
+          grep '^test result' all.txt | awk '{p+=$4; f+=$6; i+=$8} END {print "ALL passed", p, "failed", f, "ignored", i; exit p == 0 || f > 0}'
+  cost:
+    needs: [tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; sudo apt-get update -qq; sudo apt-get install -y valgrind > /dev/null
+          for s in $MAIN $F; do git checkout -q $s; git rev-parse HEAD 'HEAD^{tree}'; cp "$RUNNER_TEMP/probe/cost.rs" native/rust/crates/bake-core/tests/zz_cost.rs
+            CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=1 CARGO_TARGET_DIR="$RUNNER_TEMP/$s" cargo test --release --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_cost --no-run --message-format json | grep '"zz_cost"' | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 | tail -1 > exe; cp "$(cat exe)" "$RUNNER_TEMP/bin.$s"; rm native/rust/crates/bake-core/tests/zz_cost.rs; done
+          for s in $MAIN $F; do echo "PROGRAM release $s sha256 $(sha256sum "$RUNNER_TEMP/bin.$s" | cut -d' ' -f1)"; done; grep -n -A8 '^\[profile.release\]' native/rust/Cargo.toml
+          if cmp -s "$RUNNER_TEMP/bin.$MAIN" "$RUNNER_TEMP/bin.$F"; then echo 'one program'; exit 1; fi
+          count() { o=$(CASE=$2 NODES=$3 FRAMES=$4 valgrind --tool=callgrind --collect-atstart=no --callgrind-out-file=/dev/null "$5" --nocapture 2>&1); echo "COUNT $1 $2 $3 $4 $(grep -o 'Collected : [0-9]*' <<< "$o") $(grep '^CALLS' <<< "$o" | cut -d: -f2)"; grep '^HEIGHTS' <<< "$o" | sed "s/^/$1 /" || true; }; export -f count
+          for n in 5000 1000 100; do for c in plain texts blocks blocks-own blocks-own-bare blocks-mixed blocks-mixed-bare blocks-shrink blocks-shrink-bare placed placed-deep grids grids-wide empty-grids empty-placed ratios ratios-row ratios-grid; do for k in '' -leaf; do for x in $MAIN $F; do echo "$([ $x = $MAIN ] && echo main || echo new) $c$k $n 20 $RUNNER_TEMP/bin.$x"; done; done; done; done | xargs -P 4 -L 1 bash -c 'count "$@"' _ | tee counts.txt
+          test "$(grep -c 'Collected : [1-9]' counts.txt)" = 216
+  types:
+    needs: [tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'; rustup toolchain install stable --profile minimal; rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - run: pnpm build > build.log 2>&1 || { tail -40 build.log; exit 1; }
+      - run: pnpm typecheck 2>&1 | tail -30
