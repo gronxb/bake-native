@@ -1,0 +1,34 @@
+name: Backdrop text comparison b0
+on:
+  push:
+    branches: ['keep/review-1720-r47']
+permissions:
+  contents: read
+env:
+  NO_COLOR: 1
+  CI: 1
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  parity5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: sudo mkdir -p /w1720/tmp && sudo chown -R "$USER" /w1720 && mv probe/probe /w1720/in && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f, clean: false, persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Browsers
+        run: |
+          (node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium && pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium && sudo apt-get install -y --no-install-recommends ffmpeg) > /w1720/pw.log 2>&1 || { tail -20 /w1720/pw.log; exit 1; }
+      - name: The files under test
+        run: |
+          cd tests/e2e/parity5; cp web.ts /w1720/web.base.ts; cp compare.ts /w1720/compare.base.ts; cp -r /w1720/in/p5/. .; git status --short; sha256sum web.ts compare.ts web.test.ts compare.test.ts
+      - name: Wrong changes
+        run: |
+          W="$PWD"; for i in 1 2 3; do git worktree add -q --detach /w1720/r$i HEAD; (cd /w1720/r$i && pnpm install --frozen-lockfile --prefer-offline > /w1720/i$i.log 2>&1; cp -r /w1720/in/p5/. tests/e2e/parity5/); done
+          for i in 0 1 2 3; do (d=/w1720/r$i; [ $i = 0 ] && d="$W"; mkdir -p /w1720/tmp$i; cd "$d"; PART=$((i * 3 + 0))/12 TMPDIR=/w1720/tmp$i node /w1720/in/mut6.mjs 2>&1 | cut -c1-400 | tee /w1720/m$i.log) & done; wait
+          echo "changes: $(cat /w1720/m?.log | grep -c ^MUTANT) survived: $(cat /w1720/m?.log | grep -c 'SURVIVED\|NOT APPLIED')"
