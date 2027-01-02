@@ -1,0 +1,110 @@
+name: Linux gate of one exact commit
+
+# A push to this branch checks the commits listed below. It changes nothing.
+on:
+  push:
+    branches: ['keep/linux-gate-*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+
+jobs:
+  gate:
+    name: ${{ matrix.issue }} ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { issue: 1720, part: small, gradle: false, head: 59045af1e2798d55ca67d3cbb56498fa004c2fa2, base: 4ad04cc6245d74418f5ee3014f592671f6a043b6 }
+          - { issue: 1720, part: parity, gradle: false, head: 59045af1e2798d55ca67d3cbb56498fa004c2fa2, base: 4ad04cc6245d74418f5ee3014f592671f6a043b6 }
+          - { issue: 1720, part: control, gradle: false, head: 59045af1e2798d55ca67d3cbb56498fa004c2fa2, base: 4ad04cc6245d74418f5ee3014f592671f6a043b6 }
+    env:
+      HEAD_SHA: ${{ matrix.head }}
+      BASE_SHA: ${{ matrix.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The commit under test
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD; git log --format="%H %P" "$BASE_SHA..HEAD"
+          git update-ref refs/remotes/origin/main "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs/empty"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          uname -m; nproc; free -m; df -h /
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+      - uses: ./.github/actions/node-and-pnpm
+      - name: hermesc of the published toolchain
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          test -x "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - name: Browsers and ffmpeg
+        if: matrix.part == 'stages' || matrix.part == 'rules' || matrix.part == 'parity' || matrix.part == 'control' || startsWith(matrix.part, 'vitest-')
+        run: |
+          node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+          pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: The stages that no Linux job of CI has
+        if: matrix.part == 'small'
+        run: |
+          set -o pipefail
+          node tools/check.ts --plan --base "$BASE_SHA" | tee "$L/plan.log"
+          node tools/check.ts --base "$BASE_SHA" --only native-tools --no-cache 2>&1 | tee "$L/native-tools-first.log"
+          BAKE_TEST_COUNTS="$L/counts.jsonl" node tools/check.ts --base "$BASE_SHA" --only js-build,host-coupling,signal-js --no-cache --keep-going --jobs 2 2>&1 | tee "$L/small.log"
+
+      - name: The JS packages and the CSS checker, as the unit test job builds them
+        if: matrix.part == 'parity' || matrix.part == 'control'
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
+        run: |
+          pnpm check --only js-build --no-cache
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+          echo "BAKE_CSS_LINT=$CARGO_TARGET_DIR/$host/release/bake-css-lint" >> "$GITHUB_ENV"
+      - name: Every test of the comparison tools by name
+        if: matrix.part == 'parity'
+        run: |
+          set -o pipefail
+          pnpm exec vitest run tests/e2e/parity5/ --reporter=default --reporter=json --outputFile.json="$L/head.json" 2>&1 | tee "$L/head.log"
+      - name: The same tests at the parent, then the changed tests over the sources of the parent
+        if: matrix.part == 'control'
+        run: |
+          set +e
+          T="tests/e2e/parity5/web.test.ts tests/e2e/parity5/compare.test.ts tests/e2e/parity5/variants.test.ts tests/e2e/parity5/coverage.test.ts"
+          git checkout -q "$BASE_SHA" || exit 1; test "$(git rev-parse HEAD)" = "$BASE_SHA" || exit 1
+          git rev-parse HEAD 'HEAD^{tree}'
+          pnpm exec vitest run tests/e2e/parity5/ --reporter=default --reporter=json --outputFile.json="$L/parent.json" > "$L/parent.log" 2>&1; echo "parent exit $?"; tail -n 8 "$L/parent.log"
+          git checkout -q "$HEAD_SHA" -- $T || exit 1; git diff --cached --stat
+          pnpm exec vitest run $T --reporter=default --reporter=json --outputFile.json="$L/control.json" > "$L/control.log" 2>&1; echo "control exit $? (1 is expected)"; tail -n 8 "$L/control.log"
+          git reset -q --hard "$HEAD_SHA"; test -s "$L/parent.json" && test -s "$L/control.json"
+      - name: End state
+        if: ${{ !cancelled() }}
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          git status --short
+          df -h /
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-${{ matrix.issue }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 7
