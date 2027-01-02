@@ -282,6 +282,60 @@ describe('createDevRoundRunner (isolated in-memory)', () => {
     assert.equal(vi.mocked(web.build).mock.calls.length, 0);
   });
 
+  test('an error of the first screen stands beside the targets only when none of them says it', async () => {
+    const error = Object.assign(new Error('no <div>'), { loc: { file: 'src/App.tsrx', line: 1, column: 4 } });
+    const line = 'src/App.tsrx:1:5: error: no <div>';
+    const other = 'src/B.tsrx:1:5: error: no <p>';
+    const cases: [web: string[], natives: { beside: string[]; mac: string[] } | null, expected: string[]][] = [
+      [[], null, [line]],
+      [[line], null, [line]],
+      [[other], null, [line, other]],
+      [['error: two files have one name'], null, [line, 'error: two files have one name']],
+      // With `--once`, the native targets compile the file of the first screen once more.
+      [[other], { beside: [], mac: [other, line] }, [other, other, line]],
+      [[line], { beside: [line], mac: ['error: no SDK'] }, [line, 'error: no SDK']],
+      [[other], { beside: [line], mac: ['error: no SDK'] }, [line, other, 'error: no SDK']],
+      [[], { beside: [line, 'a.css: warning: b'], mac: [] }, [line, 'a.css: warning: b']],
+    ];
+    for (const [own, native, expected] of cases) {
+      const emit = vi.fn();
+      const web = {
+        build: vi.fn(async () => ({ ok: !own.length, ms: 1, diagnostics: own })),
+        show: () => ({ shown: Promise.resolve(true), given: Promise.resolve() }),
+      } as unknown as WebRunner;
+      const runner = createDevRoundRunner(
+        {
+          opts: makeBaseOpts({ targets: native ? ['web', 'mac'] : ['web'], once: !!native }),
+          targets: native ? ['web', 'mac'] : ['web'],
+          natives: native ? ['mac'] : [],
+          emit,
+          web,
+          sessions: { mac: { start: async () => true, showBuildError: async () => {}, dir: () => '' } } as any,
+          devtools: null,
+          errorStore: makeFakeErrorStore(),
+          restoreNodeEnv: () => {},
+          openDevToolsForUser: async () => {},
+        },
+        {
+          env: { CI: '1' },
+          preflight: vi.fn(async () => ({
+            report: { ok: true, diagnostics: [], targets: {} },
+            firstScreenError: error,
+          })) as any,
+          buildTargets: vi.fn(async () => ({
+            diagnostics: native!.beside,
+            targets: { mac: { ok: !native!.mac.length, ms: 1, diagnostics: native!.mac } },
+          })) as any,
+          pruneDevBuilds: () => {},
+        },
+      );
+      await runner.runRound({ at: 0, reason: 'start', files: [], structural: false });
+      const event = emit.mock.calls.map(([e]) => e).find((e) => e.event === 'build');
+      const { web: onWeb, mac } = event.targets;
+      assert.deepEqual([...event.diagnostics, ...onWeb.diagnostics, ...(mac?.diagnostics ?? [])], expected);
+    }
+  });
+
   test('runs --once native builds with injected env without mutating process.env and records settled promises', async () => {
     const opts = makeBaseOpts({ targets: ['mac'], once: true });
     const fakeEnv: Record<string, string | undefined> = { NODE_ENV: 'development', CI: '1' };

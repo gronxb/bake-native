@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import type { DevOptions } from '../../cli/dev.js';
 import { buildNativeDev, buildTargets, type NativeDevResult, type Preflight, preflight } from '../build.ts';
-import { failureResult } from '../build-errors.ts';
+import { errorLines, failureResult, saidOf } from '../build-errors.ts';
 import { pruneDevBuilds } from '../dev-builds.ts';
 import type { DevTiming, EmitFn, NativeSession } from '../dev-native-session.ts';
 import { buildErrorPayload } from '../dev-symbolicate.ts';
@@ -117,6 +117,8 @@ export function createDevRoundRunner(ctx: DevRoundRunnerContext, deps: DevRoundR
       const stepped = selectSteppedTargets(targets, opts.once);
       let aot: any;
       let aotText: string | undefined;
+      let firstScreen: string[] = [];
+      let ofNatives: string[] = [];
       if (stepped.length) {
         const pre = await runPreflight({ ...roundOpts, targets: stepped }, cachedPreflight);
         if (pre.report.ok) cachedPreflight = pre;
@@ -156,6 +158,7 @@ export function createDevRoundRunner(ctx: DevRoundRunnerContext, deps: DevRoundR
               }
             }),
           );
+          if (pre.firstScreenError) firstScreen = errorLines(pre.firstScreenError);
         }
       }
       if (opts.once && natives.length) {
@@ -166,7 +169,7 @@ export function createDevRoundRunner(ctx: DevRoundRunnerContext, deps: DevRoundR
         } finally {
           env.NODE_ENV = 'development';
         }
-        diagnostics.push(...report.diagnostics);
+        ofNatives = report.diagnostics;
         if (!aot && report.aot?.warnings) {
           aot = report.aot;
           aotText = report.aotText;
@@ -183,6 +186,12 @@ export function createDevRoundRunner(ctx: DevRoundRunnerContext, deps: DevRoundR
           if (r.ok) show[t] = (timing) => ({ shown: sessions[t].start(r.dir, timing), given: Promise.resolve() });
         }
       }
+      // A failed target shows the first error that it finds. In the file of the first screen, it is that one.
+      const unsaid = (by: string[]) => {
+        const said = by.flatMap((t) => (summary[t] && !summary[t].ok ? (summary[t].diagnostics ?? []) : []));
+        return (line: string) => !saidOf(line, said);
+      };
+      diagnostics.push(...new Set([...firstScreen.filter(unsaid(targets)), ...ofNatives.filter(unsaid(stepped))]));
       const done = now();
       const ok = targets.every((t) => summary[t]?.ok);
       emit({
