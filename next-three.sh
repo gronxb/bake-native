@@ -1,0 +1,5 @@
+source "$K/setup.sh"; (build "$W/main" "$W/rv-main") & a=$!; (build "$W/new" "$W/rv-new") & b=$!; (git fetch -q --depth 1 origin b2e12afb39d474cc0e4187126c5febe68e674d35; git worktree add -q --detach "$W/old" FETCH_HEAD; test "$(git -C "$W/old" rev-parse HEAD)" = b2e12afb39d474cc0e4187126c5febe68e674d35; build "$W/old" "$W/rv-old") & c=$!; wait $a; wait $b; wait $c; if cmp -s "$W/rv-main" "$W/rv-new"; then echo 'one program'; exit 1; fi
+CARGO_TARGET_DIR="$W/new/t" cargo build -q --locked --profile unit-perf --manifest-path "$W/new/native/rust/Cargo.toml" -p bake-css-lint; cp "$W/new/t/unit-perf/bake-css-lint" "$W/lint"
+test -z "${BAKE_CSS_LINT:-}"; export MAIN=$W/rv-main NEW=$W/rv-new LINT=$W/lint PW=$RUNNER_TEMP/pw/package.json FONT=$W/new/packages/core/fonts/GeistMono-Variable.ttf OUT=$W/out
+if cmp -s "$W/rv-old" "$W/rv-new" || cmp -s "$W/rv-old" "$W/rv-main"; then echo "one program"; exit 1; fi
+for w in 280 390 768; do OLD=$W/rv-old TOL=0.3 NOCONTROL=1 PAGES=$K/three.json stdbuf -oL node "$K/drive.mjs" three 1 1 $w; done
