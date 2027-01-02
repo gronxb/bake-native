@@ -538,9 +538,8 @@ fn another_word_for_the_same_side_makes_no_call() {
 /// The word that made no call counts as soon as something reads the other way, as in a page that had it from the start.
 #[test]
 fn a_word_that_made_no_call_counts_later() {
-    const QUERY: &str = ".p { container-type: inline-size } @container (min-width: 300px) { .i { direction: rtl } }";
     type Later = unsafe fn(&mut Page);
-    let changes: [(&str, Later); 7] = [
+    let changes: [(&str, Later); 6] = [
         ("the parent reads the other way", |page| unsafe { page.doc.set_class_list(page.parent, "p rtl") }),
         ("the parent reads the other way by its style", |page| unsafe {
             page.doc.set_style(page.parent, StyleKey::Direction, 1., UNIT_POINT);
@@ -565,16 +564,12 @@ fn a_word_that_made_no_call_counts_later() {
             page.doc.insert_node(page.parent, text, null_mut());
         }),
         ("a stylesheet turns all", |page| unsafe { page.doc.replace_stylesheet(&format!("{CSS} .p {{ direction: rtl }}")) }),
-        ("a container query turns the children", |page| unsafe {
-            page.doc.set_style(page.parent, StyleKey::Width, 320., UNIT_POINT);
-        }),
     ];
     for (what, later) in changes {
         for (from, to) in [(0.25, 0.5), (0.5, 0.25), (2.25, 2.5), (2.5, 2.25)] {
             unsafe {
                 let with = |words: &[f64]| {
-                    let css = if what.contains("query") { format!("{CSS} {QUERY}") } else { CSS.to_owned() };
-                    let mut page = page_with(&css, 400., "ltr", "");
+                    let mut page = page("ltr", "");
                     for &word in words {
                         page.doc.set_style(page.parent, StyleKey::TextAlign, word, UNIT_POINT);
                         page.doc.commit(400., 400.);
@@ -587,6 +582,33 @@ fn a_word_that_made_no_call_counts_later() {
                 assert_ne!(new.3, before.3, "SETUP: the two words are two sides now, {what}, {from} to {to}");
                 assert_eq!(held, new, "{what}, {from} to {to}");
             }
+        }
+    }
+}
+
+/// A container query restyles from its container on, which has the word of an element above it.
+#[test]
+fn a_new_word_above_a_container_counts_in_its_query() {
+    const QUERY: &str = ".c { container-type: inline-size } @container (min-width: 300px) { .i { direction: rtl } }";
+    for (from, to, want) in [(0.25, 0.5, 2), (0.5, 0.25, 0), (2.25, 2.5, 0), (2.5, 2.25, 2)] {
+        unsafe {
+            let mut page = page_with(&format!("{CSS} {QUERY}"), 400., "ltr", "");
+            let (container, text) = (page.doc.create_node(Tag::View), page.doc.create_node(Tag::Text));
+            page.doc.set_class_list(container, "c");
+            page.doc.set_style(container, StyleKey::Width, 200., UNIT_POINT);
+            page.doc.set_class_list(text, "i");
+            page.doc.set_text(text, "words");
+            page.doc.insert_node(container, text, null_mut());
+            page.doc.insert_node(page.parent, container, null_mut());
+            page.kids[0] = text;
+            for word in [from, to] {
+                page.doc.set_style(page.parent, StyleKey::TextAlign, word, UNIT_POINT);
+                page.doc.commit(400., 400.);
+            }
+            assert_eq!(sent(&page, 0).1, 0, "SETUP: no query yet");
+            page.doc.set_style(container, StyleKey::Width, 320., UNIT_POINT);
+            page.doc.commit(400., 400.);
+            assert_eq!(sent(&page, 0), (want, 1), "{from} to {to}");
         }
     }
 }
