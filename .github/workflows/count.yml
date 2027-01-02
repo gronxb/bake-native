@@ -1,0 +1,22 @@
+name: First screen, how many are empty
+on:
+  push:
+    branches: ['keep/1745-count-*']
+permissions:
+  contents: read
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 1 }
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - name: Count
+        run: |
+          build() { cargo build --locked --release --manifest-path native/rust/Cargo.toml --target-dir "$RUNNER_TEMP/rust" -p bake-css-lint --bin bake-css-lint 2>&1 | grep -E "^error|-->|Finished"; cp "$RUNNER_TEMP/rust/release/bake-css-lint" "$RUNNER_TEMP/$1"; }
+          build new; cp .probe/old-first_screen.rs native/rust/crates/bake-wasm/src/first_screen.rs; cp .probe/old-can_draw.rs native/rust/crates/bake-css/src/can_draw.rs; cp .probe/old-selectors.rs native/rust/crates/bake-css/src/can_draw/selectors.rs; build old
+          tar xzf .probe/fs.tgz -C "$RUNNER_TEMP"; node .probe/count.mjs "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" "$RUNNER_TEMP/fs" native/rust/crates/bake-css-lint/tests/fixtures
