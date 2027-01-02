@@ -1,0 +1,44 @@
+# Checks the names that come from another element, on random pages, against the parent. It is on this branch only.
+name: Names from another element
+on:
+  push:
+    branches: ['keep/1748-ten*']
+permissions:
+  contents: read
+env:
+  BASE: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  CHANGE: 687a86687783da6869e3d8fd84747ce5f1429068
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  cost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: What the host hears of a change in a hidden list of 10 rows
+        run: |
+          for tree in par head; do
+            cp tools/names-probe/rv_hear.rs $tree/native/rust/crates/bake-core/tests/
+            (cd $tree; CARGO_TARGET_DIR="$GITHUB_WORKSPACE/t-$tree" cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test rv_hear -- --nocapture > ../hear-$tree.txt 2>&1) || { grep -aE "^error|panicked" -A12 hear-$tree.txt; exit 1; }
+            grep -a HEAR hear-$tree.txt | sed "s/^.*HEAR/$tree HEAR/"; grep -aq "HEAR wrong [0-9]* of 24" hear-$tree.txt
+            rm $tree/native/rust/crates/bake-core/tests/rv_hear.rs
+          done
+      - name: The cost of one change, by function for 10 rows
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q valgrind
+          for h in inside born shown; do for w in words class style; do ONLY="$ONLY $h-$w-10"; done; done
+          for h in inside born; do for w in words style; do ONLY="$ONLY $h-$w-1000 $h-$w-5000"; done; done
+          ONLY="$ONLY line-keep line-keepnew" bash tools/names-probe/ir.sh "$PWD" "$PWD/tools/names-probe"
+          for tree in par head; do for row in line-keep-250 line-keepnew-250 inside-class-10-50 inside-words-10-50 inside-style-10-50 born-class-10-50 shown-class-10-50; do
+            grep -ahoE "(LINE|FIRST) .*" logs/cg-$tree-release-$row-1.txt | sed "s/^/$tree $row /"; done; done
+        env: { ONLY: '' }
