@@ -1,0 +1,16 @@
+display: inline
+display: list-item
+display: table
+display: table-row
+display: table-cell
+display: flow-root
+text-indent: 1em
+word-spacing: 4px
+text-align: justify
+unicode-bidi: bidi-override; direction: rtl
+text-decoration: overline
+border: 1px dashed
+float: left
+all: unset
+transition: color 100ms, letter-spacing 100ms
+transition: font-size 90ms linear
