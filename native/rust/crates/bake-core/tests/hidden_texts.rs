@@ -1,0 +1,260 @@
+//! A text that gets other words while it has no box shows them when it comes back, whatever hides and shows it. The host
+//! hears of them once, when it shows.
+use bake_core::{doc::Doc, node::{DIRTY_SUBTREE, Node}, style::Dim, tags::Tag};
+use bake_host::{HostCall, MockHostConfig, MockViewId};
+use std::ptr::null_mut;
+
+type MockDoc = Doc<MockHostConfig>;
+
+const CSS: &str = ".fixed { width: 200px; height: 20px } .gone { display: none } .off .rule { display: none }
+    .box .query { display: none }
+    .box:focus-within .query { display: block } .off .seat { display: none }";
+
+unsafe fn child(doc: &mut MockDoc, parent: *mut Node, tag: Tag, attrs: &[(&str, &str)]) -> *mut Node {
+    let node = doc.create_node(tag);
+    attrs.iter().for_each(|(name, value)| doc.set_attr(node, name, Some(value)));
+    doc.insert_node(parent, node, null_mut());
+    node
+}
+
+unsafe fn calls(doc: &MockDoc, text: *mut Node) -> usize {
+    let of = MockViewId((*text).view as usize);
+    doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetText { view, .. } if *view == of)).count()
+}
+
+/// The words that the host has of `text`, by the last call for them.
+unsafe fn words(doc: &MockDoc, text: *mut Node) -> String {
+    let of = MockViewId((*text).view as usize);
+    let sent = doc.host.calls.iter().rev().find_map(|call| match call {
+        HostCall::SetText { view, runs } if *view == of => Some(runs.runs.iter().map(|run| run.text.as_str()).collect()),
+        _ => None,
+    });
+    sent.unwrap_or_default()
+}
+
+#[test]
+fn a_text_that_changes_while_it_is_hidden_comes_back_with_its_new_words() {
+    let mut wrong = Vec::new();
+    // What hides it: its own class, a class of the box around it, that box itself, or the focus that goes late in the commit,
+    // with its element.
+    for (hides, class, around) in [("its class", "", ""), ("a rule", "rule", ""), ("the box", "", ""), ("the focus", "query", "box")] {
+        for (fixed, kind) in [false, true].into_iter().flat_map(|fixed| ["a text", "a heading", "a button", "a label", "a child"].map(|kind| (fixed, kind))) {
+            for when in ["never", "hidden", "twice while hidden", "as it hides", "as it shows", "all in one commit"] {
+                unsafe {
+                    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                    doc.set_stylesheet("app.css", CSS);
+                    let root = doc.root;
+                    let outer = child(&mut doc, root, Tag::View, &[("class", around)]);
+                    let attrs: &[(&str, &str)] = match kind {
+                        "a heading" => &[("role", "heading")],
+                        "a button" => &[("role", "button")],
+                        "a label" => &[("for", "f")],
+                        _ => &[],
+                    };
+                    let text = child(&mut doc, outer, Tag::Text, attrs);
+                    let holder = if kind == "a child" { child(&mut doc, text, Tag::Text, &[("data-bake-text", "1")]) } else { text };
+                    _ = doc.set_text(holder, "old");
+                    child(&mut doc, root, Tag::TextInput, &[("id", "f")]);
+                    let seat = child(&mut doc, outer, Tag::View, &[("class", "seat")]);
+                    if hides == "the focus" { doc.focus_node(seat, false); }
+                    let own = format!("{class}{}", if fixed { " fixed" } else { "" });
+                    doc.set_class_list(text, &own);
+                    doc.commit(320.0, 480.0);
+                    assert_eq!(words(&doc, text), "old", "SETUP");
+                    let show = |doc: &mut MockDoc, shows: bool| match hides {
+                        "its class" => doc.set_class_list(text, &if shows { own.clone() } else { format!("{own} gone") }),
+                        "the box" => doc.set_class_list(outer, if shows { "" } else { "gone" }),
+                        _ => {
+                            doc.set_class_list(outer, &if shows { around.to_owned() } else { format!("{around} off") });
+                            if shows && hides == "the focus" { doc.focus_node(seat, false); }
+                        }
+                    };
+                    show(&mut doc, false);
+                    if !matches!(when, "as it hides" | "all in one commit") {
+                        doc.commit(320.0, 480.0);
+                    }
+                    let before = calls(&doc, text);
+                    if when == "twice while hidden" {
+                        _ = doc.set_text(holder, "other");
+                        doc.commit(320.0, 480.0);
+                        _ = doc.set_text(holder, "third");
+                    }
+                    if when != "never" { _ = doc.set_text(holder, "new"); }
+                    if !matches!(when, "as it shows" | "all in one commit") {
+                        doc.commit(320.0, 480.0);
+                    }
+                    let hidden = calls(&doc, text) - before;
+                    show(&mut doc, true);
+                    doc.commit(320.0, 480.0);
+                    let shown = calls(&doc, text) - before - hidden;
+                    if when.ends_with("hidden") && (hidden, shown) != (0, 1) {
+                        wrong.push(format!("{kind}, fixed {fixed}, {hides} hides it, new words {when}: {hidden} calls while it is hidden, {shown} later"));
+                    }
+                    if words(&doc, text) != (if when == "never" { "old" } else { "new" }) {
+                        wrong.push(format!("{kind}, fixed {fixed}, {hides} hides it, new words {when}: {:?}", words(&doc, text)));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of 240 wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A hidden text gives its words to who names it with `aria-labelledby`, also when they change alone. To its field, a
+/// hidden label gives none.
+#[test]
+fn a_hidden_text_gives_its_new_words_to_who_it_names() {
+    for (fixed, hidden, label) in [false, true].into_iter().flat_map(|fixed| {
+        ["its class", "the box"].into_iter().flat_map(move |hidden| [false, true].map(|label| (fixed, hidden, label)))
+    }) {
+        unsafe {
+            let mut doc: Box<MockDoc> = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.set_stylesheet("app.css", CSS);
+            let root = doc.root;
+            let outer = child(&mut doc, root, Tag::View, &[]);
+            let text = child(&mut doc, outer, Tag::Text, &[("id", "t")]);
+            if label {
+                doc.set_attr(text, "for", Some("f"));
+            }
+            let class = if fixed { "fixed" } else { "" };
+            doc.set_class_list(text, class);
+            _ = doc.set_text(text, "old");
+            let group = child(&mut doc, root, Tag::View, &[("role", "group"), ("aria-labelledby", "t")]);
+            let field = child(&mut doc, root, Tag::TextInput, &[("id", "f")]);
+            let names = |node: *mut Node| (*node).applied.a11y.as_ref().unwrap().label.clone();
+            doc.commit(320.0, 480.0);
+            assert_eq!([group, field].map(names), ["old", if label { "old" } else { "" }]);
+            match hidden {
+                "the box" => doc.set_class_list(outer, "gone"),
+                _ => doc.set_class_list(text, &format!("{class} gone")),
+            }
+            doc.commit(320.0, 480.0);
+            assert_eq!([group, field].map(names), ["old", ""]);
+            for words in ["new", "newer"] {
+                _ = doc.set_text(text, words);
+                doc.commit(320.0, 480.0);
+                assert_eq!([group, field].map(names), [words, ""], "fixed {fixed}, hidden by {hidden}, a label {label}");
+            }
+        }
+    }
+}
+
+/// A text has its own view, then it is a part of a line, where its parent draws it, and then it has its own view again.
+/// What changed in between reaches the host, also when the text or its parent was hidden on the way.
+#[test]
+fn a_text_that_leaves_a_line_has_its_new_words_and_name() {
+    let mut wrong = Vec::new();
+    for way in ["at once", "its parent hides", "it hides", "it hides, and the line ends with it"] {
+        for when in ["never", "in the line", "while it is hidden"] {
+            unsafe {
+                let mut doc: Box<MockDoc> = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                doc.set_stylesheet("app.css", ".gone { display: none } .apart { display: flex }");
+                let root = doc.root;
+                let outer = child(&mut doc, root, Tag::Text, &[("class", "apart")]);
+                let text = child(&mut doc, outer, Tag::Text, &[("aria-label", "old name")]);
+                _ = doc.set_text(text, "old");
+                doc.commit(320.0, 480.0);
+                let view = MockViewId((*text).view as usize);
+                assert_eq!(words(&doc, text), "old", "SETUP");
+
+                doc.set_class_list(outer, "");
+                doc.commit(320.0, 480.0);
+                assert!(!(*text).view_attached, "SETUP: its parent draws it");
+                let change = |doc: &mut MockDoc| {
+                    _ = doc.set_text(text, "new");
+                    doc.set_attr(text, "aria-label", Some("new name"));
+                };
+                if when == "in the line" {
+                    change(&mut doc);
+                    doc.commit(320.0, 480.0);
+                }
+                match way {
+                    "its parent hides" => doc.set_class_list(outer, "gone"),
+                    "it hides" => doc.set_class_list(text, "gone"),
+                    "it hides, and the line ends with it" => {
+                        doc.set_class_list(text, "gone");
+                        doc.set_class_list(outer, "apart");
+                    }
+                    _ => {}
+                }
+                doc.commit(320.0, 480.0);
+                if when == "while it is hidden" {
+                    change(&mut doc);
+                    doc.commit(320.0, 480.0);
+                }
+                doc.set_class_list(text, "");
+                doc.set_class_list(outer, "apart");
+                doc.commit(320.0, 480.0);
+
+                assert_eq!(MockViewId((*text).view as usize), view, "SETUP: the same view");
+                assert!((*text).view_attached, "SETUP: a view of its own, {way}");
+                let name = doc.host.views[&view].a11y.as_ref().map(|a11y| a11y.label.clone());
+                let want = if when == "never" { ("old", "old name") } else { ("new", "new name") };
+                if (words(&doc, text).as_str(), name.as_deref()) != (want.0, Some(want.1)) {
+                    wrong.push(format!("{way}, changes {when}: {:?} {name:?}", words(&doc, text)));
+                }
+                doc.host.calls.clear();
+                doc.commit(320.0, 480.0);
+                assert_eq!(doc.host.calls, [], "{way}, changes {when}: nothing more to send");
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of 12 wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The boxes that say "something below changed" while one around them does not. `mark_dirty` stops at such a box, and the
+/// next change inside it is lost.
+unsafe fn lost_marks(node: *const Node, clean_around: bool) -> usize {
+    let marked = (*node).dirty & DIRTY_SUBTREE != 0;
+    let inside = |&child: &*mut Node| lost_marks(child, clean_around || !marked);
+    usize::from(marked && clean_around) + (*node).children.iter().map(inside).sum::<usize>()
+}
+
+/// Each change inside a hidden box is heard, not only the first one: its style and its words are right at once, also for
+/// the element that the text names.
+#[test]
+fn hidden_box_hears_each_change_inside_it() {
+    let mut wrong = Vec::new();
+    for class in ["", "after"] {
+        for what in ["its words", "its class", "its style"] {
+            unsafe {
+                let mut doc: Box<MockDoc> = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                doc.set_stylesheet("app.css", ".gone { display: none } .after::after { content: '' } .w1 { width: 11px; opacity: 0.1 } .w2 { width: 12px; opacity: 0.2 } .w3 { width: 13px; opacity: 0.3 }");
+                let root = doc.root;
+                let outer = child(&mut doc, root, Tag::View, &[]);
+                let middle = child(&mut doc, outer, Tag::View, &[]);
+                let text = child(&mut doc, middle, Tag::Text, &[("id", "t"), ("class", class)]);
+                let group = child(&mut doc, root, Tag::View, &[("role", "group"), ("aria-labelledby", "t")]);
+                _ = doc.set_text(text, "w0");
+                doc.commit(320.0, 480.0);
+                doc.set_class_list(outer, "gone");
+                doc.commit(320.0, 480.0);
+                for round in 1..=3 {
+                    match what {
+                        "its words" => _ = doc.set_text(text, &format!("w{round}")),
+                        "its class" => doc.set_class_list(text, &format!("{class} w{round}")),
+                        _ => doc.set_attr(text, "style", Some(&format!("width: {}px; opacity: 0.{round}", 10 + round))),
+                    }
+                    doc.commit(320.0, 480.0);
+                    let name = (*group).applied.a11y.as_ref().unwrap().label.clone();
+                    let (width, lost) = ((*text).computed.width, lost_marks(root, false));
+                    // `getComputedStyle` ends here.
+                    let opacity = doc.computed_style_prop(text, "opacity");
+                    let want = match what {
+                        "its words" => (format!("w{round}"), Dim::Auto, 0, "1".into()),
+                        _ => ("w0".into(), Dim::Point(10.0 + round as f32), 0, format!("0.{round}")),
+                    };
+                    if (name.clone(), width, lost, opacity.clone()) != want {
+                        wrong.push(format!("hidden, class {class:?}, {what}, change {round}: {name:?} {width:?} opacity {opacity}, {lost} marks lost"));
+                    }
+                }
+                doc.set_class_list(outer, "");
+                doc.commit(320.0, 480.0);
+                let width = (*text).applied.frame.unwrap().w;
+                assert_eq!(width == 13.0, what != "its words", "{what}: it shows with its last style");
+                assert_eq!(lost_marks(root, false), 0);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of 18 wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
