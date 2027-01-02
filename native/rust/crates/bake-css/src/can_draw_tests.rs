@@ -3,7 +3,7 @@ use super::*;
 /// The styles, with short names for the marks, and the page.
 fn possible(css: &str) -> (String, PageDoubts) {
     let sheet = possible_styles(css);
-    let css = ["draws", "paints", "colored", "displayed", "visible", "opaque"]
+    let css = ["draws", "paints", "colored", "displayed", "visible", "opaque", "cut"]
         .iter()
         .fold(sheet.css, |css, mark| css.replace(&format!("@property --bake-{mark}{{syntax:'*';inherits:false}}"), "").replace(&format!("--bake-{mark}:1!important;"), &format!("{};", mark.to_uppercase())));
     let css = css.replace("display:block!important;DISPLAYED;", "BLOCK;");
@@ -66,6 +66,7 @@ fn every_declaration_is_proven_or_marked() {
             "DRAWS;DRAWS;DRAWS;DRAWS;"),
         ("transition: all 1s; transition-property: opacity; transition-duration: 1s", "SHOWN;SHOWN;SHOWN;", "SHOWN;SHOWN;SHOWN;"),
         ("all: unset; mask: none; -webkit-text-fill-color: red; no-such-property: none", "DRAWS;DRAWS;DRAWS;DRAWS;", "DRAWS;DRAWS;DRAWS;DRAWS;"),
+        ("text-overflow: ellipsis; -webkit-line-clamp: 2; line-clamp: var(--a); text-overflow: clip; line-clamp: none", "CUT;CUT;CUT;", "CUT;CUT;CUT;"),
         ("width: 9px; FONT-SIZE: 0; transform: none; color-scheme: light dark; --a: 1; border-color: red", "", ""),
     ] {
         assert_eq!(body_of(&format!(".a {{ {body} }}"), ".a{", "}"), alone, "{body}");
@@ -123,12 +124,12 @@ fn what_the_device_answers_is_a_condition() {
         (".a:not(:dir(rtl))", ".a*"), (".a:hover", ".a*"), (".a:ACTIVE::before", ".a*::before"), (".g:hover .a", ".g* .a"), (":focus-visible", "*"),
         (".a:is(:focus, .b:checked)", ".a:is(*, .b*)"), (".a:where(:not(.c):disabled)", ".a:where(:not(.c)*)"), (".a:nth-child(2 of :hover)", ".a*"),
         (".a:no-such-state", ".a*"), (".hover\\:a:hover", ".hover\\:a*"), (".a:has(> :checked)", ".a:has(> *)"), ("[a=':x']:enabled", "[a=':x']*"),
-        (".a::first-letter", ".a*"), (".a:first-line", ".a*"),
+        (".a::first-letter", ".a*"), (".a:first-line", ".a*"), (".a:empty", ".a*"), (".a:not(.b, :empty)", ".a*"), (".a::no-such", ".a*"),
     ] {
         let css = possible(&format!("{selector} {{ opacity: 0; opacity: 1 }}")).0;
         assert_eq!(css, format!("{}{{OPAQUE;}}", any.replace("*", ":not(#--bake-nothing)")), "{selector}");
     }
-    for selector in [".a:first-child", ".a:nth-child(2n + 1)", ".a:not(.b, :empty)", ".a::before", ".a:before", ":root .a", "[a=':hover']", ".hover\\:a",
+    for selector in [".a:first-child", ".a:nth-child(2n + 1)", ".a:not(.b, .c)", ".a::before", ".a::selection", ".a::-webkit-no-such", ".a:before", ":root .a", "[a=':hover']", ".hover\\:a",
         ".a:is(.b, :last-child)", ".a::placeholder"]
     {
         assert_eq!(possible(&format!("{selector} {{ opacity: 1 }}")).0, format!("{selector}{{opacity:1;}}"));
@@ -137,6 +138,28 @@ fn what_the_device_answers_is_a_condition() {
     assert_eq!(possible("@keyframes in { to { opacity: 1 } } @font-face { src: url(a) } @property --a { inherits: false }").0, "");
     assert_eq!(possible(".a { /* } */ opacity: 0; /* x */ } ").0, ".a{opacity:0;}");
     assert_eq!(possible(".a { color: red; &:hover { opacity: 1 } opacity: 0 }").0, ".a{color:red;&:not(#--bake-nothing){OPAQUE;}opacity:0;}");
+}
+
+/// Something in the sheet makes every other rule uncertain.
+#[test]
+fn a_sheet_that_is_not_certain_proves_nothing() {
+    let proves = |css: &str| !possible(css).1.doubts.draws;
+    for css in ["@layer a, b; @media (hover) { @layer a { } @layer b.c; }", "@media print { @layer a { } }", "@media (hover) { .a { @layer b { top: 0 } } }",
+        "@layer a { @supports (color: red) { @layer b; } }", "@layer a.b; @media (hover) { @layer a.c; }", "@layer \\61 { }", "@layer a b { }", "@LAYER a; @media (hover) { @Layer b { } }"]
+    {
+        assert!(!proves(css), "{css}");
+    }
+    for css in ["@layer a, b; @media (hover) { @layer a { } @layer b; }", "@layer a { @media (hover) { .a { top: 0 } } }", "@media all { @layer a { } } @media (hover) { @layer a; }",
+        "@layer a { @layer b { } } @media (hover) { @layer a.b { } @layer a { @layer b; } }", "@layer { .a { top: 0 } } @layer { }", "@layer a.b; @media (hover) { @layer a; }"]
+    {
+        assert!(proves(css), "{css}");
+    }
+    // A rule that the engine cannot read: its marks would reach no element.
+    for selector in [".a:\\68over", ".a:is(.b, :h\\6fver)", ".b { .a::\\61 fter", ".a, 1b"] {
+        let rule = |body: &str| format!("{selector} {{ {body} }}{}", " }".repeat(selector.matches('{').count()));
+        assert!(!proves(&rule("opacity: 1")) && proves(&rule("opacity: 0; top: 0")), "{selector}");
+    }
+    assert!(proves(".a::-moz-selection { background: red }"));
 }
 
 #[test]
@@ -150,7 +173,9 @@ fn a_variable_counts_as_its_only_value() {
     }
     for css in ["", ":root { --Bg: url(a.png) }", ":root { --Bg: canvas }", ".b { --Bg: #fff }", ":host { --Bg: #fff }", ":root { --Bg: #fff } .dark { --Bg: #000 }",
         "@media (hover) { :root { --Bg: #fff } }", ":root { --Bg: #fff } @media (hover) { .b { --Bg: #fff } }", ":root, .b { --Bg: #fff }",
-        ":root { --Bg: #fff } @property --Bg { syntax: '*' }", ":root { --Bg: var(--c); --c: #fff }"]
+        ":root { --Bg: #fff } @property --Bg { syntax: '*' }", ":root { --Bg: #fff } @PROPERTY --Bg { syntax: '*' }", ":root { --Bg: #fff } .b { --\\42g: #000 }",
+        "@media print { :root { --Bg: #fff } }", ".b { :root { --Bg: #fff } }", "@supports (-bake-native: true) { :root { --Bg: #fff } }",
+        ":root { --Bg: var(--c); --c: #fff }"]
     {
         assert_eq!(used(css), ".a{PAINTS;}", "{css}");
     }
@@ -198,7 +223,7 @@ fn the_page_has_doubts_of_its_own() {
     }
     for (selector, is_page) in [("*", true), (":root", true), ("html.dark", true), (".a, .b > body", true), (":not(.a)", true), ("&", false),
         (".a", false), ("body .a", false), (":where(.a)", false), ("button:active", false), (":hover", true), ("body:active", true), (":checked", false), ("#a", false), ("::placeholder", false),
-        ("#root", true), (":root[data-theme]", true), (":where(html, .a)", true), (":is(.a > *, .b)", true), ("h\\74ml", true), ("[lang]", false),
+        ("#root", true), ("div", true), ("div.a", false), (".a > div", true), ("&, .a", false), (":root[data-theme]", true), (":where(html, .a)", true), (":is(.a > *, .b)", true), ("h\\74ml", true), ("[lang]", false),
         (".a :not(.b body)", true), (".a:not(.b body)", false), ("textarea:where(:not(.a))", false), (":where(input[type='a > body']:not(.b))", false),
         (":where([hidden]:not(.a, body))", false), (".a:is(.dark *)", false), ("*:where(.a, .b) > svg", false), ("[a=\"] body\"]", false)]
     {
@@ -206,6 +231,13 @@ fn the_page_has_doubts_of_its_own() {
         assert_eq!(page(&format!("@media (hover) {{ {selector} {{ background: none }} }}")).background, is_page, "{selector}");
     }
     assert!(page("body { & { @media (hover) { background: none } } }").background);
+    // `#root` has a size of its own.
+    for (selector, fills) in [("html", true), ("body", true), ("#root", false), ("div", false), ("*", false), ("#root, body", false)] {
+        assert_eq!(page(&format!("@media (hover) {{ {selector} {{ background: red }} }}")).doubts.draws, !fills, "{selector}");
+    }
+    // The element in the list keeps its mark.
+    assert_eq!(possible("body { &, .a { @media (hover) { opacity: 1 } } }").0, "body{&, .a{@media all{OPAQUE;}}}");
+    assert_eq!(possible("body { & { @media (hover) { opacity: 1 } } }").0, "body{&{@media all{}}}");
     assert!(!page(".a { &:is(.dark *) { background: #000 } @media (hover) { &:first-child { background: none } } }").background);
     // What looks like the page inside `:not()` is another element, so it keeps its mark.
     assert_eq!(possible(".a:not(.b body) { opacity: var(--o) }").0, ".a:not(.b body){OPAQUE;}");
