@@ -1,0 +1,41 @@
+# Not for main. Rust tests and the pages of a review: text-align in right-to-left text. Nothing secret, nothing uploaded.
+name: Text align in rtl
+on:
+  push:
+    branches: [keep/text-align-rtl-39]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  BASE: c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd
+  HEAD_SHA: 80ff1c5016d8c2894954db1f49387afce4554da3
+defaults:
+  run: { shell: bash }
+jobs:
+  parts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 80ff1c5016d8c2894954db1f49387afce4554da3, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd, path: base, persist-credentials: false }
+      - name: Commits and compiler
+        run: |
+          for d in head base; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable; rustc --version; mkdir -p $RUNNER_TEMP/l; echo "L=$RUNNER_TEMP/l" >> "$GITHUB_ENV"
+      - name: A paragraph whose line goes to another side
+        run: |
+          for d in base head; do cp tools/rev/para1729.rs $d/native/rust/crates/bake-core/tests/; echo "== $d $(git -C $d rev-parse HEAD)"; (cd $d/native/rust; [ $d = base ] && export OLD=1; CARGO_TARGET_DIR=$RUNNER_TEMP/$d cargo test -q -p bake-core --test para1729 -- --nocapture 2>&1 | tee $L/para-$d.txt | grep -E 'PARA|error|panicked'; grep -q PARA $L/para-$d.txt); done
+      - name: Pages in which only the word of a part changes
+        if: ${{ !cancelled() }}
+        run: |
+          P=$PWD/tools/rev; R=$L/pages; mkdir -p $R; cp $P/expect.tsv $R/; node $P/parts.mjs filter $P/pages.txt > $R/some.txt; grep -c '^page' $R/some.txt; node $P/numbers.mjs $PWD/base $PWD/head | tee $R/numbers.txt
+          for d in base head; do k=parent; f=probe1729.rs; [ $d = head ] && k=head && f=probe1729-head.rs; cp $P/$f $d/native/rust/crates/bake-core/tests/probe1729.rs
+            for n in old new; do (cd $d/native/rust; PAGES=$R/some.txt SHEET=$P/page.css NUMBERS=$R/numbers.txt NUM=$n OUT=$R/$k-$n.tsv READ=$R/$k-read.tsv CARGO_TARGET_DIR=$RUNNER_TEMP/$d cargo test -q -p bake-core --test probe1729 > $L/p.log 2>&1 || { tail -40 $L/p.log; exit 1; }); done; done
+          node $P/parts.mjs count $R
