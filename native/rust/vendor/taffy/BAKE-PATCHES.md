@@ -514,6 +514,9 @@ Boxes that are no grid do not ask it, and the tracks are not computed without a 
 `build_empty_grid` places nothing and reads no names, and the lists of its tracks are those of the last such grid
 (`EmptyGridTracks`), so an empty grid allocates nothing.
 
+The tracks are no content that reaches out of the grid: a box around it does not scroll to them. Only a grid that scrolls has them
+in its own range (`empty_grid_overflow`), with the padding after them, and not when they lie wholly before its start.
+
 Remove when upstream passes `a_grid_without_children_has_its_tracks` in `bake-core/tests/intrinsic_grids.rs` without this change.
 
 ## 27. Flexible columns stay in the room of a grid that is as wide as its content
@@ -524,6 +527,10 @@ Without a width of its own a grid expanded its `fr` columns to the largest max-c
 than the room it got. The fit-content width is the room then, or the least width of the columns if that is wider (CSS Sizing 3
 §5.1). The columns are sized again without room, for their least width, and then for the final one. Only a grid with `fr` columns
 that do not fit does this.
+
+The width of the grid is not known while its content is measured, and a percentage counts as `auto` then. A track such as
+`minmax(10%, 1fr)` therefore has an intrinsic minimum, so `determine_if_item_crosses_flexible_or_intrinsic_tracks` asks for the
+size too.
 
 With patch 26 the grid function has two callers and is no longer inlined, so each nested grid took 928 bytes more of the stack.
 `compute_grid` is therefore five functions. `build_grid` runs before the track sizes, `align_grid`, `place_items` and `finish_grid`
@@ -544,6 +551,8 @@ measured, as one with an automatic height does already. It still returns at once
 through, unless its height is 0 and margins may go through all of it. `has_margin_at_start` reads the styles of the first boxes
 for this. Each node keeps the answer until it or a box in it changes (`margin_at_start`), so each box is read once. A hidden box
 forgets it as well as its cache.
+
+A margin never goes through the lower edge of a box whose height comes from its ratio: that height is not `auto` either.
 
 Remove when upstream passes `a_margin_that_goes_through_a_box_with_a_height_makes_the_box_around_it_higher` in
 `bake-core/tests/placed_margins.rs` without this change.

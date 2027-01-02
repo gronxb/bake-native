@@ -419,7 +419,10 @@ impl DocCore {
                         let f = self.layout.frame((*c).layout_id);
                         Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
                     });
-                max_bottom = max_bottom.max(f.y + f.h);
+                // An absolute box that covers no area with all it holds is no part of the range (CSS Overflow 3 §2.2).
+                if (*c).computed.position != POSITION_ABSOLUTE || self.layout.covers_area((*c).layout_id) {
+                    max_bottom = max_bottom.max(f.y + f.h);
+                }
             }
         }
         self.layout.page_end(max_bottom, self.viewport_h)
