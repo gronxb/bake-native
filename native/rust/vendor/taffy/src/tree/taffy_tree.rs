@@ -13,8 +13,8 @@ use crate::geometry::Size;
 use crate::style::{AvailableSpace, Display, Style};
 use crate::sys::DefaultCheapStr;
 use crate::tree::{
-    Cache, ClearState, Layout, LayoutContainingBlock, LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, PrintTree,
-    RoundTree, RunMode, TraversePartialTree, TraverseTree,
+    Cache, ClearState, Layout, LayoutContainingBlock, LayoutInput, LayoutOutput, LayoutPartialTree, LayoutPartialTreeExt, NodeId,
+    PrintTree, RoundTree, RunMode, TraversePartialTree, TraverseTree,
 };
 use crate::util::debug::{debug_log, debug_log_node};
 use crate::util::sys::{Box, ChildrenVec, Vec, new_const_children_vec, new_vec_with_capacity};
@@ -32,7 +32,7 @@ use crate::{LayoutBlockContainer, compute::compute_block_layout};
 #[cfg(feature = "flexbox")]
 use crate::{LayoutFlexboxContainer, compute::compute_flexbox_layout};
 #[cfg(feature = "grid")]
-use crate::{LayoutGridContainer, compute::compute_grid_layout};
+use crate::{LayoutGridContainer, compute::compute_grid_layout, compute::grid::empty_grid_tracks};
 
 #[cfg(feature = "grid")]
 use crate::compute::grid::DetailedGridInfo;
@@ -120,6 +120,9 @@ struct NodeData {
     /// The cached results of the layout computation
     pub(crate) cache: Cache,
 
+    /// BAKE patch 28: see `LayoutBlockContainer::margin_at_start`
+    pub(crate) margin_at_start: Option<bool>,
+
     /// The computation result from layout algorithm
     pub(crate) detailed_layout_info: DetailedLayoutInfo,
 }
@@ -131,6 +134,7 @@ impl NodeData {
         Self {
             style,
             cache: Cache::new(),
+            margin_at_start: None,
             unrounded_layout: Layout::new(),
             final_layout: Layout::new(),
             has_context: false,
@@ -145,7 +149,12 @@ impl NodeData {
     /// If the node was already marked as dirty, returns true
     #[inline]
     pub fn mark_dirty(&mut self) -> ClearState {
-        self.cache.clear()
+        // BAKE patch 28: the ancestors may have read this one without a cache entry. A hidden box has neither, or a change in it
+        // would stop below the answer of a box around it.
+        match (self.cache.clear(), self.margin_at_start.take()) {
+            (ClearState::AlreadyEmpty, Some(_)) => ClearState::Cleared,
+            (state, _) => state,
+        }
     }
 }
 
@@ -181,6 +190,10 @@ pub struct TaffyTree<NodeContext = ()> {
     pub track_written: bool,
     /// See `track_written`.
     pub written: Vec<NodeId>,
+
+    /// Bake patch 26: whether a grid without children has no content of its own either, so that it is laid out as a grid.
+    /// Without this function each one is a leaf.
+    pub is_empty_grid: Option<fn(Option<&NodeContext>) -> bool>,
 
     /// Bake patch 21: see [`BlockItemLists`](crate::compute::BlockItemLists)
     #[cfg(feature = "block_layout")]
@@ -280,7 +293,7 @@ impl<NodeContext> CacheTree for TaffyTree<NodeContext> {
     }
 
     fn cache_clear(&mut self, node_id: NodeId) {
-        self.nodes[node_id.into()].cache.clear();
+        self.nodes[node_id.into()].mark_dirty();
     }
 }
 
@@ -434,6 +447,20 @@ where
                 (Display::Flex, true) => compute_flexbox_layout(tree, node_id, inputs),
                 #[cfg(feature = "grid")]
                 (Display::Grid, true) => compute_grid_layout(tree, node_id, inputs),
+                // BAKE patch 26: the tracks of a grid are there without children too.
+                #[cfg(feature = "grid")]
+                (Display::Grid, false) if tree.is_empty_grid(node_id) => {
+                    let sized = inputs.run_mode == RunMode::ComputeSize && inputs.known_dimensions.both_axis_defined();
+                    let mut tracks = if sized { Size::ZERO } else { empty_grid_tracks(tree, node_id, inputs) };
+                    let style = &tree.taffy.nodes[node_id.into()].style;
+                    // The content holds a box with a ratio open only as its automatic minimum height (CSS Sizing 4 §5.1).
+                    let is_scroll_container = style.overflow.x.is_scroll_container() || style.overflow.y.is_scroll_container();
+                    let has_automatic_minimum = style.size.height.is_auto() && style.min_size.height.is_auto();
+                    if style.aspect_ratio.is_some() && (is_scroll_container || !has_automatic_minimum) {
+                        tracks.height = 0.0;
+                    }
+                    compute_leaf_layout(inputs, style, |val, basis| tree.calc(val, basis), |_, _| tracks)
+                }
                 #[cfg(feature = "grid_lanes")]
                 (Display::GridLanes, true) => compute_grid_lanes_layout(tree, node_id, inputs),
                 (_, false) => {
@@ -466,6 +493,17 @@ where
 
             output
         })
+    }
+}
+
+impl<NodeContext, MeasureFunction> TaffyView<'_, NodeContext, MeasureFunction>
+where
+    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+{
+    /// BAKE patch 26: see [`TaffyTree::is_empty_grid`].
+    #[cfg(feature = "grid")]
+    fn is_empty_grid(&self, node: NodeId) -> bool {
+        self.taffy.is_empty_grid.is_some_and(|is_empty| is_empty(self.taffy.get_node_context(node)))
     }
 }
 
@@ -622,7 +660,7 @@ where
     }
 
     fn cache_clear(&mut self, node_id: NodeId) {
-        self.taffy.nodes[node_id.into()].cache.clear();
+        self.taffy.nodes[node_id.into()].mark_dirty();
     }
 }
 
@@ -648,6 +686,16 @@ where
     #[inline(always)]
     fn get_block_child_style(&self, child_node_id: NodeId) -> Self::BlockItemStyle<'_> {
         self.get_core_container_style(child_node_id)
+    }
+
+    #[inline(always)]
+    fn margin_at_start(&self, node_id: NodeId) -> Option<bool> {
+        self.taffy.nodes[node_id.into()].margin_at_start
+    }
+
+    #[inline(always)]
+    fn keep_margin_at_start(&mut self, node_id: NodeId, found: bool) {
+        self.taffy.nodes[node_id.into()].margin_at_start = Some(found);
     }
 
     #[inline(always)]
@@ -787,6 +835,7 @@ impl<NodeContext> TaffyTree<NodeContext> {
             counters: LayoutCounters::default(),
             track_written: false,
             written: Vec::new(),
+            is_empty_grid: None,
             #[cfg(feature = "block_layout")]
             block_item_lists: Default::default(),
         }

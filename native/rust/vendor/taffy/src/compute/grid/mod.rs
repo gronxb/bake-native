@@ -227,6 +227,28 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     node: NodeId,
     inputs: LayoutInput,
 ) -> LayoutOutput {
+    compute_grid(tree, node, inputs, false)
+}
+
+/// BAKE patch 26: how much room the tracks and gaps of a grid without children take.
+pub(crate) fn empty_grid_tracks<Tree: LayoutGridContainer>(tree: &mut Tree, node: NodeId, inputs: LayoutInput) -> Size<f32> {
+    let inputs = LayoutInput {
+        run_mode: RunMode::ComputeSize,
+        sizing_mode: SizingMode::ContentSize,
+        axis: RequestedAxis::Both,
+        known_dimensions: Size::NONE,
+        ..inputs
+    };
+    compute_grid(tree, node, inputs, true).size
+}
+
+/// The layout of a grid, or with `only_tracks` the sums of its columns and rows.
+fn compute_grid<Tree: LayoutGridContainer>(
+    tree: &mut Tree,
+    node: NodeId,
+    inputs: LayoutInput,
+    only_tracks: bool,
+) -> LayoutOutput {
     let LayoutInput { known_dimensions, run_mode, .. } = inputs;
 
     let style = tree.get_grid_container_style(node);
@@ -443,7 +465,45 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         },
         has_baseline_aligned_item,
     );
-    let initial_column_sum = columns.iter().map(|track| track.base_size).sum::<f32>();
+    let mut initial_column_sum = columns.iter().map(|track| track.base_size).sum::<f32>();
+    // BAKE patch 27: flexible columns grow to what their items would like to have. A grid that is as wide as its content gets
+    // no wider than its room that way, and no narrower than its columns can be (CSS Sizing 3 §5.1). Without room each column is
+    // as narrow as it can be.
+    if let (None, AvailableSpace::Definite(room)) = (inner_node_size.width, available_grid_space.width) {
+        let has_flexible_column = || columns.iter().any(|track| track.max_track_sizing_function.is_fr());
+        if initial_column_sum > room && has_flexible_column() {
+            for space in [0.0, room] {
+                items.iter_mut().for_each(|item| {
+                    item.grid_area_size_cache = None;
+                    item.min_content_contribution_cache.width = None;
+                    item.max_content_contribution_cache.width = None;
+                    item.minimum_contribution_cache.width = None;
+                });
+                track_sizing_algorithm(
+                    tree,
+                    AbstractAxis::Inline,
+                    inner_min_size.get(AbstractAxis::Inline),
+                    inner_max_size.get(AbstractAxis::Inline),
+                    justify_content,
+                    align_content,
+                    Size { width: AvailableSpace::Definite(space), height: available_grid_space.height },
+                    inner_node_size,
+                    &mut columns,
+                    &mut rows,
+                    &mut items,
+                    |track: &GridTrack, parent_size: Option<f32>, tree: &Tree| {
+                        track.max_track_sizing_function.definite_value(parent_size, |val, basis| tree.calc(val, basis))
+                    },
+                    has_baseline_aligned_item,
+                );
+                if inner_node_size.width.is_none() {
+                    let least = columns.iter().map(|track| track.base_size).sum::<f32>();
+                    initial_column_sum = f32_max(room, least);
+                    inner_node_size.width = Some(initial_column_sum);
+                }
+            }
+        }
+    }
     inner_node_size.width = inner_node_size.width.or_else(|| initial_column_sum.into());
 
     // If only the container's width has been requested then we can skip sizing the rows entirely (which avoids
@@ -480,6 +540,10 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     debug_log!(dbg: columns.iter().map(|track| track.base_size).collect::<Vec<_>>());
     debug_log!("initial_row_sum", dbg:initial_row_sum);
     debug_log!(dbg: rows.iter().map(|track| track.base_size).collect::<Vec<_>>());
+
+    if only_tracks {
+        return LayoutOutput::from_outer_size(Size { width: initial_column_sum, height: initial_row_sum });
+    }
 
     // 6. Compute container size
     let resolved_style_size = known_dimensions.or(preferred_size);
