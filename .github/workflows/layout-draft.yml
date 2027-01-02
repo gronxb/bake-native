@@ -1,0 +1,44 @@
+name: Which narrower shape of two repairs is right
+on: { push: { branches: [keep/1755-common-4] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, A: b2e12afb39d474cc0e4187126c5febe68e674d35, G: 9394a614ce7f265ad46237a08b91cac3b07b4f90, F: 424e66674a42cd7226f408a351181059dfc7a0a4, C: "--locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi" }
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    strategy: { fail-fast: false, matrix: { sides: ["jt-EHKMSY213458bcefghROF jtf-EHKMSY213458bcefghRO jtof-EHKMSY213458bcefghR"] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'
+      - name: Places
+        run: |
+          P="$RUNNER_TEMP/probe"; O="$RUNNER_TEMP/o"; mkdir -p "$O/sets"; cp "$P"/sets/*.json "$O/sets/"; export CARGO_PROFILE_TEST_OPT_LEVEL=2
+          mkdir -p "$RUNNER_TEMP/gen/z"; (cd "$RUNNER_TEMP/gen"; python3 "$P/common.py"; python3 "$P/common2.py"; cp z/common.json "$O/sets/charts-common.json"; cp z/common2.json "$O/sets/charts-common2.json")
+          for s in blocked now; do
+            case $s in blocked) git checkout -q -f $A ;; now) git checkout -q -f $G ;; esac; git rev-parse HEAD 'HEAD^{tree}'
+            if [ $s = blocked ]; then for p in gw ge_mg gb_gs ag gz mz gy ns ra_pp_px ep charts charts_text charts_random edges edge_map; do OUT="$O/sets" python3 "$P/kit/pages/$p.py" > /dev/null; done; SEED=55004 OUT="$O/sets" python3 "$P/kit/pages/edges.py"
+              python3 -c "import json;d=json.load(open('$O/sets/charts-edges-55004.json'));json.dump([p for p in d if p['id']!='d6827'],open('$O/sets/charts-edges2.json','w'))"; fi
+            bash "$P/patch.sh"; cp "$P"/zz_chart.rs "$P"/zz3.rs "$P"/zz_count.rs native/rust/crates/bake-core/tests/
+            cargo test --no-run $C --test zz_chart --test zz3 --test zz_count > build.txt 2>&1 || { grep -A12 '^error' build.txt | head -60; exit 1; }; mkdir -p "$RUNNER_TEMP/$s"; for t in zz_chart zz3 zz_count; do cp "$(sed -n "s|.*Executable tests/$t.rs (\(.*\))|\1|p" build.txt)" "$RUNNER_TEMP/$s/$t"; done; sha256sum "$RUNNER_TEMP/$s"/*
+          done
+          cat > "$RUNNER_TEMP/one.sh" <<'E1'
+          set -euo pipefail; IFS=: read -r on t s <<< "$1"; D="$O/$on"; mkdir -p "$D/n" "$D/r"; L="$RUNNER_TEMP/$on-$t-$s.log"; BIN="$RUNNER_TEMP/now"
+          case $on in blocked) BIN="$RUNNER_TEMP/$on" ;; *) export OFF="${on#*-}" ;; esac
+          case $t in zz3) export OUT="$D/r" SIDE=new SET=$s P="$O/sets" ;; zz_count) export P="$O/sets/charts-$s.json" OUT="$D/n/count-$s.tsv" ;; *) export P="$O/sets/$s.json" OUT="$D/n/${s#charts-}.tsv" ;; esac
+          cd native/rust/crates/bake-core; "$BIN/$t" > "$L" 2>&1 || { echo "STOPPED $on $t $s"; grep -A4 panicked "$L" | head -8; exit 1; }
+          E1
+          export O; SIDES="blocked ${{ matrix.sides }}"; echo "SIDES $SIDES"
+          for on in $SIDES; do for s in map edges more edges2 boat small small2 zero common common2; do case $s in zero|common|common2) echo $on:zz_chart:charts-$s; continue ;; esac; echo $on:zz_chart:charts-$s; echo $on:zz_count:$s; done; for s in gw ge mg gb gs ag gz gy mz ns ra pp px ep q rd yr rt; do echo $on:zz3:$s; done; done | xargs -P 4 -n 1 bash "$RUNNER_TEMP/one.sh" || echo SOME-STOPPED > "$RUNNER_TEMP/bad"
+          python3 - "$O" <<'E2'
+          import sys,os,glob
+          o=sys.argv[1]
+          for d in glob.glob(o+'/*'):
+              if os.path.basename(d) in('blocked','sets'): continue
+              for f in glob.glob(d+'/?/*.tsv'):
+                  old=set(open(f.replace(d,o+'/blocked',1))); new=[l for l in open(f) if l not in old]; open(f,'w').writelines(new)
+          E2
+          cp "$O/blocked/n/small.tsv" "$O/small-blocked.tsv"; cp "$O/blocked/n/small2.tsv" "$O/small2-blocked.tsv"; for s in zero common common2; do cp "$O/blocked/n/$s.tsv" "$O/$s-blocked.tsv"; done; rm -r "$O/blocked" "$O/sets"; wc -l "$O"/*/n/* | tail -1
+          tar cJf "$RUNNER_TEMP/o.txz" -C "$O" .; sha256sum "$RUNNER_TEMP/o.txz"; echo BEGIN-DATA; base64 -w 30000 "$RUNNER_TEMP/o.txz"; echo END-DATA; test ! -e "$RUNNER_TEMP/bad"
