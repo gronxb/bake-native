@@ -682,7 +682,8 @@ fn compute_inner(
     };
     let own_margins_collapse_with_children = Line {
         start: children_margins_adjoin_own_edges.start,
-        end: children_margins_adjoin_own_edges.end && size.height.is_none(),
+        // BAKE patch 28: a height from the ratio is not `auto` either.
+        end: children_margins_adjoin_own_edges.end && size.height.is_none() && aspect_ratio.is_none(),
     };
     let has_styles_preventing_being_collapsed_through = !style.is_block()
         || block_ctx.is_bfc_root()
@@ -793,10 +794,12 @@ fn compute_inner(
     // in-flow child's bottom margin only if the box's `min-height` is less than the box's
     // used height. When `min-height` determines the used height, the last child's bottom
     // margin no longer adjoins the box's bottom edge, so it stays inside the box instead of
-    // collapsing with the box's own bottom margin. (`max-height` has no such effect.)
+    // collapsing with the box's own bottom margin.
     let height_constrained_by_min_height = matches!(min_size.height, Some(h) if h > 0.0 && h >= container_outer_height);
+    // BAKE patch 28: content higher than `max-height` ends below the box, and its last margin with it. Browsers do this.
+    let is_cut_by_max_height = max_size.height.is_some_and(|max| intrinsic_outer_height > max);
     let own_bottom_margin_collapses_with_children =
-        own_margins_collapse_with_children.end && !height_constrained_by_min_height;
+        own_margins_collapse_with_children.end && !height_constrained_by_min_height && !is_cut_by_max_height;
 
     // Apply `align-content` to in-flow non-floated items if requested. The per-item layouts were
     // held back in `item.final_layout` so that this step can shift `location.y` before tree commit.

@@ -54,6 +54,40 @@ fn a_margin_that_goes_through_a_box_with_a_height_makes_the_box_around_it_higher
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// A margin does not go through the lower edge of a box whose height comes from its ratio: the height of the outer box, and where
+/// the one with the ratio lies and how high it is.
+#[test]
+fn the_last_margin_stays_in_a_box_with_a_ratio() {
+    let wrong: Vec<String> = [
+        ("aspect-ratio: 3", "margin-bottom: 18px", [0., 0., 0.]),
+        ("aspect-ratio: 3", "margin-bottom: -18px; height: 30px", [30., 0., 30.]),
+        ("aspect-ratio: 3", "margin-top: 18px", [18., 18., 0.]),
+        ("aspect-ratio: 3", "height: 10px; margin-bottom: 18px", [10., 0., 10.]),
+        ("aspect-ratio: 3; width: 60px", "height: 10px; margin-bottom: 18px", [20., 0., 20.]),
+        ("aspect-ratio: 3; width: 60px", "height: 40px; margin-bottom: 18px", [40., 0., 40.]),
+        ("aspect-ratio: 3; width: 60px", "height: 10px; margin-top: 18px", [38., 18., 20.]),
+        ("", "height: 10px; margin-bottom: 18px", [28., 0., 10.]),
+        ("min-height: 30px", "height: 10px; margin-bottom: 18px", [30., 0., 30.]),
+        ("aspect-ratio: 3; height: 30px", "height: 10px; margin-bottom: 18px", [30., 0., 30.]),
+        ("aspect-ratio: 3; margin-bottom: 5px", "height: 10px; margin-bottom: 18px", [15., 0., 10.]),
+    ]
+    .into_iter()
+    .filter_map(|(inner, child, want)| unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet("body { margin: 0 }");
+        let root = doc.root;
+        let outer = add(&mut doc, root, "display: block; position: absolute");
+        let inner_node = add(&mut doc, outer, &format!("display: block; {inner}"));
+        add(&mut doc, inner_node, child);
+        doc.commit(280., 160.);
+        let rect = bounding_client_rect(inner_node);
+        let got = [bounding_client_rect(outer).h, rect.y, rect.h];
+        (got != want).then(|| format!("{inner} > {child}: {got:?}, not {want:?}"))
+    })
+    .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// The margins of a box without a height go through it, and through the next one, also while the box around them is measured.
 #[test]
 fn margins_go_through_boxes_without_a_height() {

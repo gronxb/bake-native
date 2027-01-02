@@ -14,6 +14,7 @@ use taffy::prelude::{
     AvailableSpace, Dimension, Display, LengthPercentageAuto, Position, Size, Style,
     TaffyTree,
 };
+use taffy::style::Overflow;
 
 pub(crate) use device_grid::DeviceGrid;
 pub(crate) use fixed_box::{Room, Shrunk};
@@ -173,6 +174,15 @@ impl TaffyLayout {
             let overflow = &l.scrollable_overflow_rect;
             ((-overflow.left()).max(0.).into(), (-overflow.top()).max(0.).into())
         })
+    }
+
+    /// Whether a box has an area, together with what reaches out of it.
+    pub(crate) fn covers_area(&self, id: LayoutNodeId) -> bool {
+        let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return true };
+        let (overflow, inside) = (style.overflow, &l.scrollable_overflow_rect);
+        let clips = overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
+        (l.size.width > 0.0 || !clips && overflow.x == Overflow::Visible && inside.right() > 0.0)
+            && (l.size.height > 0.0 || !clips && overflow.y == Overflow::Visible && inside.bottom() > 0.0)
     }
 
     pub fn scrollable_size(&self, id: LayoutNodeId) -> (f32, f32) {

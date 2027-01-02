@@ -324,6 +324,14 @@ pub trait LayoutFlexboxContainer: LayoutPartialTree {
     ///
     /// Interpreted in the container's axes (see [`LayoutPartialTree::get_core_container_style`]).
     fn get_flexbox_child_style(&self, child_node_id: NodeId) -> Self::FlexboxItemStyle<'_>;
+
+    /// Bake patch 28: what `keep_percent_margin_inside` was told of this node, when the tree keeps it until a box in it changes
+    fn percent_margin_inside(&self, _node_id: NodeId) -> Option<bool> {
+        None
+    }
+
+    /// Bake patch 28: whether an upper or lower margin in this node takes from a width that the node gives
+    fn keep_percent_margin_inside(&mut self, _node_id: NodeId, _found: bool) {}
 }
 
 #[cfg(feature = "grid")]
