@@ -1,0 +1,37 @@
+# Rules, types, the tests of the CI plan, and the two crates that use the core, on one commit. It is on this branch only.
+name: AddressSanitizer on one commit
+on:
+  push:
+    branches: ['keep/1748-asan*']
+permissions:
+  contents: read
+env:
+  COMMIT: 52d32b6a0426244e50b6c9b1ebe4e6d5033e7c6b
+  TREE: aa32ae2e634035d1ab5fd545cf3e07da5b687da6
+  BAKE_CHECK_BASE: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  asan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '52d32b6a0426244e50b6c9b1ebe4e6d5033e7c6b', fetch-depth: 0, persist-credentials: false }
+      - name: What is checked out
+        run: |
+          echo "commit $(git rev-parse HEAD) tree $(git rev-parse 'HEAD^{tree}') parent $(git rev-parse 'HEAD^')"
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ]; [ "$(git rev-parse 'HEAD^{tree}')" = "$TREE" ]; [ "$(git merge-base HEAD "$BAKE_CHECK_BASE")" = "$BAKE_CHECK_BASE" ]
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - run: rustup toolchain install nightly --profile minimal && rustc +nightly --version
+      # As on a Mac, where there is no leak check: the mock pages of the tests are not freed at their end.
+      - name: ASan, the library and 9 test files of bake-core, and bake-abi
+        run: |
+          cd native/rust; export RUSTFLAGS=-Zsanitizer=address ASAN_OPTIONS=detect_leaks=0 RUST_MIN_STACK=268435456; A="cargo +nightly test --target x86_64-unknown-linux-gnu --locked --no-fail-fast"; bad=0
+          t() { n=$1; shift; code=0; $A "$@" > "$RUNNER_TEMP/$n.txt" 2>&1 || code=$?; grep -aE '^error|^test .*FAILED|panicked|ERROR: Addr' -A12 "$RUNNER_TEMP/$n.txt" | cut -c1-240 | head -60 || true
+            awk -v n=$n '/^test result/ {c++; p+=$4; f+=$6; i+=$8} END {print "ASAN " n ": " c+0 " suites, " p+0 " passed, " f+0 " failed, " i+0 " ignored"; exit !(p > 0 && f == 0)}' "$RUNNER_TEMP/$n.txt" && [ $code = 0 ] || { echo "ASAN $n: RED, exit $code"; bad=1; }; }
+          t core -p bake-core --features url-ffi --lib --test label_table --test label_press --test label_references --test late_names --test hidden_texts --test hidden_parts --test label_inputs --test pseudo_elements --test referenced_fields
+          t abi -p bake-abi a_text_that_comes_back; exit $bad
