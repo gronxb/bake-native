@@ -1,0 +1,37 @@
+# Not for main. Rust tests and the pages of a review: text-align in right-to-left text. Nothing secret, nothing uploaded.
+name: Text align in rtl
+on:
+  push:
+    branches: [keep/text-align-rtl-45]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  BASE: c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd
+  HEAD_SHA: 753013d09e53eba12f65cf1caaa3657e757bb85b
+defaults:
+  run: { shell: bash }
+jobs:
+  whole:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 753013d09e53eba12f65cf1caaa3657e757bb85b, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd, path: base, persist-credentials: false }
+      - name: Commits and compiler
+        run: |
+          for d in head base; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable; rustc --version; mkdir -p $RUNNER_TEMP/l; echo "L=$RUNNER_TEMP/l" >> "$GITHUB_ENV"
+      - name: The whole page restyles
+        if: ${{ !cancelled() }}
+        run: |
+          P=$PWD/tools/rev; R=$L/pages; mkdir -p $R; cp $P/pages.txt $R/; node $P/numbers.mjs $PWD/base $PWD/head > $R/numbers.txt; cp $P/probe1729-head.rs head/native/rust/crates/bake-core/tests/probe1729.rs; export PAGES=$R/pages.txt SHEET=$P/page.css NUMBERS=$R/numbers.txt
+          for n in old new; do echo "== $n numbers"; (cd head/native/rust; NUM=$n CARGO_TARGET_DIR=$RUNNER_TEMP/head cargo test -q -p bake-core --test probe1729 whole -- --nocapture 2>&1 | grep -E "WHOLE|panicked|error" | cut -c1-1200 | tee -a $L/whole.txt); done; grep -q WHOLE $L/whole.txt; ! grep -E "panicked|error" $L/whole.txt
+          NUM=new HEADDIR=$PWD/head CARGO_TARGET_DIR=$RUNNER_TEMP/head python3 $P/both.py
