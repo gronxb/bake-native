@@ -1,0 +1,17 @@
+name: Two later changes without the one before
+on: { push: { branches: [keep/1723-1756-alone-1] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, M: "--locked --manifest-path native/rust/Cargo.toml" }
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    strategy: { fail-fast: false, matrix: { include: [ { n: "1756", f: fff1435eacad8f2ca6ca7686003c104c4809ce16 }, { n: "1723", f: 4de260e22387962a9da602dddbfb5dfdb65b2fed } ] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          rustup toolchain install stable --profile minimal; rustup default stable; git checkout -q -f ${{ matrix.f }}; git rev-parse HEAD 'HEAD^{tree}'; git log -1 --format='parent %P'; bad=0
+          t() { n=$1; shift; cargo test --no-fail-fast $M "$@" > $n.txt 2>&1 || true; grep -E '^test .*FAILED|^error' $n.txt || true; sed -n '/^failures:/,/^test result/p' $n.txt | cut -c1-900 | head -400; grep -A12 -E '^(error|warning: unused)' $n.txt | head -120 || true; grep '^test result' $n.txt | awk -v n=$n '{p+=$4; f+=$6; i+=$8} END {print n, "passed", p+0, "failed", f+0, "ignored", i+0; exit p == 0 || f > 0}' || bad=1; }
+          t core -p bake-core --features url-ffi; t hosts -p bake-abi -p bake-host-android; exit $bad
