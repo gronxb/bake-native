@@ -1,0 +1,20 @@
+name: Wrong changes of 1742 (temporary)
+on:
+  push:
+    branches: ['keep/1742-mut-*']
+permissions:
+  contents: read
+jobs:
+  wrong-changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/node-and-pnpm
+      - run: pnpm build
+      - run: pnpm --filter @bake-native/e2e-tests exec playwright install --with-deps chromium
+      - run: node tools/mut-1742.mjs ${{ matrix.shard }} 4
