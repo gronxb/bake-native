@@ -1,0 +1,44 @@
+name: Acceptance probe of one exact commit
+on:
+  push:
+    branches: ['keep/review-1752-acc-1']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 58
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: Repo, fetch-depth: 2, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: Repo/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+      - name: Install and build
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          git config --global core.longpaths true
+          if ((git -C Repo rev-parse HEAD) -ne '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b' -or (git -C Repo rev-parse HEAD~1) -ne 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f') { throw 'wrong commit' }
+          $L = "$env:RUNNER_TEMP\logs"; $W = "$((Get-Location).Drive.Name):\AccProbe"; New-Item -ItemType Directory -Force $L, $W | Out-Null
+          "LOGS=$L","WORK=$W","REPO=$PWD\Repo","P=$PWD\review\probe" | Out-File -Append $env:GITHUB_ENV
+          rustup toolchain install stable --profile minimal; rustup default stable
+          Push-Location Repo; pnpm install --frozen-lockfile > "$L\install.log"; pnpm check --only js-build --no-cache > "$L\js.log"; Pop-Location
+      - name: Every spelling
+        run: node "$env:P\win.mjs" 2>&1 | Tee-Object "$env:LOGS\win.txt"; exit $LASTEXITCODE
+      - name: Tests on both commits
+        if: ${{ !cancelled() }}
+        run: node "$env:P\tests.mjs" 2>&1 | Tee-Object "$env:LOGS\tests.txt"; exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-windows, path: '${{ runner.temp }}/logs', retention-days: 7 }
