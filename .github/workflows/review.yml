@@ -1,0 +1,176 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1742-1']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  fixed:
+    strategy: { fail-fast: false, matrix: { part: ["chromium","firefox","webkit"] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env: { PART: '${{ matrix.part }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'e004fe0329588a5e7f972cc77771c9fd6320b28d', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '59045af1e2798d55ca67d3cbb56498fa004c2fa2', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install
+        run: |
+          test "$(git -C head rev-parse HEAD)" = 'e004fe0329588a5e7f972cc77771c9fd6320b28d'
+          test "$(git -C head rev-parse 'HEAD^{tree}')" = '2149badc0b859508f3f10ae9c4d0ba8722e169d2'
+          test "$(git -C parent rev-parse HEAD)" = '59045af1e2798d55ca67d3cbb56498fa004c2fa2'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L"; { echo "L=$L"; echo "HEAD_DIR=$PWD/head"; echo "PARENT_DIR=$PWD/parent"; } >> "$GITHUB_ENV"; nproc
+          (cd head && pnpm install --frozen-lockfile > $L/install.log 2>&1) || { tail -30 $L/install.log; exit 1; }
+          mkdir -p head/tests/e2e/rev1742 && cp review/probe/* head/tests/e2e/rev1742/
+          (cd head/tests/e2e && pnpm exec playwright install --with-deps $PART > $L/pw.log 2>&1) || { tail -30 $L/pw.log; exit 1; }
+      - name: Probe
+        run: |
+          cd head/tests/e2e/rev1742; set +e; bad=0
+          for s in tables suspects one two stop four; do timeout 900 node fixed.mjs $PART $s > $L/fixed-$s.txt 2>&1 || { bad=1; echo "FAILED $s"; tail -5 $L/fixed-$s.txt; }; grep -E '^(FIXED|ERRORS)' $L/fixed-$s.txt; done
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'fixed-${{ matrix.part }}', path: '${{ runner.temp }}/logs', retention-days: 7 }
+  cost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'e004fe0329588a5e7f972cc77771c9fd6320b28d', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '59045af1e2798d55ca67d3cbb56498fa004c2fa2', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install
+        run: |
+          test "$(git -C head rev-parse HEAD)" = 'e004fe0329588a5e7f972cc77771c9fd6320b28d'
+          test "$(git -C head rev-parse 'HEAD^{tree}')" = '2149badc0b859508f3f10ae9c4d0ba8722e169d2'
+          test "$(git -C parent rev-parse HEAD)" = '59045af1e2798d55ca67d3cbb56498fa004c2fa2'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L"; { echo "L=$L"; echo "HEAD_DIR=$PWD/head"; echo "PARENT_DIR=$PWD/parent"; } >> "$GITHUB_ENV"; nproc
+          (cd head && pnpm install --frozen-lockfile > $L/install.log 2>&1) || { tail -30 $L/install.log; exit 1; }
+          mkdir -p head/tests/e2e/rev1742 && cp review/probe/* head/tests/e2e/rev1742/
+          (cd head/tests/e2e && pnpm exec playwright install --with-deps chromium > $L/pw.log 2>&1) || { tail -30 $L/pw.log; exit 1; }
+      - name: Probe
+        run: |
+          cd head/tests/e2e/rev1742
+          set -o pipefail; node cost.mjs chromium 2>&1 | tee $L/cost.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'cost', path: '${{ runner.temp }}/logs', retention-days: 7 }
+  random:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'e004fe0329588a5e7f972cc77771c9fd6320b28d', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '59045af1e2798d55ca67d3cbb56498fa004c2fa2', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install
+        run: |
+          test "$(git -C head rev-parse HEAD)" = 'e004fe0329588a5e7f972cc77771c9fd6320b28d'
+          test "$(git -C head rev-parse 'HEAD^{tree}')" = '2149badc0b859508f3f10ae9c4d0ba8722e169d2'
+          test "$(git -C parent rev-parse HEAD)" = '59045af1e2798d55ca67d3cbb56498fa004c2fa2'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L"; { echo "L=$L"; echo "HEAD_DIR=$PWD/head"; echo "PARENT_DIR=$PWD/parent"; } >> "$GITHUB_ENV"; nproc
+          (cd head && pnpm install --frozen-lockfile > $L/install.log 2>&1) || { tail -30 $L/install.log; exit 1; }
+          mkdir -p head/tests/e2e/rev1742 && cp review/probe/* head/tests/e2e/rev1742/
+          (cd head/tests/e2e && pnpm exec playwright install --with-deps chromium > $L/pw.log 2>&1) || { tail -30 $L/pw.log; exit 1; }
+      - name: Probe
+        run: |
+          cd head/tests/e2e/rev1742; set -o pipefail
+          node gen.mjs chromium 7001 300 control 2>&1 | tee $L/control.txt
+          node gen.mjs chromium 7001 600 planted 2>&1 | tee $L/planted.txt | cut -c1-300 | head -12
+          MINUTES=35 node gen.mjs chromium 918273 6000 real 2>&1 | tee $L/real.txt | cut -c1-400 | head -60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'random', path: '${{ runner.temp }}/logs', retention-days: 7 }
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'e004fe0329588a5e7f972cc77771c9fd6320b28d', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '59045af1e2798d55ca67d3cbb56498fa004c2fa2', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install
+        run: |
+          test "$(git -C head rev-parse HEAD)" = 'e004fe0329588a5e7f972cc77771c9fd6320b28d'
+          test "$(git -C head rev-parse 'HEAD^{tree}')" = '2149badc0b859508f3f10ae9c4d0ba8722e169d2'
+          test "$(git -C parent rev-parse HEAD)" = '59045af1e2798d55ca67d3cbb56498fa004c2fa2'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L"; { echo "L=$L"; echo "HEAD_DIR=$PWD/head"; echo "PARENT_DIR=$PWD/parent"; } >> "$GITHUB_ENV"; nproc
+          (cd head && pnpm install --frozen-lockfile > $L/install.log 2>&1) || { tail -30 $L/install.log; exit 1; }
+          mkdir -p head/tests/e2e/rev1742 && cp review/probe/* head/tests/e2e/rev1742/
+          (cd head/tests/e2e && pnpm exec playwright install --with-deps chromium > $L/pw.log 2>&1) || { tail -30 $L/pw.log; exit 1; }
+          for r in head parent; do (cd $r && { test $r = head || pnpm install --frozen-lockfile > $L/install-$r.log 2>&1; } && pnpm build > $L/build-$r.log 2>&1) || { tail -30 $L/build-$r.log; exit 1; }; done
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable > /dev/null 2>&1
+          for r in head parent; do (cd $r; cargo build --locked --release --manifest-path "$PWD/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1); done
+      - name: Probe
+        run: |
+          set +e; T='tests/e2e/element-api/web.test.ts tests/e2e/layers-web/modal-tab.test.ts tests/e2e/layers-web/tab-core.test.ts'
+          for r in parent; do for t in $T; do cp head/$t $r/$t; done; cp parent/tests/e2e/element-api/web.test.ts $L/keep.txt; done
+          git -C parent show HEAD:tests/e2e/element-api/web.test.ts > head/tests/e2e/element-api/old-web.test.ts
+          (cd head; pnpm exec vitest run --reporter=default --reporter=json --outputFile.json=$L/head.json tests/e2e/layers-web tests/e2e/element-api tests/e2e/list-order > $L/head.log 2>&1; echo "head exit $?"; grep -E 'Tests  |Test Files' $L/head.log)
+          (cd parent; pnpm exec vitest run --reporter=default --reporter=json --outputFile.json=$L/parent.json $T > $L/parent.log 2>&1; echo "parent exit $?"; grep -E 'Tests  |Test Files' $L/parent.log)
+          for r in head parent; do node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1]));for(const f of j.testResults)for(const a of f.assertionResults)if(a.status!=='passed')console.log(process.argv[2],a.status,f.name.split('/').slice(-2).join('/'),'>',a.fullName,'|',(a.failureMessages[0]||'').split('\\n')[0].slice(0,160))" $L/$r.json $r; done | tee $L/failed.txt
+          test -s $L/head.json && test -s $L/parent.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'tests', path: '${{ runner.temp }}/logs', retention-days: 7 }
+  gaps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'e004fe0329588a5e7f972cc77771c9fd6320b28d', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '59045af1e2798d55ca67d3cbb56498fa004c2fa2', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install
+        run: |
+          test "$(git -C head rev-parse HEAD)" = 'e004fe0329588a5e7f972cc77771c9fd6320b28d'
+          test "$(git -C head rev-parse 'HEAD^{tree}')" = '2149badc0b859508f3f10ae9c4d0ba8722e169d2'
+          test "$(git -C parent rev-parse HEAD)" = '59045af1e2798d55ca67d3cbb56498fa004c2fa2'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L"; { echo "L=$L"; echo "HEAD_DIR=$PWD/head"; echo "PARENT_DIR=$PWD/parent"; } >> "$GITHUB_ENV"; nproc
+          (cd head && pnpm install --frozen-lockfile > $L/install.log 2>&1) || { tail -30 $L/install.log; exit 1; }
+          mkdir -p head/tests/e2e/rev1742 && cp review/probe/* head/tests/e2e/rev1742/
+      - name: Probe
+        run: |
+          cd head; set +e
+          timeout 3000 pnpm exec oracle-gaps --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/core/src/web-tab-order.js --out $L/gaps > $L/gaps.log 2>&1; echo "exit $?"
+          grep -E '^oracle-gaps: (config|note|baseline|blocked|done)' $L/gaps.log | cut -c1-300; grep -c '^oracle-gaps: gap' $L/gaps.log; ls -la $L/gaps
+          grep -q 'oracle-gaps: done completed' $L/gaps.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'gaps', path: '${{ runner.temp }}/logs', retention-days: 7 }
