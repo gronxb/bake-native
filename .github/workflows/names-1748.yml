@@ -1,0 +1,40 @@
+# The sets of pages with Chromium's answer, on both commits. It is on this branch only.
+name: Names from another element
+on:
+  push:
+    branches: ['keep/1748-sets*']
+permissions:
+  contents: read
+env:
+  BASE: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  CHANGE: 36ee4dc25c70638d2e323f9fc465a08c631864d7
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  sets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - name: The programs of both commits
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for t in head par; do echo "$t $(git -C $t rev-parse HEAD) tree $(git -C $t rev-parse 'HEAD^{tree}')"; done
+          for t in par head; do cp tools/names-probe/rv_pages.rs $t/native/rust/crates/bake-core/tests/; (cd $t/native/rust; code=0; cargo test --locked -p bake-core --features url-ffi --test rv_pages --no-run > ../../../b-$t.txt 2>&1 || code=$?; echo $code > ../../../b-$t.exit) & done; wait
+          for t in par head; do [ "$(cat b-$t.exit)" = 0 ] || { echo "::error::no program of $t"; tail -40 b-$t.txt; exit 1; }; done
+      - name: The sets
+        run: |
+          P=$PWD/tools/names-probe; bad=0; node $P/gen.mjs 1800 20270141 x141.json; node $P/gen3.mjs 1600 20271313 g3.json; node $P/gen4.mjs 900 20280101 g4.json; node $P/gen5.mjs 700 20280202 g5.json; sha256sum *.json
+          for s in x141 g3 g4 g5; do
+            for t in par head; do (cd $t/native/rust; code=0; RV_IN=$GITHUB_WORKSPACE/$s.json RV_OUT=$GITHUB_WORKSPACE/$t-$s.jsonl cargo test --locked -p bake-core --features url-ffi --test rv_pages > $GITHUB_WORKSPACE/$t-$s.txt 2>&1 || code=$?; echo $code > $GITHUB_WORKSPACE/$t-$s.exit) & done; wait
+            for t in par head; do echo "$s $t: exit $(cat $t-$s.exit), pages $(wc -l < $t-$s.jsonl)"; [ "$(cat $t-$s.exit)" = 0 ] || { tail -30 $t-$s.txt; exit 1; }; done; [ "$(wc -l < par-$s.jsonl)" = "$(wc -l < head-$s.jsonl)" ]
+            code=0; node --max-old-space-size=6000 $P/verdict.mjs $s $s.json $P/expected-$s.json.gz par-$s.jsonl head-$s.jsonl $([ $s = x141 ] && echo $P/rows-old.txt) > v-$s.txt || code=$?; cut -c1-500 v-$s.txt; echo "== $s: verdict exit $code"; [ $code = 0 ] || bad=1; grep -q "^VERDICT $s" v-$s.txt || { echo "::error::no verdict of $s"; bad=1; }
+            if [ $s = x141 ]; then node --max-old-space-size=6000 $P/compare.mjs $s.json $P/expected-$s.json.gz par-$s.jsonl head-$s.jsonl | grep -E "right both|right->wrong|wrong->right|wrong both|^Chromium" | cut -c1-300; fi; rm *-$s.jsonl
+          done; exit $bad
