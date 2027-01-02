@@ -197,6 +197,10 @@ pub struct Node {
     // Some controls share a legacy view kind but need distinct native views.
     pub(crate) host_view_args: Option<(bake_host::HostNodeKind, u32)>,
     pub removed: bool,
+    /// The table of names (`doc/references.rs`) has had this node in one of its lists. Without it, nobody looks there.
+    pub(crate) in_references: bool,
+    /// How far this restyle asked for names when it came past this node, a `Reach` of `doc/names.rs`. 0 after the restyle.
+    pub(crate) renamed: u8,
 }
 
 impl Node {
@@ -300,6 +304,8 @@ impl Node {
             view_attached: false,
             host_view_args: None,
             removed: false,
+            in_references: false,
+            renamed: 0,
         }
     }
 
