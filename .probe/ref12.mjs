@@ -1,0 +1,5 @@
+// gen <both.json> <out>: the four `ref` apps for web, web+ios and ios. judge <head> <parent>: what each says, and what is lost.
+import {readFileSync as r,writeFileSync} from 'node:fs';const [c,a,b]=process.argv.slice(2);
+if(c==='gen'){const by=Object.fromEntries(JSON.parse(r(a)).map(x=>[x.name,x]));writeFileSync(b,JSON.stringify(['unclosed','await','late','type'].flatMap(s=>[['web'],['web','ios'],['ios']].map(t=>({name:`ref-${s}-${t.join('_')}`,targets:t,files:by[`octane-ref-inapp-${s}`].files})))))}
+else{const H=JSON.parse(r(a)),P=JSON.parse(r(b));let bad=0,n=0;const k=l=>/closest/.test(l)?'REF':'SYNTAX';for(const name in P){n++;const all=x=>[...(x.diag??[]),...Object.values(x.targets??{}).flatMap(t=>t.diagnostics??[])].map(k),h=all(H[name]??{}),p=all(P[name]);const lost=[...new Set(p)].filter(x=>!h.includes(x));const twice=Object.values(H[name]?.targets??{}).some(t=>{const d=(t.diagnostics??[]).map(k);return new Set(d).size!==d.length});
+if(lost.length||twice||!h.length)bad++;console.log(name.padEnd(22),'parent',p.join('+'),'| head',h.join('+'),lost.length?'LOST '+lost:'',twice?'TWICE':'')}console.log('ref apps',n,'bad',bad);process.exit(bad||n!==12?1:0)}
