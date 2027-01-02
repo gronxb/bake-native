@@ -1,0 +1,97 @@
+name: Errors once
+on:
+  push:
+    branches: ['keep/1744-linux-*']
+permissions:
+  contents: read
+env:
+  PARENT: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b
+  REJECTED: 09872001d499a8328b2ec0c424b925eea00c1a97
+  TOOL_LOG: ${{ github.workspace }}/tools.log
+  NODE_NO_WARNINGS: '1'
+defaults:
+  run:
+    shell: bash
+    working-directory: head
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests, apps]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: head, persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.PARENT }}', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Trees
+        run: |
+          git fetch -q origin "$REJECTED"
+          echo "head $(git rev-parse HEAD) of ${{ github.sha }}, parent $(git -C ../parent rev-parse HEAD), rejected $(git rev-parse "$REJECTED^{commit}")"
+          echo "changed against the rejected one:"; git diff --stat "$REJECTED" HEAD -- . ':!.probe' ':!.github'
+          rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - name: Real hermesc and bake-css-lint behind counters
+        run: |
+          stage="$RUNNER_TEMP/tools"; mkdir -p "$stage/real"
+          npm --prefix "$RUNNER_TEMP/tc" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          cp "$RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$stage/real/hermesc"
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target-dir "$RUNNER_TEMP/rust" -p bake-css-lint --bin bake-css-lint
+          cp "$(find "$RUNNER_TEMP/rust" -path '*release/bake-css-lint' -type f | head -1)" "$stage/real/"
+          for n in hermesc bake-css-lint; do cp .probe/count.sh "$stage/$n"; chmod +x "$stage/$n" "$stage/real/$n"; done
+          echo "BAKE_HERMESC=$stage/hermesc" >> "$GITHUB_ENV"; echo "BAKE_CSS_LINT=$stage/bake-css-lint" >> "$GITHUB_ENV"
+          "$stage/real/hermesc" --version | head -4; sha256sum "$stage"/real/*; git diff --quiet "$PARENT" HEAD -- native/rust && echo "native/rust is the same as on the parent"
+      - name: Install and build head and parent
+        run: |
+          for t in head parent; do (cd "../$t" && pnpm install --frozen-lockfile > "$RUNNER_TEMP/i-$t.log" 2>&1 && pnpm check --only js-build --no-cache > "$RUNNER_TEMP/b-$t.log" 2>&1) || { tail -40 "$RUNNER_TEMP"/[ib]-$t.log; exit 1; }; ls -la "../$t/packages/cli/dist/bake.js"; done
+      - name: The CLI of the rejected commit
+        run: |
+          cp -R packages/cli/dist "$RUNNER_TEMP/dist-head"
+          git checkout -q "$REJECTED" -- packages/cli/src
+          pnpm --dir packages/cli run build | tail -2; cp -R packages/cli/dist packages/cli/dist-old
+          git checkout -q HEAD -- packages/cli/src; git status --short
+          rm -rf packages/cli/dist; cp -R "$RUNNER_TEMP/dist-head" packages/cli/dist
+          grep -c "throwFindings" packages/cli/dist/*.js | grep -v ":0" || { echo "the repair is not in the build"; exit 1; }
+          if grep -q "throwFindings" packages/cli/dist-old/*.js; then echo "the repair is in the old build"; exit 1; fi
+      - name: '1. The new test on the rejected build: red expected'
+        if: matrix.part == 'tests'
+        run: |
+          : > "$TOOL_LOG"; mv packages/cli/dist "$RUNNER_TEMP/d"; cp -R packages/cli/dist-old packages/cli/dist
+          code=0; pnpm exec vitest run packages/cli/test/refused-and-broken.test.ts > "$RUNNER_TEMP/red.log" 2>&1 || code=$?
+          rm -rf packages/cli/dist; mv "$RUNNER_TEMP/d" packages/cli/dist
+          grep -E "^ *(×|✓)|AssertionError|Tests |Test Files" "$RUNNER_TEMP/red.log" | cut -c1-200; sort "$TOOL_LOG" | uniq -c
+          echo "RED exit $code"; [ $code != 0 ]
+      - name: 2. Types
+        if: matrix.part == 'tests' && !cancelled()
+        run: |
+          code=0; pnpm check --only typecheck --no-cache > "$RUNNER_TEMP/types.log" 2>&1 || code=$?
+          tail -12 "$RUNNER_TEMP/types.log"; grep "error TS" "$RUNNER_TEMP/types.log" || true; echo "TYPES exit $code"; exit $code
+      - name: 3. The tests on the repair
+        if: matrix.part == 'tests' && !cancelled()
+        run: |
+          : > "$TOOL_LOG"; code=0
+          pnpm exec vitest run packages/cli/test/{refused-and-broken,every-error,fail-closed,intrinsic-tags}.test.ts packages/cli/src/{build-errors,file-lookup}.test.ts packages/cli/src/dev tests/built-in-views tests/fail-closed/renderer-rules.test.ts > "$RUNNER_TEMP/new.log" 2>&1 || code=$?
+          grep -vE "^ *at " "$RUNNER_TEMP/new.log" | tail -60 | cut -c1-400; sort "$TOOL_LOG" | uniq -c; echo "TESTS exit $code"; exit $code
+      - name: 4. Every app of the repository, lines said twice
+        if: matrix.part == 'tests' && !cancelled()
+        run: |
+          : > "$TOOL_LOG"; node .probe/once.mjs "$PWD" "$(cd ../parent && pwd)" | cut -c1-500; sort "$TOOL_LOG" | uniq -c
+      - name: 5. Random apps against the parent
+        if: matrix.part == 'apps'
+        run: |
+          export RB="$RUNNER_TEMP/rb" STEP=12 N=40; B="$RUNNER_TEMP/b"; P="$PWD/.probe"; mkdir -p "$RB/apps" "$B"
+          ln -s "$PWD" "$RB/head"; ln -s "$(cd ../parent && pwd)" "$RB/parent"
+          node $P/mix.mjs gen 10117 200 "$B/m1.json"; node $P/mix.mjs gen 10217 200 "$B/m2.json"; node $P/both.mjs gen "$B/both.json"
+          go() { : > "$TOOL_LOG"; for i in 0 1 2 3; do node $P/run.mjs $1 "$B/$2.json" "$B/$2-$1.$i.json" $i/4 > /dev/null & done; wait
+            node -e 'const fs=require("fs"),[o,...f]=process.argv.slice(1);fs.writeFileSync(o,JSON.stringify(Object.assign({},...f.map(x=>JSON.parse(fs.readFileSync(x))))))' "$B/$2-$1.json" "$B/$2-$1".{0,1,2,3}.json
+            node $P/results.mjs "$B" $2/$1; echo "tools: $(sort "$TOOL_LOG" | uniq -c | tr '\n' ' ')"; date; }
+          go head both; go parent both; node $P/both.mjs judge "$B/both.json" head="$B/both-head.json" parent="$B/both-parent.json"
+          for s in m1 m2; do go head $s; go parent $s; node $P/multi.mjs "$B" $s; done
+          echo "== control: the rejected commit in place of head, lost lines expected"
+          mkdir "$B/c"; cp "$B"/m?.json "$B"/m?-parent.json "$B/c"; rm -rf packages/cli/dist; cp -R packages/cli/dist-old packages/cli/dist; B="$B/c"
+          for s in m1 m2; do go head $s; node $P/multi.mjs "$B" $s; done
