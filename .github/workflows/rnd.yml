@@ -1,0 +1,16 @@
+name: Random texts with blocks
+on:
+  push:
+    branches: ['keep/1750-rnd-*']
+permissions:
+  contents: read
+jobs:
+  rnd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - run: cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-core --lib chromium 2>&1 | grep -vE "^ *(Compiling|Downloaded)|^warning|^test .*ok$" | tail -7000
