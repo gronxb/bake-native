@@ -37,6 +37,7 @@ import {
   sourcePosition,
   swiftUiTarget,
   throwErrors,
+  throwFindings,
 } from './build-checks.ts';
 import { DEV_ONLY_MODULE, type NativeDevResult, type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { hermescCompile } from './build-hermes.ts';
@@ -933,7 +934,7 @@ export async function tryIncrementalNativeHmr(
   try {
     buildResult = await withPlatformFindings(
       platform,
-      (found: BuildFinding[]) => throwErrors(failClosed(found, opts.root), target),
+      (found, cause) => throwFindings(found, cause, platform.explains, opts.root, target),
       () =>
         ui.guard(target, () =>
           build({
@@ -1038,9 +1039,7 @@ export async function tryIncrementalNativeHmr(
   ];
   // SwiftUI on a target it does not draw on is decided on the whole app (swift-ui-dev.ts).
   if (swiftUiSuspects(target, pluginErrors, ui.swiftImports).length) return fallback('swift-ui-target');
-  if (pluginErrors.length) {
-    throwErrors(failClosed(pluginErrors, opts.root), target);
-  }
+  if (pluginErrors.length) throwErrors(failClosed(pluginErrors, opts.root), target);
 
   if (needsFullBuildReason) return fallback(needsFullBuildReason);
 
