@@ -7,7 +7,7 @@ use bake_host::paint::{INLINE_TEXT, PaintItem};
 /// Where one inline box ended up, by index into `ParagraphState::boxes`.
 #[derive(Clone, Copy, Default)]
 pub(super) struct SpanBox {
-    bounds: Option<Frame>,
+    pub(super) bounds: Option<Frame>,
     line: usize,
     /// Lines the box is on (0: not placed).
     pub(super) lines: u8,
@@ -333,7 +333,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if (*ptr).computed.text_overflow == 1 {
                 rect.w = rect.w.min((left + width - rect.x).max(0.));
             }
-            if (*ptr).computed.number_of_lines > 0 {
+            if (*ptr).computed.number_of_lines > 0 && !(p.holds_blocks && own_line::is_block(child)) {
                 let line = p.layout.lines[f.line];
                 rect.y = top + line.top as f32;
                 rect.h = line.height as f32;
@@ -351,6 +351,10 @@ impl<H: NativeHostConfig> Doc<H> {
                 span.lines = span.lines.saturating_add(1);
             }
             span.bounds = Some(union(span.bounds, rect));
+        }
+        if p.holds_blocks {
+            let frame = |f: &BoxFragment| Frame { x: left + f.x as f32, y: top + f.y as f32, w: f.width as f32, h: f.height as f32 };
+            own_line::hold_blocks(&p.boxes, &p.layout.boxes, &mut p.spans, frame);
         }
         let changes = p.sync_host(ptr, frame.w, insets, text_corner::<H>(insets));
         for i in (0..p.boxes.len()).rev() {
@@ -382,7 +386,7 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 }
 
-fn union(old: Option<Frame>, f: Frame) -> Frame {
+pub(super) fn union(old: Option<Frame>, f: Frame) -> Frame {
     let Some(o) = old else { return f };
     let x = o.x.min(f.x);
     let y = o.y.min(f.y);
