@@ -1,0 +1,18 @@
+slide|10|plain|1|0
+slide|10|press|1|0
+slide|100|plain|1|0
+slide|100|press|1|0
+slide|1000|plain|1|0
+slide|1000|press|1|0
+slide all|100|plain|100|0
+same handlers|1000|press|0|100
+press on and off|100|plain|0|10
+press on and off|100|plain|0|100
+slide all|10|plain|100|0
+slide all|1000|press|100|0
+press on and off|10|plain|0|10
+press on and off|10|plain|0|100
+press on and off|1000|plain|0|10
+press on and off|1000|press|0|100
+slide id|10|plain|1|0
+slide id|1000|plain|1|0
