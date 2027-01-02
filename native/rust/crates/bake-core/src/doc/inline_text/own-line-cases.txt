@@ -1,0 +1,36 @@
+# Chromium 159.0.8154.6, width 320, text 10px, lines 20px, letters 6px: markup | height | width as wide as its text | x y w h of each element
+aa <b>bb</b> cc | 60 | 12 | 0 20 320 20
+aa <b>bb</b> | 40 | 12 | 0 20 320 20
+<b>bb</b> cc | 40 | 12 | 0 0 320 20
+<b>bb</b> | 20 | 12 | 0 0 320 20
+aa <b>bb</b><b>cc</b> dd | 80 | 12 | 0 20 320 20, 0 40 320 20
+aa <b>bb</b> <b>cc</b> dd | 80 | 12 | 0 20 320 20, 0 40 320 20
+aa <b></b> cc | 40 | 12 | 0 20 320 0
+<b></b> | 0 | 0 | 0 0 320 0
+aa <b>bb <b>cc</b> dd</b> ee | 100 | 12 | 0 20 320 60, 0 40 320 20
+aa <s>bb <b>cc</b> dd</s> ee | 60 | 30 | 0 4 320 52, 0 20 320 20
+aa <s><b>cc</b></s> ee | 60 | 12 | 0 20 320 20, 0 20 320 20
+aa <s padding:0 5px><b>cc</b></s> ee | 60 | 17 | 0 4 320 52, 0 20 320 20
+aa <b margin-top:8px>bb</b> cc | 68 | 12 | 0 28 320 20
+aa <b margin-bottom:8px>bb</b><b margin-top:12px>cc</b> dd | 92 | 12 | 0 20 320 20, 0 52 320 20
+aa <b margin-bottom:-4px>bb</b><b margin-top:12px>cc</b> dd | 88 | 12 | 0 20 320 20, 0 48 320 20
+<b margin-top:8px>bb</b> cc | 48 | 12 | 0 8 320 20
+aa <b margin-bottom:8px>bb</b> | 48 | 12 | 0 20 320 20
+aa <b><b margin-top:8px>bb</b></b> cc | 68 | 12 | 0 28 320 20, 0 28 320 20
+aa <b margin:8px 0 12px></b> cc | 52 | 12 | 0 28 320 0
+aa <b padding:4px 8px>bb</b> cc | 68 | 28 | 0 20 320 28
+aa <b border:2px solid red>bb</b> cc | 64 | 16 | 0 20 320 24
+aa <b width:100px;height:50px>bb</b> cc | 90 | 100 | 0 20 100 50
+aa <b width:50%>bb</b> cc | 60 | 12 | 0 20 160 20
+aa <b width:100px;margin:0 auto>bb</b> cc | 60 | 100 | 110 20 100 20
+aa <b text-align:right>bb</b> cc | 60 | 12 | 0 20 320 20
+aa <b line-height:10px>bb</b> cc | 50 | 12 | 0 20 320 10
+aa <b position:relative;top:5px>bb</b> cc | 60 | 12 | 0 25 320 20
+aa <b display:none>bb</b> cc | 20 | 30 | 0 0 0 0
+aa <b>word word word word word word word word word word word word word word word word word word word word</b> cc | 80 | 320 | 0 20 320 40
+<i>word word word word word word word word word word word word word word word word word word word word</i> | 40 | 320 | 0 0 320 40
+aa <i>word word word word word word word word word word word word word word word word word word word word</i> cc | 80 | 320 | 0 20 320 40
+<i padding:0 10px>word word word word word word word word word word word word word word word word word word word word</i> | 40 | 320 | 0 0 320 40
+aa <i>bb<b>cccc</b></i> dd | 40 | 60 | 18 0 24 40, 18 20 24 20
+<s white-space:nowrap>aa <b>word word word word word word word word word word word word word word word word word word word word</b></s> | 40 | 594 | 0 4 320 36, 0 20 320 20
+aa <s>bb</s> cc | 20 | 48 | 18 4 12 12
