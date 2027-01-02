@@ -1,0 +1,54 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-13y']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  bundles:
+    runs-on: windows-2022
+    defaults: { run: { shell: bash } }
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '09872001d499a8328b2ec0c424b925eea00c1a97', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker of each side, hermesc of the published toolchain
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          git config --global core.longpaths true
+          test "$(git -C head rev-parse HEAD)" = '09872001d499a8328b2ec0c424b925eea00c1a97'; test "$(git -C parent rev-parse HEAD)" = '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'; git -C head update-ref refs/remotes/origin/main '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'
+          RUNNER_TEMP="$(cygpath -m "$RUNNER_TEMP")"; L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$(cygpath -m "$PWD")"; echo "P=$(cygpath -m "$PWD")/review/probe"; } >> "$GITHUB_ENV"; nproc; export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$(ls -d "/c/Program Files/Microsoft Visual Studio/2022/"*/VC/Tools/MSVC/*/bin/Hostx64/x64/link.exe | tail -1 | cygpath -m -f -)"
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER" >> "$GITHUB_ENV"; rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; done
+          for d in head parent; do (cd $d; cargo build --locked --release --manifest-path "$(cygpath -m "$PWD")/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1); done; echo "BAKE_CSS_LINT=[$BAKE_CSS_LINT]"
+          V=$(node -p "require('./head/packages/toolchain-win32-x64/package.json').version"); npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "@bake-native/toolchain-win32-x64@$V" || npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund @bake-native/toolchain-win32-x64@latest
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-win32-x64/bin/hermesc.exe $RUNNER_TEMP/hermesc.exe; test -x $RUNNER_TEMP/hermesc.exe; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc.exe" >> "$GITHUB_ENV"
+      - name: Bytes under every name, missing folder, missing fonts
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; export NAMES_DIR="$(cygpath -m "$TEMP")"; test -x "$BAKE_HERMESC" || echo NO HERMESC
+          C="clean-octane,clean-exclude,clean-react,clean odd~1 folder"
+          (APPS="$C,missing" LANES=2 V=1 node $P/names.mjs head web,ios,android,mac,windows > $L/names-head-clean.txt 2>&1) & (APPS="$C" LANES=2 V=1 node $P/names.mjs parent web,ios,android,mac,windows > $L/names-parent-clean.txt 2>&1) & wait
+          for s in head parent; do node $P/fonts.mjs $s $L/fonts-$s.json > $L/fonts-$s.txt 2>&1; done
+          for s in names-head-clean names-parent-clean fonts-head fonts-parent; do echo "== $s"; cut -c1-500 $L/$s.txt | tail -50; done; diff $L/fonts-parent.json $L/fonts-head.json; true
+      - name: Both products in one folder, one after the other
+        if: ${{ !cancelled() }}
+        run: |
+          mv parent cur-was-parent; rm -rf cur-was-parent; git clone -q head cur; for s in parent:41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b head:09872001d499a8328b2ec0c424b925eea00c1a97; do n=${s%%:*}; c=${s#*:}; (cd cur; git checkout -q --force $c; test "$(git rev-parse HEAD)" = $c; git clean -fdxq -e node_modules; pnpm install --frozen-lockfile > $L/install-c$n.log 2>&1; pnpm build > $L/js-c$n.log 2>&1); node $P/winbytes.mjs build "$RB/cur" $L/wb-$n.json 2>&1 | tee $L/wb-$n.txt | tail -12; done
+          node $P/winbytes.mjs cmp $L/wb-parent.json $L/wb-head.json 2>&1 | tee $L/winbytes.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-bundles, path: '${{ runner.temp }}/logs', retention-days: 7 }
