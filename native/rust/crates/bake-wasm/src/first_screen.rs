@@ -7,11 +7,11 @@
 
 use bake_core::border::NONE;
 use bake_core::css_bridge::CssEngine;
-use bake_core::custom_view::CUSTOM_TYPE_CANVAS;
+use bake_core::custom_view::{CUSTOM_TYPE_CANVAS, CUSTOM_TYPE_SWIFTUI};
 use bake_core::node::Node;
 use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::{
-    DISPLAY_CONTENTS, DISPLAY_NONE, VIEW_KIND_CUSTOM, VIEW_KIND_HEADER, VIEW_KIND_LIST, VIEW_KIND_SCROLL, VIEW_KIND_SVG,
+    DISPLAY_CONTENTS, DISPLAY_NONE, VIEW_KIND_CUSTOM, VIEW_KIND_HEADER, VIEW_KIND_LIST, VIEW_KIND_MODAL, VIEW_KIND_SCROLL, VIEW_KIND_SVG,
     VIEW_KIND_TABBAR, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
 };
 use bake_css::{CertainValues, Doubts, PageDoubts, inline_doubts, possible_styles};
@@ -78,7 +78,9 @@ unsafe fn draws(node: *const Node, mut around: Around, values: &CertainValues) -
     let doubts = css.map_or(Doubts::default(), |css| Doubts::of(|name| css.custom_properties.contains_key(name)))
         .or(n.get_attr("style").map_or(Doubts::default(), |style| inline_doubts(style, values)))
         .or(number_doubts(n));
-    if doubts.draws || !n.attributes.iter().all(|(name, value)| is_quiet_attribute(name, value)) {
+    // `#root` in a stylesheet is the page here, but an element can have the same name.
+    let is_page_too = !n.is_root && n.id.as_deref() == Some("root");
+    if doubts.draws || is_page_too || !n.attributes.iter().all(|(name, value)| is_quiet_attribute(name, value)) {
         return true;
     }
     // Visibility and color are inherited. The others are of the box alone. The root has the `display` of the page.
@@ -87,12 +89,43 @@ unsafe fn draws(node: *const Node, mut around: Around, values: &CertainValues) -
     let style = &n.computed;
     // A box that is not there has no opacity.
     let clear = style.opacity <= 0.0 && style.display != DISPLAY_CONTENTS;
-    if style.display == DISPLAY_NONE && !own.displayed || clear && !own.opaque {
+    if style.display == DISPLAY_NONE && !own.displayed {
         return false;
+    }
+    if floats(n) {
+        return true;
+    }
+    if clear && !own.opaque {
+        return n.children.iter().any(|&child| has_floating(child));
     }
     // A child can be visible in a hidden box.
     let hidden = style.inherited.visibility == 1 && !around.doubts.visible;
     (!hidden && (doubts.paints || draws_itself(n, around))) || n.children.iter().any(|&child| draws(child, around, values))
+}
+
+/// Whether it is above the page or in a bar of the system. What is around it does not make it clear or hide it, unless
+/// that is not displayed: then nothing in it is there.
+fn floats(n: &Node) -> bool {
+    match n.effective_view_kind() {
+        // It is in the tree only while it is open.
+        VIEW_KIND_MODAL => true,
+        // The host draws the bar, also without a title. A button in it can be hidden alone.
+        VIEW_KIND_HEADER | VIEW_KIND_TABBAR => {
+            serde_json::from_str::<serde_json::Value>(payload(n)).map_or(true, |bar| bar["hidden"] != true)
+        }
+        // It can open a sheet.
+        VIEW_KIND_CUSTOM => n.custom_type_id() == CUSTOM_TYPE_SWIFTUI,
+        _ => false,
+    }
+}
+
+unsafe fn has_floating(node: *const Node) -> bool {
+    let n = &*node;
+    !n.removed && (floats(n) || n.children.iter().any(|&child| has_floating(child)))
+}
+
+fn payload(n: &Node) -> &str {
+    n.custom.as_ref().and_then(|c| c.styled_svg.as_deref().or(c.payload.as_deref())).unwrap_or("")
 }
 
 unsafe fn draws_itself(n: &Node, Around { doubts, page }: Around) -> bool {
@@ -104,20 +137,18 @@ unsafe fn draws_itself(n: &Node, Around { doubts, page }: Around) -> bool {
     }
     // What HTML calls white space, and the no-break space. A font can have a picture for any other blank.
     let is_blank = |c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{c}' | '\u{a0}');
-    let has_letters = n.text.as_deref().is_some_and(|text| !text.chars().all(is_blank));
+    // Blanks that do not fit end with an ellipsis where something cuts them off.
+    let has_letters = n.text.as_deref().is_some_and(|text| !text.is_empty() && doubts.cut || !text.chars().all(is_blank));
     if has_letters && (doubts.colored || style.inherited.color >> 24 != 0) {
         return true;
     }
-    let payload = || n.custom.as_ref().and_then(|c| c.styled_svg.as_deref().or(c.payload.as_deref())).unwrap_or("");
     match n.effective_view_kind() {
         VIEW_KIND_VIEW | VIEW_KIND_TEXT | VIEW_KIND_SCROLL | VIEW_KIND_LIST => {
             n.custom.is_some() || n.control.is_some() || n.image_src.is_some()
         }
-        // The host draws the bar, also without a title. A button in it can be hidden alone.
-        VIEW_KIND_HEADER | VIEW_KIND_TABBAR => {
-            serde_json::from_str::<serde_json::Value>(payload()).map_or(true, |bar| bar["hidden"] != true)
-        }
-        VIEW_KIND_SVG => has_shape(payload()),
+        // A hidden bar: see `floats`.
+        VIEW_KIND_HEADER | VIEW_KIND_TABBAR => false,
+        VIEW_KIND_SVG => has_shape(payload(n)),
         // JavaScript draws a canvas.
         VIEW_KIND_CUSTOM => n.custom_type_id() != CUSTOM_TYPE_CANVAS,
         _ => true,
@@ -141,6 +172,7 @@ fn number_doubts(n: &Node) -> Doubts {
                 | ShadowColor | ShadowOffsetX | ShadowOffsetY | ShadowRadius | ShadowOpacity | Elevation | FilterBlur
                 | BackdropBlur | TextDecoration,
             ) => if entry.value == 0.0 { Doubts::default() } else { Doubts::PAINTS },
+            Some(TextOverflow | NumberOfLines) => if entry.value == 0.0 { Doubts::default() } else { Doubts::CUT },
             // Nothing by themselves: sizes, places, fonts, and the colors of lines.
             Some(
                 BoxSizing | Direction | Width | Height | MinWidth | MaxWidth | MinHeight | MaxHeight | AspectRatio | Flex
@@ -154,7 +186,7 @@ fn number_doubts(n: &Node) -> Doubts {
                 | OutlineColor | OutlineOffset | PointerEvents | Cursor | UserSelect | ObjectFit | TranslateX | TranslateY
                 | ScaleX | ScaleY | Rotate | SkewX | SkewY | TransformOriginX | TransformOriginY | FontSize | FontWeight
                 | FontStyle | LineHeight | LetterSpacing | TextAlign | TextTransform | WhiteSpace | WordBreak | OverflowWrap
-                | TextOverflow | NumberOfLines | ListItemCount | ListItemHeight | ListHorizontal | ListFlags,
+                | ListItemCount | ListItemHeight | ListHorizontal | ListFlags,
             ) => Doubts::default(),
             _ => Doubts::DRAWS,
         };
@@ -169,7 +201,7 @@ fn is_quiet_attribute(name: &str, value: &str) -> bool {
         Some("ime") | None => {
             name.starts_with("data-") || name.starts_with("aria-") || name.starts_with("accessibility")
                 || ["id", "class", "style", "role", "title", "lang", "dir", "hidden", "tabindex", "testid", "nativeid",
-                    "disabled", "inert", "alt", "focusable", "accessible", "key", "numberoflines", "pointerevents",
+                    "disabled", "inert", "alt", "focusable", "accessible", "key", "pointerevents",
                     "width", "height"].contains(&name)
         }
         Some(_) => true,
@@ -211,3 +243,7 @@ fn has_shape(svg: &str) -> bool {
 #[cfg(test)]
 #[path = "first_screen_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "first_screen_certain_tests.rs"]
+mod certain_tests;
