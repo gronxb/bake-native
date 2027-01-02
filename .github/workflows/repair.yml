@@ -1,0 +1,62 @@
+# Not for main. Tests of two changes in one tree. Nothing secret.
+name: Names and unchanged texts in one tree
+on:
+  push:
+    branches: [keep/1728-containers-both3]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  both:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 7865e705422112509e0c973f7e8e45b61007fb2d, path: both, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 52d32b6a0426244e50b6c9b1ebe4e6d5033e7c6b, path: names, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 80e72797536016525403831d08033daa25d43ff1, path: alone, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - name: The commits
+        run: |
+          for d in both names alone; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C both rev-parse HEAD)" = 7865e705422112509e0c973f7e8e45b61007fb2d
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          mkdir -p "$RUNNER_TEMP/logs"; { echo "L=$RUNNER_TEMP/logs"; echo "P=$PWD/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+      - name: Random pages, each against a new page, in one tree and with this change alone
+        run: |
+          for v in both names alone; do cp $P/rv_seq.rs $v/native/rust/crates/bake-core/tests/; (cd $v/native/rust; CARGO_TARGET_DIR="$T/p-$v" CARGO_BUILD_BUILD_DIR="$T/p-$v" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq > "$T/b.txt" 2>&1 || { grep -E "^error" -A12 "$T/b.txt"; exit 1; }); cp "$(find "$T/p-$v" -type f -perm -u+x -name "rv_seq-*" ! -name '*.d' | head -1)" "$T/seq-$v"; done; sha256sum "$T"/seq-*
+          mkdir -p "$T/o"; one() { export RV_MODE=file RV_ASK=1; [ $3 = plain ] && export RV_NOC=1; RV_FROM=$2 RV_SEEDS=500 RV_OUT="$T/o/$3-$1-$2" timeout 900 "$T/seq-$1" --exact rv_seq > "$T/o/log-$3-$1-$2" 2>&1 || { echo "FAILED $*: $?"; tail -20 "$T/o/log-$3-$1-$2"; }; }; export -f one
+          for v in both names alone; do for k in plain container; do for s in $(seq 0 500 19500) $(seq 900000 500 909500) 912500 918500 923500 947000; do echo "$v $s $k"; done; done; done | xargs -P 4 -L 1 bash -c 'one "$@"' _ | tee "$L/failed.txt"
+          python3 - <<'EOF' | tee "$L/same.txt"
+          import glob, os
+          T = os.environ['T'] + '/o/'; bad = 0
+          for k in ('plain', 'container'):
+              load = lambda v: {l.split('|')[0]: l.rstrip('\n') for f in glob.glob(f'{T}{k}-{v}-*') for l in open(f)}
+              B, A, N = load('both'), load('alone'), load('names'); n = dict(sent_more=0, sent_fewer=0, right_wrong=0, wrong_right=0, empty_new=0, empty_gone=0, empty_new_also_by_names_alone=0); seeds = []; stop = sum('|panic' in l for l in B.values()); short = 0
+              def marks(t):
+                  d = {m.rsplit(':', 1)[0]: int(m.rsplit(':', 1)[1]) for m in t.split()}; return {(a, b) for a, v in d.items() for b in (1, 2, 4, 8, 16, 32) if v & b}, {a for a, v in d.items() if v & 64}
+              assert set(B) == set(A) == set(N)
+              for s in B:
+                  rows = [t[s].split('|')[1:] for t in (A, B, N)]; short += len({len(r) for r in rows}) != 1
+                  for x, y, z in zip(*rows):
+                      x, y, z = x.split(',', 5), y.split(',', 5), z.split(',', 5)
+                      if min(len(x), len(y), len(z)) < 6: short += 1; continue
+                      n['sent_more'] += int(y[0]) > int(x[0]); n['sent_fewer'] += int(y[0]) < int(x[0]); (p, pe), (q, qe), (_, ze) = marks(x[5]), marks(y[5]), marks(z[5])
+                      n['right_wrong'] += len(q - p); n['wrong_right'] += len(p - q); n['empty_new'] += len(qe - pe); n['empty_gone'] += len(pe - qe); n['empty_new_also_by_names_alone'] += len((qe - pe) & ze)
+                      if q - p and len(seeds) < 12: seeds.append((s, sorted(q - p)[:3]))
+              print(k, 'pages', len(B), len(A), len(N), 'stopped inside', stop, 'lines without an answer', short, n, seeds); bad += stop + short + n['right_wrong'] + (len(B) != 32000)
+          raise SystemExit(bad > 0)
+          EOF
+          test ! -s "$L/failed.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: both, path: '${{ runner.temp }}/logs', retention-days: 7 }
