@@ -1,5 +1,26 @@
 # @bake-native/compiler
 
+## 0.17.0
+
+### Patch Changes
+
+- e490619: On Windows, builds that use the FormatJS `Intl` library no longer stop with `tar: Cannot open` when GNU tar, for example from Git Bash, comes first on `PATH`.
+- Updated dependencies [8571692]
+- Updated dependencies [8c93f4e]
+- Updated dependencies [bf8796a]
+- Updated dependencies [577a8e5]
+- Updated dependencies [339c5bf]
+- Updated dependencies [e9f9df8]
+- Updated dependencies [0c8de7a]
+- Updated dependencies [9724c79]
+- Updated dependencies [883f12d]
+- Updated dependencies [92b7b56]
+- Updated dependencies [c7101e8]
+- Updated dependencies [2ce545f]
+- Updated dependencies [2b96f6c]
+- Updated dependencies [404e885]
+  - @bake-native/core@0.17.0
+
 ## 0.16.0
 
 ### Minor Changes

@@ -1,5 +1,40 @@
 # bake-native
 
+## 0.17.0
+
+### Patch Changes
+
+- bf8796a: On native, `clientWidth` and `clientHeight` no longer include the border, `clientLeft` and `clientTop` are the widths of the left and top border, and `offsetLeft`, `offsetTop` and `offsetParent` count from the nearest positioned parent, as on the web. Reading one of these members now takes one call into the core instead of three.
+- 8a45931: Use the configured `app.name` for macOS app bundles, Windows executables and desktop installers. Without a configured name, packaging keeps the existing Cargo or package name fallback.
+  
+  When `app.name` differs from the Cargo or package name, the file names change with this release:
+  
+  - Windows: the executable gets the new name. The generated installer stops and deletes the old one when it installs over an earlier version. A taskbar shortcut that a user pinned is not updated, so they pin the app again.
+  - Windows with your own `nsis.script`: `MAINBINARYNAME` has the new name. Stop and delete the old executable in your script.
+  - macOS: the `.app` gets the new name. The old `.app` stays beside the new one until the user deletes it.
+- 16b2003: `bake dev` builds once for one save, also when the system reports the save again later. An error that the page in the browser repeats is printed in full once, and then only with its count. With `--json` it is one `error` record, which now has an `id`, and each count is a new event: `{"event":"errorCount","target":"web","id":1,"count":200}`.
+- 0904d9c: `bake dev` for the web prints an error that the page throws in the terminal, with its file and line, and sends it as an `error` event with `--json`, as for native apps.
+- 305f58d: `bake build` leaves `@font-face` rules inside `@supports not (-bake-native: true)` out of native apps: their fonts are no longer in the bundle or its manifest. Web builds keep them.
+- Updated dependencies [8571692]
+- Updated dependencies [8c93f4e]
+- Updated dependencies [bf8796a]
+- Updated dependencies [577a8e5]
+- Updated dependencies [339c5bf]
+- Updated dependencies [e490619]
+- Updated dependencies [e9f9df8]
+- Updated dependencies [0c8de7a]
+- Updated dependencies [9724c79]
+- Updated dependencies [883f12d]
+- Updated dependencies [92b7b56]
+- Updated dependencies [c7101e8]
+- Updated dependencies [2ce545f]
+- Updated dependencies [2b96f6c]
+- Updated dependencies [404e885]
+  - @bake-native/core@0.17.0
+  - @bake-native/compiler@0.17.0
+  - @bake-native/codegen@0.17.0
+  - @bake-native/bundler-vite@0.17.0
+
 ## 0.16.0
 
 ### Patch Changes
