@@ -8,4 +8,5 @@ description = "The native build gate for CSS (fail closed): what bake build runs
 
 [dependencies]
 bake-css = { path = "../bake-css" }
+bake-wasm = { path = "../bake-wasm" }
 serde_json = "1"

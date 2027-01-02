@@ -6,6 +6,7 @@
 //!
 //! `--supported-features`: the support data the docs are generated from (tools/native-support.ts).
 //! `--font-faces`: the `@font-face` rules of a stylesheet (stdin), as the bundle's `fonts` entries.
+//! `--first-screens`: which baked first screens show nothing before JavaScript runs (rule `first-screen-empty`).
 //! `--version`: what the tool was built for (`@bake-native/core`'s compat.json), checked by `bake`.
 
 use serde_json::{Value, json};
@@ -84,6 +85,31 @@ fn font_faces(css: &str) -> Value {
     )
 }
 
+/// stdin: one line of JSON, then the stylesheets and the `.baked` files, one after the other. The line is
+/// `[[size of each stylesheet], [[size of a file, number of its stylesheet], …]]`, in bytes. Gives for each file whether
+/// it certainly shows nothing.
+fn first_screens(input: &[u8]) -> Result<Value, Box<dyn Error>> {
+    let end = input.iter().position(|&b| b == b'\n').ok_or("no line with the sizes of the files")?;
+    let (sheets, screens): (Vec<usize>, Vec<(usize, usize)>) = serde_json::from_slice(&input[..end])?;
+    let mut rest = &input[end + 1..];
+    let mut next = |size| -> Result<&[u8], Box<dyn Error>> {
+        let (part, others) = rest.split_at_checked(size).ok_or("the input is cut off")?;
+        rest = others;
+        Ok(part)
+    };
+    let mut styles = Vec::new();
+    for size in sheets {
+        styles.push(bake_wasm::FirstScreens::new(std::str::from_utf8(next(size)?)?));
+    }
+    let mut empty = Vec::new();
+    for (size, sheet) in screens {
+        let mut session = bake_wasm::StudioSession::new();
+        session.load_baked(next(size)?, None).map_err(|e| format!("a baked first screen does not load: {e:?}"))?;
+        empty.push(styles.get_mut(sheet).ok_or("no such stylesheet")?.is_empty(&mut session));
+    }
+    Ok(json!(empty))
+}
+
 /// The diagnostics for one build input (see the module docs).
 fn lint(input: &str) -> Result<String, Box<dyn Error>> {
     let data: Value = serde_json::from_str(input)?;
@@ -113,6 +139,12 @@ fn run() -> Result<(), Box<dyn Error>> {
             let mut css = String::new();
             io::stdin().read_to_string(&mut css)?;
             println!("{}", font_faces(&css));
+            return Ok(());
+        }
+        Some("--first-screens") => {
+            let mut input = Vec::new();
+            io::stdin().read_to_end(&mut input)?;
+            println!("{}", first_screens(&input)?);
             return Ok(());
         }
         Some(other) => return Err(format!("unknown argument {other}").into()),

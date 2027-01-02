@@ -1,6 +1,6 @@
 import { CUSTOM_TYPE } from '@bake-native/core/host';
 import assert from 'node:assert/strict';
-import { onTestFinished, test } from 'vitest';
+import { onTestFinished, test, vi } from 'vitest';
 import {
   Component,
   createElement as h,
@@ -334,9 +334,23 @@ test('Suspense bakes the synchronous fallback and hides and reveals existing con
   assert.ok(batches[3].commands.some((c) => c.op === 'visibility' && c.id === content && c.state === 'visible'));
 });
 
-test('an empty, suspended or broken first screen fails without emitting native commands', () => {
+test('an empty first screen is one without commands, and its content comes in later', async () => {
+  const later = new Promise((done) => setTimeout(done, 5, 'Loaded'));
+  const Body = () => h('bake-text', {}, use(later));
+  const Nothing = ({ ready }) => (ready ? h('bake-text', {}, 'Loaded') : null);
+  const Pending = () => h(Suspense, { fallback: null }, h(Body));
+  for (const Screen of [Nothing, Pending]) {
+    const { root, batches } = nativeRoot();
+    assert.deepEqual(root.prepare(Screen, {}).batch.commands, []);
+    root.render(Screen, {});
+    assert.deepEqual(batches.flatMap((batch) => batch.commands), []);
+    if (Screen === Nothing) root.render(Screen, { ready: true });
+    await vi.waitFor(() => assert.match(JSON.stringify(batches), /Loaded/, Screen.name));
+  }
+});
+
+test('a suspended or broken first screen fails without emitting native commands', () => {
   const { root, batches } = nativeRoot();
-  assert.throws(() => root.prepare(() => null, {}), /synchronous pending branch/);
   assert.throws(() => root.prepare(() => use(new Promise(() => {})), {}), /synchronous pending branch/);
   assert.throws(
     () =>
