@@ -5,7 +5,12 @@
 // element in it, and one that is removed or moved is closed without an event.
 import { syncOverlay } from '../src/web-overlay.js';
 
-type Listener = { type: string; fn: (event: object) => void };
+type Listener = { type: string; fn: (event: object) => void; capture?: boolean };
+/** What the handler of the app does to the focused control while Tab is down. */
+export const vanishes = ['removed', 'box removed', 'hidden', 'disabled', 'blurred'] as const;
+export type Vanish = (typeof vanishes)[number];
+type Options = boolean | { capture?: boolean };
+const captures = (options?: Options) => (typeof options === 'object' ? options.capture : options) === true;
 /** Layers closed in one change (React removes them and then cleans up, Octane may clean up first), or one by one. */
 export const hows = ['removed first', 'cleaned first', 'one by one'] as const;
 export type How = (typeof hows)[number];
@@ -67,17 +72,45 @@ export class El {
     if (this.contains(this.page.activeElement)) this.page.activeElement.blur();
     this.page.changed(this.parentElement);
     this.page.top = this.page.top.filter((el) => !this.contains(el));
+    for (const range of this.page.ranges) range.removing(this);
     this.parentElement.children = this.parentElement.children.filter((el) => el !== this);
     this.parentElement = null;
   }
   up(test: (el: El) => boolean): El | null {
     return test(this) ? this : (this.parentElement?.up(test) ?? null);
   }
+  get childNodes() {
+    return this.children;
+  }
+  get parentNode() {
+    return this.parentElement;
+  }
+  get firstChild() {
+    return this.children[0] ?? null;
+  }
+  get lastChild() {
+    return this.children.at(-1) ?? null;
+  }
+  get previousSibling() {
+    const all = this.parentElement?.children ?? [];
+    return all[all.indexOf(this) - 1] ?? null;
+  }
+  get nextSibling() {
+    const all = this.parentElement?.children ?? [];
+    return all[all.indexOf(this) + 1] ?? null;
+  }
+  /** Every control here is a button without one. */
+  hasAttribute() {
+    return false;
+  }
+  readonly nodeType = 1;
+  readonly ELEMENT_NODE = 1;
   contains(other: El | null) {
     return other?.up((el) => el === this) != null;
   }
   closest(selector: string) {
     if (selector.includes('#root')) return this.up((el) => el === this.page.root);
+    if (selector === '[data-bake-virtual]') return null; // no List is here
     if (selector === '.bake-modal') return this.up((el) => el.id.startsWith('layer'));
     return this.up((el) => el.inert || el.disabled);
   }
@@ -128,9 +161,49 @@ export class El {
     this.page.activeElement = this.page.body;
     this.fire('focusout', { relatedTarget: null });
   }
+  /** The event passes the window, reaches the root, where the app hears it after the layers, and then the window again. */
   fire(type: string, props: object) {
-    for (const l of [...this.page.root.listeners])
-      if (l.type === type) l.fn({ target: this, preventDefault() {}, stopImmediatePropagation() {}, ...props });
+    let stopped = false;
+    let ended = false;
+    const path = this.path(); // what the handlers remove stays on it
+    const event = {
+      target: this,
+      defaultPrevented: false,
+      currentTarget: null as object | null,
+      eventPhase: 0,
+      BUBBLING_PHASE: 3,
+      get cancelBubble() {
+        return stopped;
+      },
+      preventDefault() {
+        event.defaultPrevented = true;
+      },
+      stopPropagation() {
+        stopped = true;
+      },
+      stopImmediatePropagation() {
+        stopped = ended = true;
+      },
+      composedPath: () => path,
+      ...props,
+    };
+    const { page } = this;
+    const { root, defaultView } = page;
+    // A node is asked for its listeners when the event gets there, so one that was added on the way counts.
+    const ways: [object, number, () => Listener[]][] = [
+      [defaultView, 1, () => page.onWindow.filter((l) => l.capture)],
+      [root, 1, () => [...root.listeners]],
+      [root, 3, () => (page.app ? [{ type: 'keydown', fn: page.app }] : [])],
+      [defaultView, 3, () => page.onWindow.filter((l) => !l.capture)],
+    ];
+    for (const [node, phase, listeners] of ways) {
+      if (stopped) break;
+      Object.assign(event, { currentTarget: node, eventPhase: phase });
+      for (const l of listeners()) if (l.type === type && !ended) l.fn(event);
+    }
+  }
+  private path(): El[] {
+    return [this, ...(this.parentElement?.path() ?? [])];
   }
   focus() {
     const relatedTarget = this.page.activeElement;
@@ -138,6 +211,52 @@ export class El {
       return;
     this.page.activeElement = this;
     this.fire('focusin', { relatedTarget: relatedTarget === this.page.body ? null : relatedTarget });
+  }
+}
+
+/** A live range. The browser moves each end of it when the element it is in, or one before it there, is removed. */
+class Place {
+  private start!: [El, number];
+  private end!: [El, number];
+  get startContainer() {
+    return this.start[0];
+  }
+  get startOffset() {
+    return this.start[1];
+  }
+  get collapsed() {
+    return this.start.every((x, i) => x === this.end[i]);
+  }
+  selectNode(el: El) {
+    const parent = el.parentElement!;
+    const at = parent.children.indexOf(el);
+    this.start = [parent, at];
+    this.end = [parent, at + 1];
+  }
+  setStart(el: El, offset: number) {
+    this.start = [el, offset];
+  }
+  removing(el: El) {
+    const parent = el.parentElement!;
+    const at = parent.children.indexOf(el);
+    for (const end of [this.start, this.end])
+      if (el.contains(end[0])) end.splice(0, 2, parent, at);
+      else if (end[0] === parent && at < end[1]) end[1]--;
+  }
+  /** Where the point is: the index of each element on the way down to it. */
+  private static way(el: El, offset: number): number[] {
+    const up = el.parentElement;
+    return up ? [...Place.way(up, up.children.indexOf(el)), offset] : [offset];
+  }
+  comparePoint(el: El, offset: number) {
+    const point = Place.way(el, offset);
+    const compare = (own: number[]) => {
+      const i = point.findIndex((n, i) => n !== own[i]);
+      if (i < 0) return point.length - own.length;
+      return i < own.length ? point[i] - own[i] : 1;
+    };
+    if (compare(Place.way(...this.start)) < 0) return -1;
+    return compare(Place.way(...this.end)) > 0 ? 1 : 0;
   }
 }
 
@@ -156,7 +275,25 @@ export class Page {
   top: El[] = [];
   stolen: string[] = [];
   private readonly observers: { targets: Set<El>; due: boolean; run: () => void }[] = [];
+  onWindow: Listener[] = [];
+  /** The key handler of the app, on the root. */
+  app?: () => void;
+  readonly ranges: Place[] = [];
+  createRange() {
+    const range = new Place();
+    this.ranges.push(range);
+    return range;
+  }
   readonly defaultView = {
+    addEventListener: (type: string, fn: Listener['fn'], options?: Options) => {
+      const capture = captures(options);
+      if (!this.onWindow.some((l) => l.type === type && l.fn === fn && l.capture === capture))
+        this.onWindow.push({ type, fn, capture });
+    },
+    removeEventListener: (type: string, fn: Listener['fn'], options?: Options) => {
+      const capture = captures(options);
+      this.onWindow = this.onWindow.filter((l) => l.type !== type || l.fn !== fn || l.capture !== capture);
+    },
     queueMicrotask: (task: () => void) => void this.tasks.push(task),
     MutationObserver: this.observer(),
   };
@@ -254,7 +391,31 @@ export class Page {
     if (how === 'cleaned first') remove(order);
     this.ended();
   }
-  tab(shiftKey: boolean) {
-    this.activeElement.fire('keydown', { key: 'Tab', shiftKey });
+  /** `vanish`: what the handler of the app does to the focused control. */
+  tab(shiftKey: boolean, vanish?: Vanish) {
+    const el = this.activeElement;
+    if (vanish) this.app = () => this.vanish(el, vanish);
+    el.fire('keydown', { key: 'Tab', shiftKey });
+    this.app = undefined;
+  }
+  private vanish(el: El, how: Vanish) {
+    if (how === 'removed') el.remove();
+    if (how === 'box removed') el.parentElement!.remove();
+    if (how === 'hidden') el.hidden = 'display';
+    if (how === 'disabled') el.disabled = true;
+    // An element that cannot have the focus any more loses it before the next key at the latest.
+    if (this.activeElement === el) el.blur();
+    this.ended();
+  }
+  /** Puts the control into a box of its own, where it is. */
+  box(id: string) {
+    const control = this.control(id);
+    const parent = control.parentElement!;
+    const box = new El(this, 'box');
+    parent.children[parent.children.indexOf(control)] = box;
+    box.parentElement = parent;
+    box.children = [control];
+    control.parentElement = box;
+    return control;
   }
 }

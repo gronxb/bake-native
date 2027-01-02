@@ -1,12 +1,6 @@
 {
   "failing": [
     {
-      "file": "tests/e2e/element-api/web.test.ts",
-      "test": "the dialog moves focus in, keeps it in, returns it and unmounts after its exit animation",
-      "reason": "product bug: a Modal on the web moves the focus on Tab before the key handler of the app, which then moves it again",
-      "issue": 1162
-    },
-    {
       "file": "tests/fail-closed/apps-markup.test.ts",
       "test": "every app fixture fails with its errors (and escape-hatches builds clean) > attribute-dir-rtl",
       "reason": "it is not decided whether Text supports dir",

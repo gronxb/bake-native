@@ -21,45 +21,95 @@ import { syncOverlay } from './web-overlay.js';
 import { BackHandler, requestBack } from './back-handler.js';
 import { El, Page } from '../test/overlay-page-oracle.ts';
 
+const captures = (options: any) => options === true || options?.capture === true;
+
 class Surface {
+  /** The window of the page this is in. An event passes it on the way down and on the way up. */
+  window?: Surface;
   listeners: { type: string; fn: Function; options: any }[] = [];
+  /** As `window.event`: the event that is on its way. */
+  event?: object;
+  /** The handler of the app on this root. It hears an event after the layers. */
+  app?: (event: { defaultPrevented: boolean; preventDefault(): void }) => void;
   addEventListener(type: string, fn: Function, options: any = {}) {
     const item = { type, fn, options };
     this.listeners.push(item);
     options.signal?.addEventListener('abort', () => this.listeners.splice(this.listeners.indexOf(item), 1));
   }
+  removeEventListener(type: string, fn: Function, options?: any) {
+    const same = (l: Surface['listeners'][number]) =>
+      l.type === type && l.fn === fn && captures(l.options) === captures(options);
+    this.listeners = this.listeners.filter((l) => !same(l));
+  }
   fire(type: string, props: object = {}) {
     let prevented = false,
-      stopped = false;
+      stopped = false,
+      ended = false;
     const event = {
       type,
       target: this,
+      get defaultPrevented() {
+        return prevented;
+      },
       preventDefault() {
         prevented = true;
       },
-      stopImmediatePropagation() {
+      stopPropagation() {
         stopped = true;
       },
+      stopImmediatePropagation() {
+        stopped = ended = true;
+      },
+      composedPath: () => [this],
+      get cancelBubble() {
+        return stopped;
+      },
+      BUBBLING_PHASE: 3,
       ...props,
     };
-    for (const entry of [...this.listeners]) if (entry.type === type) entry.fn(event);
-    return [prevented, stopped];
+    if (this.window) this.window.event = event;
+    // A node is asked for its listeners when the event gets there, so one that was added on the way counts.
+    const outer = () => this.window?.listeners ?? [];
+    const ways: [Surface | undefined, number, () => { type: string; fn: Function }[]][] = [
+      [this.window, 1, () => outer().filter((l) => captures(l.options))],
+      [this, 2, () => [...this.listeners]],
+      [this, 2, () => (this.app ? [{ type, fn: this.app }] : [])],
+      [this.window, 3, () => outer().filter((l) => !captures(l.options))],
+    ];
+    for (const [currentTarget, eventPhase, listeners] of ways) {
+      if (stopped) break;
+      Object.assign(event, { currentTarget, eventPhase });
+      for (const entry of listeners()) if (entry.type === type && !ended) entry.fn(event);
+    }
+    return [prevented, ended];
   }
 }
 function browser() {
   const calls: string[] = [];
   let hit: object;
   let styles = 0;
+  const window = Object.assign(new Surface(), {
+    /** The type of each listener, and whether it is passive. */
+    read: () => window.listeners.map((l) => [l.type, l.options?.passive === true]),
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+  });
   const doc = {
     body: { parentElement: null },
-    defaultView: {
-      MutationObserver: class {
-        observe() {}
-        disconnect() {}
-      },
-    },
+    defaultView: window,
     activeElement: null as any,
     elementFromPoint: () => hit,
+    // Nothing is removed in this page while the focus is on it, so a range is asked for no place.
+    createRange: () => ({
+      collapsed: false,
+      startOffset: 0,
+      selectNode() {},
+      setStart(node: object) {
+        Object.assign(this, { startContainer: node });
+      },
+    }),
     head: {
       append() {
         styles++;
@@ -73,6 +123,7 @@ function browser() {
   };
   function root(name: string, marked: boolean) {
     const container = Object.assign(new Surface(), {
+      window,
       ownerDocument: doc,
       parentElement: doc.body,
       children: [] as any[],
@@ -166,7 +217,7 @@ function browser() {
     ];
     return { container, modal, floating, show, float, hide, opener, button, second, buttons, pointer, read };
   }
-  return { doc, calls, root, styles: () => styles };
+  return { doc, window, calls, root, styles: () => styles };
 }
 const check = (law: string) => (_: unknown, trace: readonly Observation[], expected: unknown) =>
   differs('result', law, trace[0]?.value, expected) ?? pass;
@@ -351,6 +402,155 @@ function walkAround(history: Around, observe: (key: string, value: unknown) => v
 }
 const samePart = around.findIndex((x) => x.modal === 'page' && x.above.join() === 'A1' && !x.app);
 
+type Observe = (key: string, value: unknown) => void;
+type PageWindow = ReturnType<typeof browser>['window'];
+/** Wrong ways to hear Tab on the window. */
+const windowFaults: Record<string, (window: PageWindow) => void> = {
+  'the window keeps the listener for Tab': (window) => {
+    window.removeEventListener = () => {};
+  },
+  'the window hears Tab twice': (window) => {
+    const add = window.addEventListener.bind(window);
+    window.addEventListener = (type, fn, options) => {
+      add(type, fn, options);
+      add(type, (e: object) => fn(e), options);
+    };
+  },
+  'the window hears Tab before the app': (window) => {
+    const add = window.addEventListener.bind(window);
+    window.addEventListener = (type, fn, options) => {
+      if (captures(options)) return add(type, fn, options);
+      fn(Object.assign(window.event!, { currentTarget: window, eventPhase: 3 }));
+    };
+  },
+  'a layer that lets the focus go hears Tab too': (window) => {
+    const other = () => {};
+    window.addEventListener('keydown', other);
+    const add = window.addEventListener.bind(window);
+    window.addEventListener = (type, fn, options) => {
+      window.removeEventListener('keydown', other);
+      add(type, fn, options);
+    };
+  },
+};
+/** Two roots that both keep the focus, and Tab in the later one, in the earlier one and in neither. Then one of them closes. */
+function bothTrap(marked: boolean, fault?: (window: PageWindow) => void) {
+  const page = browser();
+  fault?.(page.window);
+  const a = page.root('A', marked),
+    b = page.root('B', !marked);
+  try {
+    a.show();
+    b.show();
+    page.calls.length = 0;
+    const tab = (at: Surface, from: object) => {
+      page.doc.activeElement = from;
+      return at.fire('keydown', { key: 'Tab', target: from })[0];
+    };
+    const outside = Object.assign(new Surface(), { window: page.window });
+    // What the app finds when it hears the key: whether it is cancelled, and how often the focus has moved.
+    const heard: unknown[] = [];
+    for (const root of [a, b]) root.container.app = (e) => heard.push([e.defaultPrevented, page.calls.length]);
+    const moved = [tab(b.container, b.second), tab(a.container, a.second), tab(outside, page.doc.body)];
+    const both = page.window.read().length;
+    const [closing, open] = marked ? [a, b] : [b, a];
+    closing.hide();
+    page.calls.push('closed');
+    moved.push(tab(open.container, open.second), tab(open.container, open.button));
+    const one = page.window.read().length;
+    // The app has the last word: a Tab that it cancels moves nothing.
+    const calls = page.calls.length;
+    open.container.app = (e) => e.preventDefault();
+    moved.push(tab(open.container, open.button), page.calls.length === calls);
+    open.hide();
+    return [moved, [...page.calls], heard, both, one, page.window.read().length];
+  } finally {
+    a.hide();
+    b.hide();
+  }
+}
+/** What `bothTrap` finds when the other root than `open` has closed. */
+const oneLeft = (open: 'A' | 'B') => [
+  [true, true, false, true, true, true, true],
+  ['Bzero', 'Azero', (open === 'A' ? 'B' : 'A') + 'open!', 'closed', open + 'zero', open + 'first', open + 'open!'],
+  [
+    [false, 0],
+    [false, 1],
+    [false, 4],
+    [false, 5],
+  ],
+  1,
+  1,
+  0,
+];
+function containment(marked: boolean | Around, observe: Observe, fault?: (window: PageWindow) => void) {
+  if (typeof marked !== 'boolean') return walkAround(marked, observe);
+  const page = browser();
+  fault?.(page.window);
+  const a = page.root('A', marked),
+    b = page.root('B', !marked);
+  const trace: unknown[] = [];
+  try {
+    syncOverlay(null, null);
+    syncOverlay(null, { level: 0, trapFocus: true, passThrough: false });
+    syncOverlay(a.modal, null);
+    page.doc.activeElement = marked ? a.opener : null;
+    b.show(0, false);
+    const onWindow = [page.window.read()];
+    a.show();
+    a.float(1);
+    trace.push(a.read());
+    a.show(2);
+    trace.push(a.read());
+    const fire = (type: string, target: any, key?: string) => a.container.fire(type, { target, key })[0];
+    trace.push([
+      fire('wheel', a.modal),
+      fire('wheel', a.button),
+      fire('touchmove', a.opener),
+      fire('touchmove', a.button),
+      fire('wheel', a.floating),
+      fire('keydown', a.button, 'Enter'),
+    ]);
+    trace.push(
+      a.container.listeners.length === 11 &&
+        a.container.listeners.every((l) => l.options.capture === true && l.options.passive === false),
+      page.styles(),
+    );
+    onWindow.push(page.window.read());
+    const tab = fire('keydown', a.second, 'Tab');
+    fire('focusin', a.button);
+    fire('focusin', a.opener);
+    a.buttons.splice(0);
+    fire('keydown', a.modal, 'Tab');
+    fire('focusin', a.opener);
+    a.show(2);
+    a.hide();
+    trace.push([
+      fire('focusin', a.opener),
+      fire('keydown', a.opener, 'Tab'),
+      tab,
+      b.container.locked,
+      a.container.locked,
+      a.read()[2],
+    ]);
+    trace.push([...page.calls], a.read().slice(0, 6));
+    syncOverlay(a.floating, null);
+    trace.push(page.styles(), a.container.listeners.length);
+    onWindow.push(page.window.read());
+    b.hide();
+    trace.push(page.styles(), b.container.listeners.length);
+    onWindow.push(page.window.read());
+    trace.push(onWindow, bothTrap(marked, fault));
+    observe('result', trace);
+  } catch (e) {
+    observe('result', String(e));
+  } finally {
+    a.hide();
+    b.hide();
+    syncOverlay(a.floating, null);
+  }
+}
+
 oracleProperty<boolean | Around, unknown>({
   id: 'J2 containment',
   work: { ratio: 1 },
@@ -379,68 +579,12 @@ oracleProperty<boolean | Around, unknown>({
           0,
           0,
           0,
+          // On the window: only a layer that keeps the focus needs Tab there, and with a say in it.
+          [[], [['keydown', false]], [], []],
+          // The app hears each Tab before it has moved the focus. A root that closes leaves Tab to the other one.
+          marked ? oneLeft('B') : oneLeft('A'),
         ],
-  driver(marked, observe) {
-    if (typeof marked !== 'boolean') return walkAround(marked, observe);
-    const page = browser(),
-      a = page.root('A', marked),
-      b = page.root('B', !marked);
-    const trace: unknown[] = [];
-    try {
-      syncOverlay(null, null);
-      syncOverlay(null, { level: 0, trapFocus: true, passThrough: false });
-      syncOverlay(a.modal, null);
-      page.doc.activeElement = marked ? a.opener : null;
-      b.show(0, false);
-      a.show();
-      a.float(1);
-      trace.push(a.read());
-      a.show(2);
-      trace.push(a.read());
-      const fire = (type: string, target: any, key?: string) => a.container.fire(type, { target, key })[0];
-      trace.push([
-        fire('wheel', a.modal),
-        fire('wheel', a.button),
-        fire('touchmove', a.opener),
-        fire('touchmove', a.button),
-        fire('wheel', a.floating),
-        fire('keydown', a.button, 'Enter'),
-      ]);
-      trace.push(
-        a.container.listeners.length === 12 &&
-          a.container.listeners.every((l) => l.options.capture === true && l.options.passive === false),
-        page.styles(),
-      );
-      const tab = fire('keydown', a.second, 'Tab');
-      fire('focusin', a.button);
-      fire('focusin', a.opener);
-      a.buttons.splice(0);
-      fire('keydown', a.modal, 'Tab');
-      fire('focusin', a.opener);
-      a.show(2);
-      a.hide();
-      trace.push([
-        fire('focusin', a.opener),
-        fire('keydown', a.opener, 'Tab'),
-        tab,
-        b.container.locked,
-        a.container.locked,
-        a.read()[2],
-      ]);
-      trace.push([...page.calls], a.read().slice(0, 6));
-      syncOverlay(a.floating, null);
-      trace.push(page.styles(), a.container.listeners.length);
-      b.hide();
-      trace.push(page.styles(), b.container.listeners.length);
-      observe('result', trace);
-    } catch (e) {
-      observe('result', String(e));
-    } finally {
-      a.hide();
-      b.hide();
-      syncOverlay(a.floating, null);
-    }
-  },
+  driver: (marked, observe) => containment(marked, observe),
   check: check('J2 containment'),
   calibrations: [
     ...corrupt('J2 containment', 'lost focus and locks'),
@@ -450,6 +594,12 @@ oracleProperty<boolean | Around, unknown>({
       history: { enumerated: 2 + samePart },
       corrupt: (trace: readonly Observation[]) => trace.map((o) => ({ ...o, value: reached(around[samePart], true) })),
     },
+    ...Object.entries(windowFaults).map(([name, fault]) => ({
+      law: 'J2 containment',
+      name,
+      history: { enumerated: 0 },
+      driver: (marked: boolean | Around, observe: Observe) => containment(marked, observe, fault),
+    })),
   ],
 });
 
