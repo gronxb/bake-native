@@ -592,6 +592,111 @@ fn inline_accessibility_follows_the_paragraph_without_mounting_more_labels() {
     assert_eq!(updates[1], "");
 }
 
+/// A text inside another text has no place on the page, and keeps the lines it had. iOS still asks it for its parts after
+/// each commit. What it says then stays off the page, and once it is a box of its own again its view gets the new parts.
+#[test]
+fn a_text_that_comes_back_from_another_text_sends_its_new_parts() {
+    use crate::native_host::*;
+    use bake_core::{doc::Doc, node::Node, tags::Tag};
+    use bake_host::{HostCall, NativeHostConfig};
+    use std::ptr::null_mut;
+    unsafe fn text(doc: *mut NativeDoc, parent: *mut Node, attrs: &[(&str, &str)], words: &str) -> *mut Node {
+        let node = (*doc).create_node(Tag::Text);
+        attrs.iter().for_each(|(name, value)| (*doc).set_attr(node, name, Some(value)));
+        if !words.is_empty() {
+            (*doc).set_text(node, words);
+        }
+        (*doc).insert_node(parent, node, null_mut());
+        node
+    }
+    const STEPS: [&str; 4] = ["at first", "away", "changed while away", "back"];
+    for moves in [true, false] {
+        for freed in [true, false] {
+            let mut host = bake_host::MockHostConfig::new();
+            let page = host.root_view();
+            let (mut inner_view, mut outer_view) = (0, 0);
+            host.with_c_vtable(|table| unsafe {
+                let doc = bake_native_doc_new(table, page.0 as Ptr);
+                let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
+                (*doc).load_stylesheet(".flex { display: flex }");
+                let root = (*doc).core.root;
+                let outer = text(doc, root, &[], "");
+                text(doc, outer, &[], "Around");
+                (*doc).set_class_list(outer, if moves { "" } else { "flex" });
+                let inner = text(doc, if moves { root } else { outer }, &[], "");
+                let parts = ["one", "two"].map(|id| text(doc, inner, &[("data-testid", id)], "Old"));
+                for step in STEPS {
+                    match step {
+                        "away" if moves => (*doc).insert_node(outer, inner, null_mut()),
+                        "back" if moves => (*doc).insert_node(root, inner, null_mut()),
+                        "away" => (*doc).set_class_list(outer, ""),
+                        "back" => (*doc).set_class_list(outer, "flex"),
+                        "changed while away" if freed => {
+                            for part in parts {
+                                (*doc).remove_node(inner, part);
+                                Doc::release_node_async(part);
+                            }
+                            (*doc).drain_release_queue();
+                            text(doc, inner, &[("data-testid", "three")], "New");
+                        }
+                        "changed while away" => parts.iter().for_each(|&part| (*doc).set_text(part, "New")),
+                        _ => {}
+                    }
+                    bake_native_doc_commit(doc, 320., 480.);
+                    // A call for the root tells where the step starts in the log.
+                    (*doc).host.set_custom(page.0 as Ptr, &bake_host::CustomPayload {
+                        utf8_ptr: step.as_ptr(),
+                        utf8_len: step.len(),
+                        ..Default::default()
+                    });
+                    bake_native_doc_apply_effects(doc, state, 1., None, None, None);
+                    (inner_view, outer_view) = ((*inner).view as usize, (*outer).view as usize);
+                }
+                bake_native_doc_free(doc);
+                bake_native_style_free(state);
+            });
+            let what = format!("moves {moves}, parts freed {freed}");
+            let mut parents = std::collections::HashMap::new();
+            let mut told = Vec::new();
+            for call in &host.calls {
+                match call {
+                    HostCall::InsertChild { parent, child, .. } => drop(parents.insert(*child, *parent)),
+                    HostCall::RemoveChild { child, .. } => drop(parents.remove(child)),
+                    HostCall::SetCustom { view, payload } if *view == page => told.push((payload.utf8.clone(), vec![])),
+                    HostCall::SetCustom { view, payload } => {
+                        let (mut at, mut steps) = (*view, 0);
+                        while let Some(&parent) = parents.get(&at) {
+                            (at, steps) = (parent, steps + 1);
+                            assert!(steps < 9, "{what}: a circle of views");
+                        }
+                        told.last_mut().unwrap().1.push((view.0 as usize, at == page, payload.utf8.clone()));
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(told.iter().map(|(step, _)| step.as_str()).collect::<Vec<_>>(), STEPS, "{what}");
+            for (step, sent) in &told {
+                let of = |view| sent.iter().filter(|call| call.0 == view).collect::<Vec<_>>();
+                let (own, around) = (of(inner_view), of(outer_view));
+                assert_eq!(own.len() + around.len(), sent.len(), "{what}, {step}: a call for another view");
+                match step.as_str() {
+                    "at first" => assert!(own.len() == 1 && own[0].1 && own[0].2.contains("Old"), "{what}: {sent:?}"),
+                    "back" => {
+                        assert!(own.len() == 1 && own[0].1, "{what}: {sent:?}");
+                        assert!(own[0].2.contains("New") && !own[0].2.contains("Old"), "{what}: {sent:?}");
+                        assert!(around.len() == 1 && around[0].2.is_empty(), "{what}: {sent:?}");
+                    }
+                    _ => {
+                        assert!(own.iter().all(|call| !call.1), "{what}, {step}: a view on the page: {sent:?}");
+                        let words = if step == "away" { "Old" } else { "New" };
+                        assert!(around.len() == 1 && around[0].1 && around[0].2.contains(words), "{what}, {step}: {sent:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// `text-shadow` is inherited, and `none` ends it (Chromium 159).
 #[test]
 fn a_text_gets_the_shadow_of_its_own_style() {
