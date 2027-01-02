@@ -777,6 +777,8 @@ impl GridItem {
                     .get(axis)
             })
             .or_else(|| self.overflow.get(axis).maybe_into_automatic_min_size())
+            // BAKE patch 27: no box is smaller than its padding and border.
+            .map(|size| size.max(padding_border_size.get(axis)))
     }
 
     /// The minimum contribution of an item is the smallest outer size it can have.

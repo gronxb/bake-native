@@ -314,9 +314,9 @@ impl DocCore {
                     != (*node).css_computed.as_deref().map(|c| c.text_align);
             let parent_align_changed =
                 text_align_changed || new_computed.inherited.direction != old_inherited.direction;
-            if new_computed != (*node).computed || css_diff.grid || text_align_changed {
+            if new_computed != (*node).computed || css_diff.layout || text_align_changed {
                 let layout_changed =
-                    new_computed.layout_differs(&(*node).computed) || css_diff.grid || text_align_changed;
+                    new_computed.layout_differs(&(*node).computed) || css_diff.layout || text_align_changed;
                 // A label that shows or hides names its control or stops naming it (Chromium
                 // reads no name from a hidden label).
                 let hidden_changed = new_computed.is_hidden() != (*node).computed.is_hidden();

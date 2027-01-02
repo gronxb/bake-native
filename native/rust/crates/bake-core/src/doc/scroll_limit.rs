@@ -32,9 +32,10 @@ fn limited(offset: f32, old: f32, new: f32, pixel: f32) -> f32 {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
-    /// Call when the children of the scroll view have the boxes of the last layout. `layout_ran`: in this commit. `new_view`:
-    /// its host view is one of this commit.
-    pub(super) unsafe fn limit_scroll(&mut self, node: *mut Node, layout_ran: bool, new_view: bool) {
+    /// Call when the children of the scroll view have the boxes of the layout of this commit. `new_view`: its host
+    /// view is one of this commit. A gap: when `clip` goes from the x axis of a right-to-left box, the host is sent to the
+    /// start again. The hosts of iOS and Android report this as a `scroll` event, and a browser sends none.
+    pub(super) unsafe fn limit_scroll(&mut self, node: *mut Node, new_view: bool) {
         let mut new = self.scroll_end(node, self.node_scroll_metrics(node).1);
         if (*node).is_root {
             // The hosts scroll the page by this height.
@@ -54,8 +55,7 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         let start_moved = (start_of(new.0) != start_of(old.0), start_of(new.1) != start_of(old.1));
-        // Without a layout each place inside the box stays, and `note_layout_box` counts a box that moved in the page.
-        if layout_ran && (start_moved.0 || start_moved.1) {
+        if start_moved.0 || start_moved.1 {
             self.note_moved_start();
         }
         let pixel = 1.0 / self.dpr;
@@ -95,21 +95,6 @@ impl<H: NativeHostConfig> Doc<H> {
         if changed && !(*node).is_root && !(*node).view.is_null() {
             self.host.set_scroll_range(H::view_from_raw((*node).view), range.0.abs(), range.1.abs());
         }
-    }
-
-    /// For a commit without a layout that visits `node`: whether it has another limit, and whether what is inside needs its
-    /// place again. `clip` that came or went does this. The boxes of the last layout stay right, and the content may start
-    /// at another end. `did_scroll`: the host view was a scroll view until now, where sticky boxes count from its corner.
-    /// A gap: when `clip` goes from the x axis of a right-to-left box, the host is sent to the start again. The hosts of iOS and
-    /// Android report this as a `scroll` event, and a browser sends none.
-    pub(super) unsafe fn clip_moves(&self, node: *const Node, did_scroll: bool) -> (bool, bool) {
-        let scrolls = (*node).effective_view_kind() == VIEW_KIND_SCROLL;
-        if (*node).is_root || !scrolls {
-            return (false, !(*node).is_root && did_scroll);
-        }
-        let (old, new) = ((*node).scroll_limit, self.scroll_end(node, self.node_scroll_metrics(node).1));
-        let start = |limit: (f32, f32)| (start_of(limit.0), start_of(limit.1));
-        (new != old, !did_scroll || start(new) != start(old))
     }
 
     /// Call at the end of a commit, and before an animated scroll in it. The host gets each scroll view that moved since the

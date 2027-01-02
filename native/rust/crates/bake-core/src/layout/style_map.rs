@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::sync::Once;
 
-use bake_css::{ComputedStyle as CssComputed, MathId};
+use bake_css::{ComputedStyle as CssComputed, CssOverflow, MathId};
 use taffy::prelude::{
     AlignContent, AlignItems, AlignSelf, BoxSizing, Dimension, Display, FlexDirection, FlexWrap,
     JustifyContent, LengthPercentage, LengthPercentageAuto, Position, Rect, Size, Style,
@@ -381,14 +381,16 @@ pub(super) fn to_taffy_style(
         left: to_lpa(s.left, grid),
     };
 
-    let map_ov = |v: u8| match v {
+    // `StyleComputed` has one number for `hidden` and `clip`. Margins go through a box with `clip`, as it is no scroll container.
+    let map_ov = |v: u8, css: Option<CssOverflow>| match v {
+        1 if css == Some(CssOverflow::Clip) => Overflow::Clip,
         1 => Overflow::Hidden,
         2 => Overflow::Scroll,
         _ => Overflow::Visible,
     };
     ts.overflow = taffy::Point {
-        x: map_ov(s.overflow_x),
-        y: map_ov(s.overflow_y),
+        x: map_ov(s.overflow_x, css.map(|css| css.overflow_x)),
+        y: map_ov(s.overflow_y, css.map(|css| css.overflow_y)),
     };
 
     // Transform/filter out-of-flow containing block (vendor/taffy patch 11)
