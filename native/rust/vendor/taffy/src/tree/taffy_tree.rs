@@ -546,7 +546,9 @@ where
             if is_scroll_container && has_template && !(has_ratio && crate::on(b'4'))
                 && !(has_ratio && (output.size.width == 0.0 || output.size.height == 0.0) && crate::on(b'a'))
                 && !((output.size.width == 0.0 || output.size.height == 0.0) && crate::on(b'c'))
-                && !(has_percent_bound && crate::on(b'b')) {
+                && !(has_percent_bound && crate::on(b'b'))
+                && !(has_percent_bound && !inputs.known_dimensions_are_definite.height && crate::on(b'g'))
+                && !(!inputs.known_dimensions_are_definite.height && crate::on(b'h')) {
                 let mut kept = core::mem::take(&mut self.taffy.empty_grid_tracks);
                 output.scrollable_overflow_rect = empty_grid_overflow(self, node, inputs, output.size, &mut kept);
                 self.taffy.empty_grid_tracks = kept;

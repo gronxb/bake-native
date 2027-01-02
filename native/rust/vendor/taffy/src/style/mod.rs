@@ -1425,12 +1425,19 @@ impl<S: CheapCloneStr> FlexboxItemStyle for Style<S> {
         self.bake_unclamped_baseline
     }
     fn is_plain_grid(&self) -> Option<bool> {
-        (self.display == Display::Grid).then(|| {
-            self.grid_template_columns.iter().all(|track| match track {
-                GridTemplateComponent::Single(track) => !track.min_sizing_function().uses_percentage() && !track.max_sizing_function().uses_percentage(),
-                GridTemplateComponent::Repeat(repeat) => matches!(repeat.count, RepetitionCount::Count(_)) && repeat.tracks.iter().all(|track| !track.min_sizing_function().uses_percentage() && !track.max_sizing_function().uses_percentage()),
-            })
-        })
+        let fits = |track: &TrackSizingFunction| !track.max_sizing_function().uses_percentage();
+        match self.display {
+            Display::Block => Some(true),
+            Display::Grid => Some(self.grid_template_columns.iter().all(|track| match track {
+                GridTemplateComponent::Single(track) => fits(track),
+                GridTemplateComponent::Repeat(repeat) => {
+                    repeat.tracks.iter().all(fits)
+                        && (matches!(repeat.count, RepetitionCount::Count(_))
+                            || !crate::on(b'i') && repeat.tracks.iter().all(|track| !track.max_sizing_function().is_fr()))
+                }
+            })),
+            _ => None,
+        }
     }
 }
 

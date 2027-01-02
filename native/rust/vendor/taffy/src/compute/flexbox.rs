@@ -1338,19 +1338,21 @@ fn determine_flex_base_size(
                 .with_cross(dir, cross_axis_available_space);
 
             if let (Some(space), Some(ratio), None, true) = (keyword_cross_space, child.aspect_ratio, child_known_dimensions.cross(dir), crate::on(b'6')) {
-                let width = tree.measure_child_size(
+                let size = tree.measure_child_size_both(
                     child.node,
                     Size::NONE,
                     child_parent_size,
                     child_available_space.with_cross(dir, space),
                     SizingMode::ContentSize,
-                    dir.cross_axis(),
                     Line::FALSE,
                 );
                 let least = (child.padding + child.border).cross_axis_sum(dir);
-                let width = width.maybe_clamp(child_min_cross, child_max_cross).max(least);
-                let adjustment = child.box_sizing_adjustment(&tree.get_flexbox_child_style(child.node));
-                break 'flex_basis crate::util::layout_unit((width - adjustment.width) / ratio) + adjustment.height;
+                let width = size.width.maybe_clamp(child_min_cross, child_max_cross).max(least);
+                let style = tree.get_flexbox_child_style(child.node);
+                let adjustment = child.box_sizing_adjustment(&style);
+                let holds_content = style.min_size().height.is_auto() && !child.overflow.y.is_scroll_container() && !child.overflow.x.is_scroll_container();
+                let height = crate::util::layout_unit((width - adjustment.width) / ratio) + adjustment.height;
+                break 'flex_basis if holds_content { height.max(size.height) } else { height };
             }
             let mut child_known_dimensions = child_known_dimensions;
             if let Some(space) = keyword_cross_space.filter(|_| crate::on(b'3') && child_known_dimensions.cross(dir).is_none()) {
