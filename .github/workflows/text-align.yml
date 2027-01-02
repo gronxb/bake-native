@@ -1,0 +1,35 @@
+# Not for main. Rust tests and the pages of a review: text-align in right-to-left text. Nothing secret, nothing uploaded.
+name: Text align in rtl
+on:
+  push:
+    branches: [keep/text-align-rtl-24]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  BASE: 3f81500505001334fa2029e7a936803e85e4193a
+  HEAD_SHA: 2a3d61ac74ee2f70733f54b8cc008d379981d39a
+defaults:
+  run: { shell: bash }
+jobs:
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 2a3d61ac74ee2f70733f54b8cc008d379981d39a, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 3f81500505001334fa2029e7a936803e85e4193a, path: base, persist-credentials: false }
+      - name: Commits and compiler
+        run: |
+          for d in head base; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable; rustc --version; mkdir -p $RUNNER_TEMP/l; echo "L=$RUNNER_TEMP/l" >> "$GITHUB_ENV"
+      - name: Wrong changes
+        run: |
+          cd head/native/rust; CARGO_TARGET_DIR=$RUNNER_TEMP/th cargo test --locked -p bake-core --test text_align_direction > $L/control.log 2>&1 || { grep -E '^error|panicked|FAILED' -A14 $L/control.log | head -150; exit 1; }; grep '^test result: ok' $L/control.log; cd $GITHUB_WORKSPACE
+          HEADDIR=$PWD/head L=$L CARGO_TARGET_DIR=$RUNNER_TEMP/th python3 tools/rev/mutants.py | tee $L/m.txt; git -C head status --short; ! grep -E 'NOT NOTICED|COMPILE ERROR|timeout' $L/m.txt
