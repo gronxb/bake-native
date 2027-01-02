@@ -1,0 +1,38 @@
+name: Stack frames of one grid level
+on: { push: { branches: [keep/bakery4-frames-4] } }
+permissions: { contents: read }
+env: { V2: 231abff1d7151b4d93a92396c3cc596183ee2426, CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, CARGO_PROFILE_RELEASE_STRIP: none, A: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, B: fc365053fea41427f7ee585d1746a6dc14196da7 }
+jobs:
+  frames:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: { variants: [never-const] }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; which gdb || { sudo apt-get update -qq; sudo apt-get install -y gdb > /dev/null; }
+          for v in main new ${{ matrix.variants }}; do
+            bash "$RUNNER_TEMP/probe/variant.sh" $v $A $B; cargo check --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi > check.txt 2>&1 && echo "CHECK $v ok" || { echo "CHECK $v FAILED"; grep -A12 '^error' check.txt | head -60; exit 1; }; rm check.txt; done
+          bad=0
+          for v in main new ${{ matrix.variants }}; do
+            bash "$RUNNER_TEMP/probe/variant.sh" $v $A $B; cp "$RUNNER_TEMP/probe/stack.rs" native/rust/crates/bake-core/tests/zz_stack.rs
+            cargo test --release --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_stack --no-run --message-format json | grep '"zz_stack"' | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 | tail -1 > exe; e=$(cat exe); test -x "$e"
+            python3 "$RUNNER_TEMP/probe/deep.py" "$e" $v | tee deep.txt
+            for k in grid block flex; do d=$(awk -v k=$k '$3==k && $4==1024 {print $5+1}' deep.txt); echo "KIND $v $k at depth $d"; KIND=$k DEPTH=$d STACK=1048576 gdb -q -batch -x "$RUNNER_TEMP/probe/frames_gdb.py" --args "$e" --nocapture > gdb.txt 2>&1 || true; grep -E '^BACK|^FRAME|SIGSEGV|rror' gdb.txt | head -60; if [ $k = grid ] && { ! grep -q '^FRAME ' gdb.txt || grep -q unusable gdb.txt; }; then bad=1; fi; done
+            rm native/rust/crates/bake-core/tests/zz_stack.rs exe deep.txt gdb.txt; done
+          exit $bad
+      - name: Instructions of the grids, main, the second version and this one
+        if: always()
+        run: |
+          sudo apt-get update -qq; sudo apt-get install -y valgrind > /dev/null
+          for s in $A $V2 $B; do git checkout -q -f $s; git rev-parse HEAD; cp "$RUNNER_TEMP/probe/cost.rs" native/rust/crates/bake-core/tests/zz_cost.rs
+            CARGO_TARGET_DIR="$RUNNER_TEMP/$s" cargo test --release --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_cost --no-run --message-format json | grep '"zz_cost"' | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 | tail -1 > exe; cp "$(cat exe)" "$RUNNER_TEMP/bin.$s"; rm native/rust/crates/bake-core/tests/zz_cost.rs exe; done
+          count() { f="$RUNNER_TEMP/$1.$2.$3.cg"; o=$(CASE=$2 NODES=$3 FRAMES=20 valgrind --tool=callgrind --collect-atstart=no --callgrind-out-file="$f" "$4" --nocapture 2>&1); echo "COUNT $1 $2 $3 20 $(grep -o 'Collected : [0-9]*' <<< "$o") $(grep '^CALLS' <<< "$o" | cut -d: -f2)"; }; export -f count
+          for n in 1000 100; do for c in plain blocks placed grids grids-wide empty-grids empty-placed; do for k in '' -leaf; do echo "main $c$k $n $RUNNER_TEMP/bin.$A"; echo "v2 $c$k $n $RUNNER_TEMP/bin.$V2"; echo "new $c$k $n $RUNNER_TEMP/bin.$B"; done; done; done | xargs -P 4 -L 1 bash -c 'count "$@"' _ | tee counts.txt
+          test "$(grep -c 'Collected : [1-9]' counts.txt)" = 84
+          for c in empty-grids grids; do for v in main v2 new; do echo "PARTS $v $c"; callgrind_annotate "$RUNNER_TEMP/$v.$c.1000.cg" | grep -E '^ *[0-9,]+ \(' | head -22 | cut -c1-230 | sed 's/^/PART /'; done; done
