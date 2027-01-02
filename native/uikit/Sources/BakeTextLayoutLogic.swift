@@ -81,13 +81,13 @@ enum BakeTextLayoutLogic {
     }
   }
 
-  /// Resolves text field / textarea alignment from `text_align` and `direction` (`1` = RTL).
+  /// A text field or textarea stands as a label does. `.natural` follows the language of the device or of the typed text.
+  /// 4 and 5 come from older JavaScript, which has one number for two sides: these fields stay where they have been.
   static func fieldAlignment(textAlign: UInt8, direction: UInt8) -> BakeTextAlignmentKind {
     switch textAlign {
-    case 1: .center
-    case 2: .right
-    case 3: .justified
-    default: direction == 1 ? .right : .natural
+    case 4: .right
+    case 5: direction == 1 ? .right : .natural
+    default: labelAlignment(textAlign: textAlign, direction: direction)
     }
   }
 
