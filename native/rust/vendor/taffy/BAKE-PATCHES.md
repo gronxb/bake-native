@@ -499,3 +499,14 @@ result reaches its minimum. Fixed gaps and shares below the minimum leave it int
 
 Remove when upstream passes the fractional track cases in
 `bake-core/tests/grid_placement.rs` without this change.
+
+## 30. The automatic height of a placed grid
+
+In `src/compute/grid/mod.rs`, give an absolute or fixed grid no limit to its height while its
+content is measured. The height of the containing block limited its rows, so an item that clips
+or scrolls got as low as the containing block. An automatic height is the height of the content
+(CSS Sizing 3 §5.1). Only the grid takes this height: a flex container without a limit measures
+an item with a `height`, a `max-width` and a ratio in another way, and gets too low.
+
+Remove when upstream passes `a_placed_grid_is_as_high_as_an_item_that_clips` in
+`bake-core/tests/grid_placement.rs` without this change.

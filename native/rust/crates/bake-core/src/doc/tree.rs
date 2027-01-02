@@ -47,6 +47,7 @@ impl DocCore {
     }
 
     unsafe fn clear_node_references(&mut self, node: *mut Node) {
+        self.moved_over_texts.retain(|&moved| moved != node);
         if (*node).a11y.role_override == Some(AxRole::Banner) {
             self.sync_banner_role(node, false);
         }
@@ -90,6 +91,12 @@ impl DocCore {
         let after = children.len() - index;
         self.note_child_change(parent, index, after);
         (*parent).children.insert(index, child);
+        if (*child).holds_transform || (*child).computed.has_transform {
+            note_in_ancestors(child);
+        }
+        if (*child).holds_kept_text || (*child).kept_text {
+            kept_text::note_kept_text_around(child);
+        }
 
         self.layout_state.invalidate();
         mark_dirty(child, DIRTY_INHERIT | DIRTY_LAYOUT);

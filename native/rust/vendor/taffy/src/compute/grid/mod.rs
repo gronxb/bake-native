@@ -162,6 +162,11 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
     let justify_content = style.grid_align_content(AbstractAxis::Inline);
     let align_items = style.align_items();
     let justify_items = style.justify_items();
+    // BAKE patch 30: an automatic height is the height of the content, however low the containing block of a placed grid is.
+    let available_space = Size {
+        height: if style.position().is_out_of_flow() { AvailableSpace::MaxContent } else { available_space.height },
+        ..available_space
+    };
     let constrained_available_space = known_dimensions
         .or(preferred_size)
         .map(|size| size.map(AvailableSpace::Definite))
