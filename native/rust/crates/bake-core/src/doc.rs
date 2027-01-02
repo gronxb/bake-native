@@ -528,13 +528,8 @@ unsafe fn offset_in_parent(
 /// its own inline formatting context, so collapsible leading/trailing whitespace is removed (and
 /// a whitespace-only run is not rendered as a flex/grid item).
 pub unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
-    if !is_text_run(node) || node.parent.is_null() {
-        return text;
-    }
-    if !matches!(
-        (*node.parent).computed.display,
-        DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
-    ) {
+    // Whether it is a text run is a look at its attributes, so that comes last.
+    if node.parent.is_null() || !restyle::has_items((*node.parent).computed.display) || !is_text_run(node) {
         return text;
     }
     trimmed_item(text, node.computed.inherited.white_space)

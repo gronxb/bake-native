@@ -216,13 +216,13 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         if vk == VIEW_KIND_TEXT {
             let meta = self.text_meta(&*node, insets);
-            let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
             let unbroken = H::BREAKS_LINES && unbroken::is_unbroken(&*node, my_in_scroll.w - insets[1] - insets[3], self.dpr);
             let unbroken_moved = std::mem::replace(&mut (*node).applied.unbroken, unbroken) != unbroken;
             let mut need_text = (dirty & DIRTY_TEXT) != 0
                 || !(*node).applied.text_applied
                 || (*node).applied.text_meta != Some(meta);
             if !need_text && (insets_moved || unbroken_moved) {
+                let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
                 need_text = !self.host.set_text_insets(H::view_from_raw(view), sent.insets(), unbroken);
                 stats.host_calls += u32::from(!need_text);
             }

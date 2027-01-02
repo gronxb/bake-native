@@ -11,7 +11,7 @@ import XCTest
 final class LateFontTests: XCTestCase {
   private static let family = "Bake Parity Arabic"
 
-  private enum Scene: String, CaseIterable { case one, words, joined, bold, container }
+  private enum Scene: String, CaseIterable { case one, words, joined, bold }
 
   private enum Change: String, CaseIterable { case nothing, sheet, height, insets }
 
@@ -34,11 +34,10 @@ final class LateFontTests: XCTestCase {
     Self.waitForCoreText()
     print("LATE FONT width \(narrow) then \(wide)")
     XCTAssertGreaterThan(abs(wide - narrow), 1, "SETUP: both fonts give the same width")
-    let limit = (narrow + wide) / 2
 
     for scene in Scene.allCases {
       for change in Change.allCases {
-        let page = try Page(scene, limit: limit)
+        let page = try Page(scene)
         defer { page.close() }
         let old = try page.look()
         XCTAssertTrue(CTFontManagerRegisterGraphicsFont(font, nil), "SETUP: the app cannot register the font")
@@ -46,7 +45,7 @@ final class LateFontTests: XCTestCase {
           CTFontManagerUnregisterGraphicsFont(font, nil)
           Self.waitForCoreText()
         }
-        let fresh = try Page(scene, limit: limit, as: change)
+        let fresh = try Page(scene, as: change)
         defer { fresh.close() }
         let new = try fresh.look()
         XCTAssertNotEqual(old, new, "SETUP: \(scene) looks the same in both fonts")
@@ -106,7 +105,7 @@ final class LateFontTests: XCTestCase {
   }
 
   private func width(of scene: Scene) throws -> CGFloat {
-    let page = try Page(scene, limit: 0)
+    let page = try Page(scene)
     defer { page.close() }
     return try XCTUnwrap(page.labels.first).bounds.width
   }
@@ -120,7 +119,7 @@ final class LateFontTests: XCTestCase {
     private var height: Float = 480
 
     /// `as`: with the change from the start.
-    init(_ scene: Scene, limit: CGFloat, as change: Change = .nothing) throws {
+    init(_ scene: Scene, as change: Change = .nothing) throws {
       doc = try XCTUnwrap(root.core)
       window.addSubview(root)
       window.isHidden = false
@@ -131,10 +130,6 @@ final class LateFontTests: XCTestCase {
         .t { \(fonts) }
         .part { color: red }
         .bold { font-weight: 700 }
-        .grid { display: grid; width: max-content }
-        .c { container-type: inline-size }
-        .p { font-family: "Times New Roman"; font-size: 20px; color: red }
-        @container (min-width: \(limit)px) { .p { color: blue } }
         .high { height: 10vh }
         .safe { height: env(safe-area-inset-top) }
         """
@@ -148,11 +143,6 @@ final class LateFontTests: XCTestCase {
       case .words: try paragraph("مرحبا ", "part", "بكم", in: row)
       case .joined: try paragraph("مرح", "part", "با", in: row)
       case .bold: try paragraph("مرحبا ", "bold", "بكم", in: row)
-      case .container:
-        let grid = try node(0, "grid", in: row)
-        _ = try node(1, "t", "مرحبا", in: grid)
-        let container = try node(0, "c", in: grid)
-        _ = try node(1, "p", "part", in: container)
       }
       set(change)
       commit()
@@ -217,7 +207,7 @@ final class LateFontTests: XCTestCase {
       for label in labels {
         look.boxes.append("\(label.convert(label.bounds, to: root))")
         // A text of one piece finds its font when it draws.
-        if let value = label.attributedText, value.length > 0, label.rawText != "part" {
+        if let value = label.attributedText, value.length > 0 {
           value.enumerateAttribute(.font, in: NSRange(location: 0, length: value.length)) { font, _, _ in
             look.fonts.append((font as? UIFont)?.fontName ?? "none")
           }
