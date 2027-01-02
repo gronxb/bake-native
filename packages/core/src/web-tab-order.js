@@ -121,7 +121,7 @@ function origin({ collapsed, startContainer: around, startOffset: at }, back, ro
 }
 
 /** The stop that Tab goes to from a control that cannot have the focus any more, or from where it was. `place` is a
- * range around what is in that control, so what comes in before the control is not in it. `stops` are in the order of
+ * range from in that control to its end, so what comes in before the control is not in it. `stops` are in the order of
  * the rows. As in Chromium, `tabIndex` counts when `origin` has one or is a stop. Otherwise Tab goes on in the
  * document. `root` is the layer. */
 export function stopFrom(stops, place, back, root) {

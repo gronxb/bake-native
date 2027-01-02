@@ -105,7 +105,8 @@ function browser() {
     createRange: () => ({
       collapsed: false,
       startOffset: 0,
-      selectNodeContents(node: object) {
+      selectNode() {},
+      setStart(node: object) {
         Object.assign(this, { startContainer: node });
       },
     }),

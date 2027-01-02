@@ -33,6 +33,11 @@ const app = (renderer: Renderer) => {
       <View nativeID="g" tabIndex={0}><TextInput nativeID="g1" accessibilityLabel="g1" /></View>
       <TextInput nativeID="g2" accessibilityLabel="g2" />
     </Modal>
+    <Modal visible={show === 'notes'} transparent={true}>
+      <TextInput nativeID="n0" accessibilityLabel="n0" />
+      <TextInput nativeID="n1" accessibilityLabel="n1" multiline={true} value={note} onChangeText={setNote} onKeyDown={(e) => heard('n1', e)} />
+      <TextInput nativeID="n2" accessibilityLabel="n2" />
+    </Modal>
     <Modal visible={show === 'list'} transparent={true} onKeyDown={(e) => { if (globalThis.stop) e.stopPropagation(); }}>${rows}</Modal>
     <Modal visible={show === 'around'} transparent={true} onKeyDown={(e) => { if (globalThis.stop) e.stopPropagation(); }}>
       <TextInput nativeID="before" accessibilityLabel="before" />
@@ -48,6 +53,7 @@ const app = (renderer: Renderer) => {
   const [hidden, setHidden] = useState('');
   const [off, setOff] = useState(false);
   const [error, setError] = useState('');
+  const [note, setNote] = useState('');
   const left = (id) => { if (globalThis.check) setError(id); };
   const heard = (id, e) => {
     if (e.key !== 'Tab' || !globalThis.act) return;
@@ -212,6 +218,25 @@ describe.each(renderers)('%s', (renderer) => {
     assert.deepEqual(await walk(page, ...Array(8).fill('Tab')), rows(41, 48));
     assert.deepEqual(await walk(page, ...Array(8).fill('Shift+Tab')), rows(47, 40));
   });
+
+  // The renderer writes `defaultValue` while the user types, and a `<textarea>` keeps that as nodes in it.
+  for (const [key, want] of [
+    ['Tab', 'n2'],
+    ['Shift+Tab', 'n0'],
+  ])
+    modal(
+      `${key} goes on from a field of several lines with new text that loses the focus in the handler`,
+      async (page) => {
+        await show(page, 'notes');
+        await page.locator('#n1').focus();
+        await page.keyboard.type('one');
+        await page.keyboard.press('Enter');
+        await page.keyboard.type('two');
+        assert.equal(await page.locator('#n1').inputValue(), 'one\ntwo');
+        await page.evaluate(() => ((globalThis as any).act = 'blur'));
+        assert.deepEqual(await walk(page, key), [want]);
+      },
+    );
 
   modal('Tab goes on into a group that loses the focus in the handler', async (page) => {
     await page.evaluate(() =>

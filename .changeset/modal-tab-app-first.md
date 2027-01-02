@@ -13,5 +13,6 @@ These rare cases get worse:
 - When a handler gives the focus to another control, does not call `event.preventDefault()`, and disables the `<input>` or removes the `<select>` that had the focus, Tab now goes on from the other control. Before, the focus stayed on it, as it does in Chromium. A handler that also calls `event.preventDefault()` keeps it there.
 - When a handler on `document` or `window` disables the focused text field in the capture phase, Tab can go to another control than before. A `<dialog>` gives one of two answers then.
 - In a `Modal` with nothing but a scrolled `List`, when a handler removes the last control and the control before it in that row has a positive `tabIndex`, Tab goes to the first row. Before, it went to that control.
+- When a handler gives the focused control new content, such as another label, and takes the focus away or removes its `tabIndex`, Shift+Tab can go to another control than before and than in a `<dialog>`.
 
 One case can stay wrong: in a scrolled `List`, a handler can give the focus to another control and also call `event.stopPropagation()` for that Tab. The browser then goes on from that control in the order of the document, which can differ from the order of the rows. A handler that moves the focus itself should also call `event.preventDefault()`: then the focus stays where the handler put it.
