@@ -1,0 +1,49 @@
+name: Cost of blocks in a text
+on:
+  push:
+    branches: ['keep/1750-cost-*']
+permissions:
+  contents: read
+jobs:
+  cost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 4 }
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable; (sudo apt-get update && sudo apt-get install -y valgrind) > /dev/null
+      - name: Build both
+        run: |
+          set -o pipefail; git log -3 --format='%H %s'
+          build() { CARGO_PROFILE_RELEASE_STRIP=false cargo build --locked --release --manifest-path "$1/native/rust/Cargo.toml" --target-dir "$RUNNER_TEMP/t-$2" -p bake-core --example cost 2>&1 | grep -E "^(error|warning: unused)|^ +-->|Finished" ; cp "$RUNNER_TEMP/t-$2/release/examples/cost" "$RUNNER_TEMP/$2"; }
+          git worktree add -q ../old HEAD^^; cp native/rust/crates/bake-core/examples/cost.rs ../old/native/rust/crates/bake-core/examples/
+          build ../old old & build . new & wait; ls -l "$RUNNER_TEMP/old" "$RUNNER_TEMP/new"
+      - name: Calls
+        run: |
+          for k in plain parts atoms apart blocks; do for s in first words width color; do for t in old new; do echo "$t $("$RUNNER_TEMP/$t" $k $s 4)"; done; done; done
+      - name: Instructions
+        if: ${{ !cancelled() }}
+        run: |
+          one() { export LC_ALL=C; f="$RUNNER_TEMP/i-$1-$2-$3-$4"; valgrind --tool=callgrind --callgrind-out-file=/dev/null "$RUNNER_TEMP/$1" $2 $3 $4 2>&1 | sed -n 's/.*Collected : //p' > "$f"; }
+          export -f one
+          for k in plain parts atoms apart blocks; do for s in first words width color; do for t in old new; do for n in 2 22; do echo $t $k $s $n; done; done; done; done | xargs -P 4 -L 1 bash -c 'one "$@"' _
+          for k in plain parts atoms apart blocks; do for s in first words width color; do d() { echo $(( $(cat "$RUNNER_TEMP/i-$1-$k-$s-22") - $(cat "$RUNNER_TEMP/i-$1-$k-$s-2") )); }; o=$(d old); n=$(d new); echo "$k $s $((o/20)) $((n/20)) $(awk "BEGIN{printf \"%+.2f%%\", ($n-$o)*100/$o}")"; done; done
+      - name: Where
+        if: ${{ !cancelled() }}
+        run: |
+          at() { valgrind --tool=callgrind --callgrind-out-file="$RUNNER_TEMP/p-$1-$2-$3" "$RUNNER_TEMP/$1" $2 $3 22 > /dev/null 2>&1; for i in no yes; do callgrind_annotate --threshold=100 --inclusive=$i "$RUNNER_TEMP/p-$1-$2-$3" | sed -E 's/\([0-9. ]+%\)//; s/ \[.*//' | awk '/^ *[0-9,]+ /{n=$1; gsub(",","",n); $1=""; sub(/^ *[^ :]*:/,""); print n"\t"$0}' > "$RUNNER_TEMP/f-$1-$2-$3-$i"; done; }
+          for s in width color; do for k in apart blocks; do at old $k $s & at new $k $s & done; wait; done; at new atoms width & at new blocks words & at old blocks words & at new blocks first & wait
+          for s in width color; do echo "## apart $s, new against old"; awk -F'\t' 'NR==FNR{o[$2]+=$1;next}{n[$2]+=$1}END{for(k in o)if(!(k in n))n[k]=0;for(k in n){d=n[k]-o[k];if(d>20000||d<-20000)print d"\t"o[k]"\t"n[k]"\t"k}}' "$RUNNER_TEMP/f-old-apart-$s-no" "$RUNNER_TEMP/f-new-apart-$s-no" | sort -rn | cut -c1-200; done
+          for f in old-blocks-width new-blocks-width new-atoms-width old-blocks-words new-blocks-words new-blocks-first; do echo "## $f, with what it calls"; grep -E "inline_text|InlineParagraph|TextLayout|commit|own_line|placement" "$RUNNER_TEMP/f-$f-yes" | sed -n 1,26p | cut -c1-170; done
+      - name: The same pages
+        if: ${{ !cancelled() }}
+        run: |
+          # `same` has no blocks: one page that differs is an error. `wide` can have inline-blocks wider than the line, which
+          # are repaired here: only its number is of interest.
+          for m in same wide; do
+            for t in old new; do for i in 0 1; do "$RUNNER_TEMP/$t" $m $((i*10000+1)) $(((i+1)*10000+1)) > "$RUNNER_TEMP/s-$t-$i" & done; done; wait
+            for t in old new; do cat "$RUNNER_TEMP/s-$t-0" "$RUNNER_TEMP/s-$t-1" > "$RUNNER_TEMP/s-$t"; done
+            echo "$m: $(wc -l < "$RUNNER_TEMP/s-old") pages, $(wc -l < "$RUNNER_TEMP/s-new") new, differ: $(paste -d'|' "$RUNNER_TEMP/s-old" "$RUNNER_TEMP/s-new" | awk -F'|' '$1!=$2{n++}END{print n+0}')"
+            [ $m = wide ] || cmp "$RUNNER_TEMP/s-old" "$RUNNER_TEMP/s-new"
+          done
