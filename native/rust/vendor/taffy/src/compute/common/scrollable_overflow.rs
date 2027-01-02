@@ -4,6 +4,18 @@ use crate::style::{Contain, Overflow};
 use crate::tree::ScrollableOverflow;
 use crate::util::sys::{f32_max, f32_min};
 
+#[cfg(feature = "std")]
+std::thread_local! {
+    static DROPPED: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+/// BakeNative patch 31: whether a layout on this thread dropped what runs out of a box without an area to its left or above
+/// it since the last question.
+#[cfg(feature = "std")]
+pub fn take_dropped_overflow() -> bool {
+    DROPPED.with(|dropped| dropped.replace(false))
+}
+
 /// Container geometry shared by its children's scrollable overflow contributions.
 pub(crate) struct ScrollableOverflowContainer {
     /// Whether the parent clips unreachable overflow and includes end padding.
@@ -68,6 +80,11 @@ pub(crate) fn compute_scrollable_overflow_contribution(
         height: if propagates.y { f32_max(size.height, scrollable_overflow_rect.bottom) } else { size.height },
     };
     if end_extent.width <= 0.0 || end_extent.height <= 0.0 {
+        // BakeNative patch 31.
+        #[cfg(feature = "std")]
+        if propagates.x && scrollable_overflow_rect.left < 0.0 || propagates.y && scrollable_overflow_rect.top < 0.0 {
+            DROPPED.with(|dropped| dropped.set(true));
+        }
         return Rect::ZERO;
     }
     let start_extent = Point {

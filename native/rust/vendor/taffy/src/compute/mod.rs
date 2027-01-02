@@ -38,6 +38,8 @@ pub(crate) mod flexbox;
 pub(crate) mod grid;
 
 pub use leaf::compute_leaf_layout;
+#[cfg(all(feature = "content_size", feature = "std"))]
+pub use common::scrollable_overflow::take_dropped_overflow;
 pub use oof::{OofLayoutResult, compute_oof_layout, compute_oof_layout_for_area, resolve_static_offset};
 
 #[cfg(feature = "block_layout")]
@@ -169,7 +171,8 @@ pub fn compute_root_layout(
 
         let mut hoisted: Vec<NodeId> = Vec::new();
         let mut unclaimed = OofCandidates::new();
-        oof::perform_oof_layout(
+        #[cfg_attr(not(feature = "content_size"), allow(unused_variables))]
+        let placed = oof::perform_oof_layout(
             tree,
             root,
             candidates.as_slice(),
@@ -186,6 +189,20 @@ pub fn compute_root_layout(
         debug_assert!(unclaimed.is_empty(), "the root positioning pass must claim all remaining candidates");
         if !root_is_cached {
             tree.add_hoisted_children(root, &hoisted);
+        }
+        // BakeNative patch 31: what the window places is overflow of the window.
+        #[cfg(feature = "content_size")]
+        {
+            let (x, y) = (area_offset.x - layout.border.left, area_offset.y - layout.border.top);
+            let placed = crate::geometry::Rect {
+                left: (placed.left + x).min(0.0),
+                right: (placed.right + x).max(0.0),
+                top: (placed.top + y).min(0.0),
+                bottom: (placed.bottom + y).max(0.0),
+            };
+            let over = layout.scrollable_overflow_rect;
+            let all = crate::tree::ScrollableOverflow::new(over.rect().union(placed), over.is_reversed());
+            tree.set_unrounded_layout(root, &Layout { scrollable_overflow_rect: all, ..layout });
         }
     }
 }
