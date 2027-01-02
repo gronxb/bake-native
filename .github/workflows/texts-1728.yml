@@ -1,0 +1,73 @@
+name: Texts of one exact commit
+on:
+  push:
+    branches: ['keep/1748-v3-a']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  RUST_MIN_STACK: 67108864
+defaults:
+  run: { shell: bash }
+jobs:
+  red:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '59045af1e2798d55ca67d3cbb56498fa004c2fa2', path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'de05892a65ace2632fafa9aefd901501c9f26acf', path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '8c6c3bc2f8d57dca2558ca05de3113efa9dcfc32', path: new, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mine, persist-credentials: false }
+      - name: Run
+        run: |
+          W=$PWD; T=$RUNNER_TEMP; L=$T/logs; mkdir -p "$L"; export W T L
+          test "$(git -C main rev-parse HEAD)" = 59045af1e2798d55ca67d3cbb56498fa004c2fa2; echo "main $(git -C main rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C old rev-parse HEAD)" = de05892a65ace2632fafa9aefd901501c9f26acf; echo "old $(git -C old rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C new rev-parse HEAD)" = 8c6c3bc2f8d57dca2558ca05de3113efa9dcfc32; echo "new $(git -C new rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          bash mine/probe/red.sh
+  crates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '59045af1e2798d55ca67d3cbb56498fa004c2fa2', path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'de05892a65ace2632fafa9aefd901501c9f26acf', path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '8c6c3bc2f8d57dca2558ca05de3113efa9dcfc32', path: new, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mine, persist-credentials: false }
+      - name: Run
+        run: |
+          W=$PWD; T=$RUNNER_TEMP; L=$T/logs; mkdir -p "$L"; export W T L
+          test "$(git -C main rev-parse HEAD)" = 59045af1e2798d55ca67d3cbb56498fa004c2fa2; echo "main $(git -C main rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C old rev-parse HEAD)" = de05892a65ace2632fafa9aefd901501c9f26acf; echo "old $(git -C old rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C new rev-parse HEAD)" = 8c6c3bc2f8d57dca2558ca05de3113efa9dcfc32; echo "new $(git -C new rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          bash mine/probe/crates.sh
+  cost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '59045af1e2798d55ca67d3cbb56498fa004c2fa2', path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'de05892a65ace2632fafa9aefd901501c9f26acf', path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '8c6c3bc2f8d57dca2558ca05de3113efa9dcfc32', path: new, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mine, persist-credentials: false }
+      - name: Run
+        run: |
+          W=$PWD; T=$RUNNER_TEMP; L=$T/logs; mkdir -p "$L"; export W T L
+          test "$(git -C main rev-parse HEAD)" = 59045af1e2798d55ca67d3cbb56498fa004c2fa2; echo "main $(git -C main rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C old rev-parse HEAD)" = de05892a65ace2632fafa9aefd901501c9f26acf; echo "old $(git -C old rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          test "$(git -C new rev-parse HEAD)" = 8c6c3bc2f8d57dca2558ca05de3113efa9dcfc32; echo "new $(git -C new rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          bash mine/probe/cost.sh
