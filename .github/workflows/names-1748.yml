@@ -1,0 +1,58 @@
+# Counts the instructions of one commit on a change and on its parent. It is on this branch only.
+name: Instruction count
+on:
+  push:
+    branches: ['keep/1748-cost*']
+permissions:
+  contents: read
+env:
+  BASE: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  CHANGE: bfc92b9e1b7e6a33121523d054f769e5c35d7ec7
+  WIP20: e717870ff4177c132f4ce5debb803aabb3b57737
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: sudo apt-get update -q && sudo apt-get install -y -q valgrind && valgrind --version && rustc --version
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
+      - name: The size of a node
+        run: |
+          for tree in par head; do
+            echo '#[test] fn size() { println!("\nNODE {} bytes", size_of::<bake_core::node::Node>()); }' > $tree/native/rust/crates/bake-core/tests/node_size.rs
+            (cd $tree/native/rust; cargo test --locked -p bake-core --features url-ffi --test node_size -- --nocapture > ../../../size-$tree.txt 2>&1) || { tail -30 size-$tree.txt; exit 1; }
+            echo "$tree $(grep '^NODE' size-$tree.txt)"; rm $tree/native/rust/crates/bake-core/tests/node_size.rs
+          done
+          cmp <(grep '^NODE' size-par.txt) <(grep '^NODE' size-head.txt)
+      - name: The new test without the sort and with it, ten runs each
+        run: |
+          cd head/native/rust; f=crates/bake-core/src/doc/references.rs; cp $f ../../../references.rs
+          t() { cargo test --locked -p bake-core --features url-ffi --test late_names --no-run > ../../../build.txt 2>&1 || { tail -40 ../../../build.txt; exit 1; }; cp "$(grep -o '(.*late_names-[0-9a-f]*)' ../../../build.txt | tr -d '()')" "../../../late-$1"
+            pass=0 red=0; for k in $(seq 10); do if ../../../late-$1 --exact names_go_to_the_host_in_a_fixed_order > ../../../out-$k.txt 2>&1; then pass=$((pass+1)); elif grep -q 'left:' ../../../out-$k.txt; then red=$((red+1)); fi; done; grep -h 'SETUP\|left:\|right:\|1 passed' ../../../out-1.txt | cut -c1-200; echo "ORDER TEST $1: green $pass, red $red of 10"; }
+          sed -i '/nodes.sort_unstable_by_key/d' $f; ! cmp -s $f ../../../references.rs; t unsorted; [ "$red" = 10 ]
+          cp ../../../references.rs $f; touch $f; t sorted; [ "$pass" = 10 ]; git status --short; [ -z "$(git status --short)" ]
+      - name: 80 pages three times, and the last values of all pages against wip 20
+        run: |
+          git -C tools fetch -q --depth 1 origin "$WIP20"; git -C tools worktree add -q --detach ../w20 "$WIP20"
+          node tools/names-probe/gen3.mjs 1600 20271313 g3.json > /dev/null
+          node -e 'const f=require("fs"),d=JSON.parse(f.readFileSync("g3.json"));d.pages=d.pages.slice(100,180);f.writeFileSync("part.json",JSON.stringify(d))'
+          for t in head w20; do cp tools/names-probe/rv_pages.rs $t/native/rust/crates/bake-core/tests/; (cd $t/native/rust; cargo test --locked -p bake-core --features url-ffi --test rv_pages --no-run > ../../../b-$t.txt 2>&1 || { tail -40 ../../../b-$t.txt; exit 1; }; cp "$(grep -o '(.*rv_pages-[0-9a-f]*)' ../../../b-$t.txt | tr -d '()')" ../../../pages-$t); rm $t/native/rust/crates/bake-core/tests/rv_pages.rs; done
+          export RUST_MIN_STACK=268435456
+          for t in w20 head; do for k in 1 2 3; do RV_IN=part.json RV_OUT=$t-$k.jsonl ./pages-$t > /dev/null 2>&1; done; for k in 2 3; do echo "$t, run 1 and $k: $(python3 -c 'import sys; a,b=(open(f).readlines() for f in sys.argv[1:]); print(sum(x!=y for x,y in zip(a,b,strict=True)),"of",len(a),"pages differ")' $t-1.jsonl $t-$k.jsonl)"; done; done
+          for t in w20 head; do RV_IN=g3.json RV_OUT=$t.jsonl ./pages-$t > /dev/null 2>&1 & done; wait; python3 tools/names-probe/values.py w20.jsonl head.jsonl
+          cmp head-1.jsonl head-2.jsonl; cmp head-1.jsonl head-3.jsonl
+      - name: Instructions, calls and allocations, wip 20 to this change
+        run: |
+          mkdir a; git -C tools worktree add -q --detach ../a/par "$WIP20"; git -C tools worktree add -q --detach ../a/head "$CHANGE"
+          ONLY="fixed-wide-1 fixed-wide-10 fixed-wide-100 fixed-wide-1000 fixed-none-10 fixed-for-10 fixed-group-10 fixed-ten-10 empty-other" bash tools/names-probe/ir.sh "$PWD/a" "$PWD/tools/names-probe"
