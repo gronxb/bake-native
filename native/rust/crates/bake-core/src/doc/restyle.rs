@@ -318,7 +318,7 @@ impl DocCore {
             let text_align_changed = white_space_changed
                 || side(&new_computed.inherited, (*node).css_computed.as_deref())
                     != side(&old_inherited, prev_css.as_deref())
-                    && !inline_text::flows_in_a_line(&*node, new_computed.display);
+                    && !inline_text::is_part_of_a_paragraph(&*node);
             // A child that takes `text-align` is restyled itself.
             let children_move = white_space_changed || new_computed.inherited.direction != old_inherited.direction;
             if new_computed != (*node).computed || css_diff.grid || text_align_changed {
