@@ -1,5 +1,5 @@
 import { isAbsolute, relative } from 'node:path';
-import { realpathOr } from './build-checks.ts';
+import { type BuildFinding, realpathOr } from './build-checks.ts';
 
 export function appSourcePath(root: string, id: string) {
   if (id.startsWith('\0') || /\.web\.[^.]+$/.test(id)) return;
@@ -16,4 +16,18 @@ export function projectError(error: any, root: string) {
   error.loc = { ...error.loc, file: relative(realpathOr(root), realpathOr(file)).replaceAll('\\', '/') };
   for (const other of error.more ?? []) projectError(other, root);
   return error;
+}
+
+const oneBased = <P extends { column: number }>(place: P): P => ({ ...place, column: place.column + 1 });
+
+/**
+ * Adds the errors of a renderer to `refused`, so that the build goes on to its other checks and reports them all at
+ * its end. Nothing without a list: then the renderer throws the first one.
+ */
+export function refuseInto(refused: BuildFinding[] | undefined, root: string): ((error: any) => void) | undefined {
+  if (!refused) return;
+  return (error) => {
+    const { rule, subject, message, loc, tag } = projectError(error, root);
+    refused.push({ id: rule, subject, message, ...oneBased(loc), renderer: { tag: tag && oneBased(tag) } });
+  };
 }

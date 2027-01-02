@@ -7,6 +7,7 @@ import type { InferValue } from '@optique/core/parser';
 import { command, constant, flag, option } from '@optique/core/primitives';
 import { choice, integer, string, type ValueParser } from '@optique/core/valueparser';
 import { run } from '@optique/run';
+import { longFolder } from '../src/file-lookup.ts';
 import { reporter } from '../src/terminal.ts';
 import { defaultHermesc, packageRoot } from '../src/toolchain.js';
 import { productName } from '../src/xcframework.ts';
@@ -558,6 +559,8 @@ const parser = or(
 );
 
 export async function main() {
+  const cwd = process.cwd();
+  if (longFolder(cwd) !== cwd) process.chdir(longFolder(cwd));
   const input = run(parser, {
     args: packageArgs(process.argv.slice(2)),
     programName: 'bake',
@@ -571,6 +574,7 @@ export async function main() {
     commandList: 'top-level',
     helpSections: { commands: 'Commands', options: 'Options' },
   });
+  if ('root' in input && input.root !== undefined) Object.assign(input, { root: longFolder(input.root) });
   switch (input.command) {
     case 'build':
     case 'package spm':
