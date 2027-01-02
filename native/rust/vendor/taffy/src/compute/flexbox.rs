@@ -421,6 +421,19 @@ fn has_item_with_ratio(tree: &impl LayoutFlexboxContainer, node: NodeId) -> bool
     })
 }
 
+/// Probe: an item with a ratio and no height, of this box or (deep) of a box inside it.
+fn has_any_ratio(tree: &impl LayoutFlexboxContainer, node: NodeId, deep: bool) -> bool {
+    tree.child_ids(node).any(|child| {
+        let style = tree.get_flexbox_child_style(child);
+        if style.box_generation_mode() == BoxGenerationMode::None || style.position().is_out_of_flow() {
+            return false;
+        }
+        let own = style.aspect_ratio().is_some() && style.size().height.is_auto();
+        drop(style);
+        own || deep && has_any_ratio(tree, child, deep)
+    })
+}
+
 /// BAKE patch 28: whether an upper or lower margin in this box is a part of a width that the box gives. It reads styles only, of
 /// each box once until it changes.
 fn has_percent_margin_inside(tree: &mut impl LayoutFlexboxContainer, node: NodeId) -> bool {
@@ -473,7 +486,7 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
         && !constants.is_wrap
         && known_dimensions.width.is_none()
         && inputs.axis != RequestedAxis::Horizontal
-        && (crate::on(b'2') && has_item_with_ratio(tree, node) || crate::on(b'X') && has_percent_margin_inside(tree, node) && !(crate::on(b'T') && has_item_with_ratio(tree, node)))
+        && (crate::on(b'2') && has_item_with_ratio(tree, node) || crate::on(b'X') && has_percent_margin_inside(tree, node) && !(crate::on(b'T') && has_any_ratio(tree, node, crate::on(b'F'))))
     {
         let measure = LayoutInput { run_mode: RunMode::ComputeSize, axis: RequestedAxis::Horizontal, ..inputs };
         let width = compute_preliminary(tree, node, measure).size.width;
