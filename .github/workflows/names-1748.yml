@@ -1,0 +1,47 @@
+# Checks the names that come from another element, on random pages, against the parent. It is on this branch only.
+name: Names from another element
+on:
+  push:
+    branches: ['keep/1748-field*']
+permissions:
+  contents: read
+env:
+  BASE: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  CHANGE: 24265f7b53c6deb91b9d3e6dc1841804346b13ad
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - &tools
+        uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - &rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - &trees
+        name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The tests of the change, and the new one without the repair and on the parent
+        run: |
+          T="--test referenced_fields --test label_references --test label_inputs --test label_press --test label_table --test late_names --test hidden_texts --test hidden_parts --test pseudo_elements"
+          cd head/native/rust; code=0; cargo test --locked --no-fail-fast -p bake-core --features url-ffi --lib $T > out.txt 2>&1 || code=$?; grep -E '^error|FAILED|^test result|panicked' -A12 out.txt | cut -c1-300 | head -150; echo "== the change: exit $code"
+          cp crates/bake-core/tests/referenced_fields.rs "$RUNNER_TEMP/"; B=crates/bake-core/src
+          git fetch -q origin 36ee4dc25c70638d2e323f9fc465a08c631864d7 || true; git checkout -q 36ee4dc25c70638d2e323f9fc465a08c631864d7 -- $B
+          red=0; cargo test --locked -p bake-core --features url-ffi --test referenced_fields > out.txt 2>&1 || red=$?; grep -E '^error|^test |panicked|wrong' -A30 out.txt | cut -c1-200 | head -60; echo "== without the repair: exit $red"; git checkout -q "$CHANGE" -- $B
+          cd ../../../par/native/rust; cp "$RUNNER_TEMP/referenced_fields.rs" crates/bake-core/tests/; main=0; cargo test --locked -p bake-core --features url-ffi --test referenced_fields > out.txt 2>&1 || main=$?; grep -E '^error|^test |panicked|wrong' -A30 out.txt | cut -c1-200 | head -60; echo "== main: exit $main"; rm crates/bake-core/tests/referenced_fields.rs out.txt
+          [ $code = 0 ] && [ $red != 0 ]
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: A new page on both commits, and what Chromium says where the names differ
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir "$RUNNER_TEMP/pw"; npm --prefix "$RUNNER_TEMP/pw" install --no-save --no-audit --no-fund playwright@1.65.1; (cd "$RUNNER_TEMP/pw"; npx playwright install --with-deps chromium-headless-shell > ../pw.txt 2>&1 || { tail -20 ../pw.txt; exit 1; })
+          export PWREQ="$RUNNER_TEMP/pw/node_modules/playwright-core/package.json" CHROME="$(find ~/.cache/ms-playwright -type f -name '*headless-shell' -o -type f -name headless_shell | head -1)"; [ -x "$CHROME" ]
+          bash tools/names-probe/newpages.sh "$PWD" "$PWD/tools/names-probe"
