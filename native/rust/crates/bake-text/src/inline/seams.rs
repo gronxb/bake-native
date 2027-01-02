@@ -58,7 +58,7 @@ impl InlineParagraph {
                 let letters = [last_letter(first)?, first_letter(text)?];
                 Some(Seam { item, at, letters, style, rtl: level(at) % 2 == 1 })
             }
-            InlineItem::Atomic { .. } | InlineItem::Break { .. } => {
+            InlineItem::Atomic { .. } | InlineItem::Block { .. } | InlineItem::Break { .. } => {
                 offset += 1;
                 before = None;
                 None

@@ -49,7 +49,8 @@ impl AtomicBox {
     }
 }
 
-pub(super) fn atomic(s: &StyleComputed, b: &InlineBox, basis: f32, layout: &InlineLayout) -> AtomicBox {
+/// The box of an inline-block whose content is `width` wide when it has no `width`.
+pub(super) fn atomic(s: &StyleComputed, b: &InlineBox, basis: f32, width: f64, layout: &InlineLayout) -> AtomicBox {
     let px = |d| f64::from(dim_px(d, basis));
     let border = |w| if s.border_is_ring { 0. } else { f64::from(w) };
     let [left, right] = [px(s.margin_left), px(s.margin_right)];
@@ -68,7 +69,7 @@ pub(super) fn atomic(s: &StyleComputed, b: &InlineBox, basis: f32, layout: &Inli
             }
         }
     };
-    let w = size(s.width, layout.width, x + xr);
+    let w = size(s.width, width, x + xr);
     let h = size(s.height, layout.height, y + b.block_edges[1]);
     let height = top + h + bottom;
     let baseline = match (s.overflow_y, layout.last_baseline()) {
@@ -124,7 +125,7 @@ mod tests {
         assert_eq!(b.padding, [20., 6.]);
         s.width = Dim::Point(20.);
         s.box_sizing = 1;
-        let a = atomic(&s, &b, 200., &InlineLayout::default());
+        let a = atomic(&s, &b, 200., 0., &InlineLayout::default());
         assert_eq!(a.rect.w, 26.);
     }
 }
