@@ -1,0 +1,55 @@
+# Not for main. Rust tests and the pages of a review: text-align in right-to-left text. Nothing secret, nothing uploaded.
+name: Text align in rtl
+on:
+  push:
+    branches: [keep/text-align-rtl-33]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  BASE: 3f81500505001334fa2029e7a936803e85e4193a
+  HEAD_SHA: 739b9001bc8f1563cbef75e76fa47114d8760f86
+defaults:
+  run: { shell: bash }
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 739b9001bc8f1563cbef75e76fa47114d8760f86, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 3f81500505001334fa2029e7a936803e85e4193a, path: base, persist-credentials: false }
+      - name: Commits and compiler
+        run: |
+          for d in head base; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable; rustc --version; mkdir -p $RUNNER_TEMP/l; echo "L=$RUNNER_TEMP/l" >> "$GITHUB_ENV"
+      - name: Pages
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; P=$PWD/tools/rev; R=$L/pages; mkdir -p $R; cp $P/expect.tsv $P/pages.txt $R/; node $P/numbers.mjs $PWD/base $PWD/head | tee $R/numbers.txt
+          for d in base head; do { k=parent; f=probe1729.rs; g=tp; [ $d = head ] && k=head && f=probe1729-head.rs && g=th
+            cp $P/$f $d/native/rust/crates/bake-core/tests/probe1729.rs
+            for n in old new; do (cd $d/native/rust; PAGES=$R/pages.txt SHEET=$P/page.css NUMBERS=$R/numbers.txt NUM=$n OUT=$R/$k-$n.tsv READ=$R/$k-read.tsv CARGO_TARGET_DIR=$RUNNER_TEMP/$k cargo test -q -p bake-core --test probe1729 2>&1 | tail -15); done; } & done; wait
+          LIST=1 node $P/compare.mjs $R > $R/compare.log; x=$?; echo "compare exit $x"; cut -c1-330 $R/compare.log
+          RES=$R python3 $P/show.py 621/0/2 633/0/2 639/0/2 621/0/1 639/0/1 458/0/1 468/0/3 683/2/4 606/1 695/3 2593/3 2729/3 1805/6 1942/1 796/5 1718/3 1835/1 2249/2 2895/1 2917/3 1277/4 2690/6 | cut -c1-400
+          exit $x
+      - name: The rule of the desktop host
+        if: ${{ !cancelled() }}
+        run: |
+          { echo '#![allow(dead_code)] mod bake_css { #[derive(Debug,Clone,Copy,PartialEq)] pub enum CssTextAlign { Start, Left, Center, Right, End, Justify } } #[derive(Debug,Clone,Copy,PartialEq)] pub enum TextAlignWord { Start, End, Side, LeftOrStart, RightOrEnd, MatchedLeft, MatchedRight }'; f=head/native/rust/crates/bake-host-gpui/src/scene/geometry.rs; sed -n '/^pub(crate) fn resolve_physical_text_align/,/^}/p' $f; sed -n '/    fn resolve_physical_text_align_flips/,/^    }/p' $f | sed 's/^    fn/#[test] fn/'; } > $L/g.rs; rustc --edition 2021 --test -o $L/g $L/g.rs && $L/g
+      - name: The whole page restyles
+        if: ${{ !cancelled() }}
+        run: |
+          P=$PWD/tools/rev; R=$L/pages; export PAGES=$R/pages.txt SHEET=$P/page.css NUMBERS=$R/numbers.txt
+          for n in old new; do echo "== $n numbers"; (cd head/native/rust; NUM=$n CARGO_TARGET_DIR=$RUNNER_TEMP/head cargo test -q -p bake-core --test probe1729 whole -- --nocapture 2>&1 | grep -E "WHOLE|panicked|error" | cut -c1-1200 | tee -a $L/whole.txt); done; grep -q WHOLE $L/whole.txt; ! grep -E "panicked|error" $L/whole.txt
+          NUM=new HEADDIR=$PWD/head CARGO_TARGET_DIR=$RUNNER_TEMP/head python3 $P/both.py
+      - name: A file that loses the word is seen
+        if: ${{ !cancelled() }}
+        run: |
+          P=$PWD/tools/rev; R=$L/pages; PAGES=$R/pages.txt SHEET=$P/page.css NUMBERS=$R/numbers.txt HEADDIR=$PWD/head CARGO_TARGET_DIR=$RUNNER_TEMP/head python3 $P/calib.py; git -C head status --short
