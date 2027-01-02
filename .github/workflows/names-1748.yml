@@ -1,0 +1,37 @@
+# Checks the names that come from another element, on random pages, against the parent. It is on this branch only.
+name: Names from another element
+on:
+  push:
+    branches: ['keep/1748-sets*']
+permissions:
+  contents: read
+env:
+  BASE: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  CHANGE: bfc92b9e1b7e6a33121523d054f769e5c35d7ec7
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  sets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: All tests of bake-core
+        run: |
+          cd head/native/rust; code=0; cargo test --locked --no-fail-fast -p bake-core --features url-ffi > ../../../tests.txt 2>&1 || code=$?
+          grep -E '^error|FAILED|panicked' -A12 ../../../tests.txt | cut -c1-300 | head -150 || true; grep -E 'late_names|^test names_go|^test a_sign_of' ../../../tests.txt || true
+          awk '/^test result/ {n++; p+=$4; f+=$6; i+=$8} END {print "BAKE-CORE " n " suites, " p " passed, " f " failed, " i " ignored"; exit !(n > 100 && p > 1000 && f == 0)}' ../../../tests.txt; echo "exit $code"; [ "$code" = 0 ]; [ -z "$(git status --short)" ]
+      - name: The sets against Chromium
+        if: ${{ !cancelled() }}
+        run: bash tools/names-probe/rows.sh "$PWD" "$PWD/tools/names-probe" x141 g4 g5
