@@ -1,0 +1,57 @@
+name: The last checks of two changes
+on: { push: { branches: [keep/1723-1756-after-1] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, MAIN: af4016e72a6d088810689489174fce26ea69928e, F: 1793ef5109082584ee0863ee6f325e5deb7f68fe, C: "--locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi" }
+jobs:
+  types:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    defaults: { run: { shell: bash } }
+    strategy: { fail-fast: false, matrix: { include: [ { n: "1756", f: fff1435eacad8f2ca6ca7686003c104c4809ce16 }, { n: "1723", f: 1793ef5109082584ee0863ee6f325e5deb7f68fe } ] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal --component rust-src; rustup default stable; git checkout -q -f ${{ matrix.f }}; git rev-parse HEAD 'HEAD^{tree}'; git log -1 --format='parent %P'
+      - uses: ./.github/actions/node-and-pnpm
+      - run: node tools/check-changeset.ts --base $MAIN
+      - run: pnpm check --only rules,deps,names,typecheck,swift-api,licenses --no-cache --base $MAIN 2>&1 | tail -120
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          rustup toolchain install stable --profile minimal; rustup default stable; git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'
+          T="--test page_extent --test page_empty_area --test page_root --test page_hold --test page_margins --test page_direction"
+          cargo test --no-fail-fast $C $T > a.txt 2>&1 || { grep -A12 '^error' a.txt; sed -n '/^failures:/,$p' a.txt | cut -c1-600 | head -80; exit 1; }; grep '^test result\|forgets_the_rows' a.txt
+          G=native/rust/crates/bake-core/src/layout/page_hold.rs; perl -pi -e 's/ && taffy::TraversePartialTree::child_count\(&self\.tree, page\.ids\[1\]\) > 0//' $G; git diff --numstat; test "$(git diff --numstat | cut -f1,2)" = "$(printf '1\t1')"
+          cargo test --no-fail-fast $C $T > b.txt 2>&1 || true; grep -E '^error(\[|: could not compile)' b.txt && exit 1; grep 'FAILED' b.txt; grep -A6 'forgets_the_rows_it_had.*panicked' b.txt; grep -q 'a_grid_body_without_children_forgets_the_rows_it_had ... FAILED' b.txt && echo 'WITHOUT THE LINE red'
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          rustup toolchain install stable --profile minimal; rustup default stable; git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'; git log -1 --format='parent %P'; bad=0; M="--locked --manifest-path native/rust/Cargo.toml"
+          t() { n=$1; shift; cargo test --no-fail-fast $M "$@" > $n.txt 2>&1 || true; grep -E '^test .*FAILED|^error' $n.txt || true; sed -n '/^failures:/,/^test result/p' $n.txt | cut -c1-900 | head -400; grep '^test result' $n.txt | awk -v n=$n '{p+=$4; f+=$6; i+=$8} END {print "SUITE", n, "passed", p+0, "failed", f+0, "ignored", i+0; exit p == 0 || f > 0}' || bad=1; }
+          t core -p bake-core --features url-ffi; t abi -p bake-abi; t android -p bake-host-android; exit $bad
+  cost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; sudo apt-get update -qq; sudo apt-get install -y valgrind > /dev/null
+          for s in $MAIN $F; do git checkout -q -f $s; git rev-parse HEAD 'HEAD^{tree}'; cp "$RUNNER_TEMP/probe/page-cost.rs" native/rust/crates/bake-core/tests/zz_cost.rs
+            CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=1 CARGO_TARGET_DIR="$RUNNER_TEMP/$s" cargo test --release $C --test zz_cost --no-run --message-format json > build.json 2> build.txt || { grep -A12 '^error' build.txt; grep -o '"rendered":"error[^"]*' build.json | head -5; exit 1; }
+            cp "$(grep '"zz_cost"' build.json | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 | tail -1)" "$RUNNER_TEMP/bin.$s"; rm native/rust/crates/bake-core/tests/zz_cost.rs; echo "PROGRAM release $s $(sha256sum "$RUNNER_TEMP/bin.$s" | cut -d' ' -f1)"; done
+          count() { o=$(CASE=$2 NODES=$3 FRAMES=$4 valgrind --tool=callgrind --collect-atstart=no --callgrind-out-file=/dev/null "$5" --nocapture 2>&1); echo "COUNT $1 $2 $3 $4 $(grep -o 'Collected : [0-9]*' <<< "$o") $(grep '^CALLS' <<< "$o" | cut -d: -f2)"; }; export -f count
+          R="plain plain-leaf placed placed-leaf placed-deep grids grids-leaf texts texts-leaf scroll same ref set attr lower anim"
+          for n in 5000 1000 10; do for c in $R; do for x in $MAIN $F; do echo "$([ $x = $MAIN ] && echo main || echo new) $c $n 20 $RUNNER_TEMP/bin.$x"; done; done; done | xargs -P 4 -L 1 bash -c 'count "$@"' _ | tee counts.txt
+          test "$(grep -c 'Collected : [1-9].*host' counts.txt)" = $((3 * 2 * $(wc -w <<< "$R")))
