@@ -823,8 +823,10 @@ fn a_line_follows_a_container_rule_for_one_of_its_parts() {
                         if now != want {
                             wrong.push(format!("{container} is the container, {rule}, {by}, {tail}: {now:?}, not {want:?}"));
                         }
-                        doc.host.calls.clear();
+                        // A line that the rule left without parts is one text from the next commit on.
                         doc.commit(WIDE, 300.);
+                        doc.host.calls.clear();
+                        doc.commit(WIDE, 310.);
                         assert_eq!(sent(&doc), 0, "{container} is the container, {rule}, {by}: another height");
                     }
                 }

@@ -8,7 +8,7 @@
 use std::borrow::Cow;
 
 use super::text::{apply_text_transform, apply_word_break_opportunities, expand_tabs};
-use super::{flex_trimmed_text, Node};
+use super::{flex_trimmed_text, restyle::has_items, Node};
 
 /// Formats raw text for display on native hosts (`host_apply`, `properties` fast path):
 /// applies CSS `text-transform`, tab expansion, flex/grid whitespace trimming, trailing
@@ -22,6 +22,11 @@ pub(crate) unsafe fn format_host_display_text<'a>(
     text_transform: u8,
 ) -> Cow<'a, str> {
     let ws = node.computed.inherited.white_space;
+    let is_item = unsafe { node.parent.as_ref() }.is_some_and(|parent| has_items(parent.computed.display));
+    // Most texts are drawn as they are. This is on the way of each frame of a color transition.
+    if text_transform == 0 && ws <= 1 && node.computed.inherited.word_break != 1 && !is_item {
+        return Cow::Borrowed(raw);
+    }
     let transformed = apply_text_transform(raw, text_transform);
     let tabbed = expand_tabs(&transformed, ws, node.computed.inherited.tab_size);
     let trimmed = unsafe { flex_trimmed_text(node, &tabbed) };
