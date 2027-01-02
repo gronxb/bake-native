@@ -305,6 +305,13 @@ impl DocCore {
                 (*node).dirty |= DIRTY_A11Y;
                 self.rename_by_child(node, false);
             }
+            // A part of a text that gets or loses `display: block` computes to the same value, but leaves or joins the line.
+            if inline_text::own_line::sheet_says_block(prev_css.as_deref())
+                != inline_text::own_line::sheet_says_block((*node).css_computed.as_deref())
+                && (*node).parent.as_ref().is_some_and(|parent| parent.kind == Tag::Text)
+            {
+                (*node).dirty |= DIRTY_LAYOUT;
+            }
             let old_child_clamp = line_clamp::node_child_clamp_context(&*node, &old_computed, parent_clamp);
             let new_child_clamp = line_clamp::node_child_clamp_context(&*node, &new_computed, parent_clamp);
             let clamp_changed = new_computed.number_of_lines != old_computed.number_of_lines
