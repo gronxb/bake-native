@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 const f = process.argv[2], p = `packages/core/src/${f}.js`, o = fs.readFileSync(p, 'utf8');
 const log = fs.readFileSync('gaps.log', 'utf8');
 const want = new Map([...log.matchAll(/gap (\S+) L(\d+) \S+:(M\d+) /g)].map((m) => [m[3], m[1]]));
+if (!want.size) { console.log('SPLIT no gap any more'); process.exit(0); }
 const dir = log.match(/report (\S+)\/summary\.md/)[1];
 const gaps = new Map();
 for (const l of fs.readFileSync(join(dir, 'results.jsonl'), 'utf8').split('\n')) {

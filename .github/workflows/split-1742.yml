@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [49, 134]
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
       CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
@@ -26,6 +26,6 @@ jobs:
       - name: Gaps
         run: |
           set -o pipefail
-          node node_modules/@tanstack/oracles/oracle-gaps/index.mjs --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/core/src/web-tab-order.js --contexts 4 --no-store --only "$(node tools/gap-shard.mjs web-tab-order 366 ${{ matrix.shard }} 8)" 2>&1 | tee gaps.log
+          node node_modules/@tanstack/oracles/oracle-gaps/index.mjs --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/core/src/web-overlay.js --contexts 1 --no-store --only packages/core/src/web-overlay.js:M${{ matrix.shard }} 2>&1 | tee gaps.log
       - name: Ordinary tests
-        run: node tools/gap-split.mjs web-tab-order
+        run: node tools/gap-split.mjs web-overlay
