@@ -271,19 +271,20 @@ ${tail}
           `${e.file}:${e.line}:${e.column} ${e.id} ${/\`([\w-]+)(?::[^\`]+)?\`|<(\w+)>/.exec(e.message).slice(1).find(Boolean)}`,
       );
     }
-    // An invalid element stops authoring checks before the compiler can report styles.
-    assert.deepEqual(diagnostics('<iframe />'), ['src/App.tsrx:8:1 element-iframe iframe']);
     // The views on line 6 are reported as the elements on line 7 are.
-    assert.deepEqual(diagnostics('').sort(), [
+    const styles = [
+      'src/App.tsrx:6:135 css-property float',
       'src/App.tsrx:6:137 inline-style-property float',
-      'src/App.tsrx:6:5 css-property column-count',
-      'src/App.tsrx:6:5 css-property float',
+      'src/App.tsrx:6:78 css-property column-count',
       'src/App.tsrx:6:80 inline-style-property columnCount',
+      'src/App.tsrx:7:41 css-property column-count',
       'src/App.tsrx:7:43 inline-style-property columnCount',
-      'src/App.tsrx:7:5 css-property column-count',
-      'src/App.tsrx:7:5 css-property float',
+      'src/App.tsrx:7:79 css-property float',
       'src/App.tsrx:7:81 inline-style-property float',
-    ]);
+    ];
+    assert.deepEqual(diagnostics('').sort(), styles);
+    // A refused element hides none of them.
+    assert.deepEqual(diagnostics('<iframe />').sort(), [...styles, 'src/App.tsrx:8:1 element-iframe iframe']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { checkUses, type IntlLink } from '@bake-native/compiler';
 import {
   ANDROID_MIN_SDK,
@@ -26,7 +26,7 @@ import { desktopAppId, type AppIds } from './app-id.ts';
 import { materializeAppleRuntime } from './apple-runtime.ts';
 import { intlLibraryFiles } from './intl-library-files.ts';
 import { repo } from './toolchain.js';
-import { throwErrors } from './build-checks.ts';
+import { namesIn, throwErrors } from './build-checks.ts';
 import { appViews } from './build-plugins.ts';
 
 /**
@@ -189,14 +189,15 @@ export function viewUnits(root: string, catalog: any[], rendered: string[], targ
 
 /** The app's own source files in the bundle (from its source map), sorted. */
 export function appSources(chunks: any[], root: string): string[] {
+  const nameOf = namesIn(root);
   const files = new Set<string>();
   for (const chunk of chunks) {
     for (const source of chunk.map?.sources ?? []) {
       const abs = resolve(root, 'dist', source);
       // Inside the app, outside node_modules: by path segments, so Windows paths (backslashes,
       // where `root + '/'` never matched and the app's native calls went unrecorded) count too.
-      const rel = relative(root, abs);
-      const parts = rel.split(/[\\/]/);
+      const rel = nameOf(abs);
+      const parts = rel.split('/');
       if (rel && parts[0] !== '..' && !isAbsolute(rel) && !parts.includes('node_modules') && existsSync(abs))
         files.add(abs);
     }
