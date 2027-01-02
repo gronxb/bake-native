@@ -1,0 +1,38 @@
+# Not for main. Rust tests and the pages of a review: text-align in right-to-left text. Nothing secret, nothing uploaded.
+name: Text align in rtl
+on:
+  push:
+    branches: [keep/text-align-rtl-15]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  BASE: 3f81500505001334fa2029e7a936803e85e4193a
+  HEAD_SHA: a429787c89f4794ab459929b829babac5f2c79b9
+defaults:
+  run: { shell: bash }
+jobs:
+  red:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: a429787c89f4794ab459929b829babac5f2c79b9, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 3f81500505001334fa2029e7a936803e85e4193a, path: base, persist-credentials: false }
+      - name: Commits and compiler
+        run: |
+          for d in head base; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable; rustc --version; mkdir -p $RUNNER_TEMP/l; echo "L=$RUNNER_TEMP/l" >> "$GITHUB_ENV"
+      - name: The box in a line
+        run: |
+          for d in base head; do echo "== $d"; cp tools/rev/diag.rs $d/native/rust/crates/bake-core/tests/diag1729.rs; done
+          (cd head/native/rust; CARGO_TARGET_DIR=$RUNNER_TEMP/th cargo test --locked -p bake-core --test diag1729 diag -- --nocapture > $L/head.log 2>&1) & a=$!
+          x=0; (cd base/native/rust; CARGO_TARGET_DIR=$RUNNER_TEMP/tb cargo test --locked -p bake-core --test diag1729 diag -- --nocapture > $L/base.log 2>&1) || x=1
+          wait $a || x=1
+          for d in base head; do echo "== $d"; grep DIAG $L/$d.log || tail -40 $L/$d.log; done; exit $x
