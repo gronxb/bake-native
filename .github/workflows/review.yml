@@ -1,0 +1,51 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-18h']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  styles:
+    strategy: { fail-fast: false, matrix: { part: ['same-allow-singles-tags', 'inl-twin', 'sheetsinl', 'sheets', 'eq1-eq2', 'final-refs-refs2-marks'] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { PART_ID: '${{ matrix.part }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '5c50cbdbee0e7f8f00e56860ad0f3e1d3e1b64ed', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '5c50cbdbee0e7f8f00e56860ad0f3e1d3e1b64ed'
+          test "$(git -C parent rev-parse HEAD)" = 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd'
+          git -C head update-ref refs/remotes/origin/main 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc
+          rustup toolchain install stable --profile minimal && rustup default stable
+          (cd head && pnpm install --frozen-lockfile > $L/install-head.log 2>&1 && pnpm build > $L/js-head.log 2>&1) || { tail -30 $L/js-head.log $L/install-head.log; exit 1; }
+          (cd parent && pnpm install --frozen-lockfile > $L/install-parent.log 2>&1 && pnpm build > $L/js-parent.log 2>&1) || { tail -30 $L/js-parent.log $L/install-parent.log; exit 1; }
+          (cd head; cargo build --locked --release --manifest-path "$PWD/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          (cd parent; cargo build --locked --release --manifest-path "$PWD/native/rust/Cargo.toml" --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1)
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"; cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Styles, notes, tags, equal errors
+        if: ${{ !cancelled() }}
+        run: |
+          TR='head parent'; set +e; go() { n=$1; [ $RB/$n.json -ef $L/$n.json ] || cp $RB/$n.json $L/; for s in $TR; do STEP=12 node $P/run.mjs $s $RB/$n.json $L/$n-$s.json > $L/$n-$s.log 2>&1 & done; wait; }
+          node $P/sheets.mjs $RB/sheets.json 35 130; node $P/sheets.mjs $RB/sheetsinl.json 36 90 inline; node $P/same.mjs $RB/same.json; node $P/allow.mjs $RB/allow.json; node $P/inl.mjs $RB/inl.json 71 50; node $P/singles.mjs $RB/singles.json; node $P/tags.mjs $RB/tags.json; node $P/twin.mjs gen $RB/twin.json 81 40
+          node $P/equal.mjs gen 11217 150 $RB/eq1.json; node $P/equal.mjs gen 11317 150 $RB/eq2.json; node $P/final.mjs gen > $RB/final.json; node $P/refs.mjs > $RB/refs.json; node $P/refs2.mjs > $RB/refs2.json; node $P/marks.mjs gen $RB/marks.json
+          for n in ${PART_ID//-/ }; do go $n; echo "== $n"; A="$L/$n.json $L/$n-head.json $L/$n-parent.json"; B="$L/$n.json head=$L/$n-head.json parent=$L/$n-parent.json"; (case $n in
+          sheets*) N=10 node $P/sheetsj.mjs $A;; same|allow) node $P/samej.mjs $A;; inl) node $P/inlk.mjs $A;; tags) node $P/tagsum.mjs $A;; twin) node $P/twin.mjs judge $A;; eq*) node $P/equal.mjs judge $B;; final) ALL=1 node $P/final.mjs show $L/$n.json $L/$n-parent.json $L/$n-head.json;; marks) node $P/marks.mjs show $A | tail -12;; esac; echo "-- lines"; node $P/mix.mjs judge $B) 2>&1 | tee $L/judge-$n.txt | cut -c1-500 | head -100; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'styles-${{ matrix.part }}', path: '${{ runner.temp }}/logs', retention-days: 7 }
