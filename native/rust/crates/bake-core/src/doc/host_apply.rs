@@ -1,4 +1,5 @@
 use super::*;
+use super::properties::has_no_box;
 use crate::layout::PlacedFrom;
 
 impl DocCore {
@@ -51,12 +52,21 @@ impl<H: NativeHostConfig> Doc<H> {
             stats.host_calls += self.detach_view(node);
         }
         self.end_overscroll(node);
-        (*node).applied.place = PagePlace::ORIGIN;
+        // A box that was in a line keeps no place: its view knows none of the changes since then, and gets them all when it
+        // comes back outside a line. A new box has no frame yet.
+        if (*node).applied.place.is_some() || (*node).applied.frame.is_none() {
+            (*node).applied.place = PagePlace::ORIGIN;
+        }
         // The frame says "empty" from here on. The drawing does not: no ring equals this one, so a box that comes
         // back empty is drawn again.
         (*node).paint_ring.0 = f32::NAN;
         self.sync_frame(node, Frame::default(), Frame::default(), lifted, stats);
         self.clear_skipped_children(node, true, stats);
+        // What a box knows nothing of comes back with all of it. Any other one keeps what is still to send, but not the mark
+        // of a change inside: the boxes around it have none after this walk, so `mark_dirty` would stop here, and no commit
+        // would hear of the next change. The layout that gives the box a place needs no mark either.
+        let knows_nothing = (*node).applied.view_kind.is_none() || !(*node).applied.place.is_some();
+        (*node).dirty &= if knows_nothing { 0 } else { !(DIRTY_SUBTREE | DIRTY_LAYOUT) };
     }
 
     // Inline descendants are placed by their paragraph, outside the host walk.
@@ -64,7 +74,10 @@ impl<H: NativeHostConfig> Doc<H> {
     unsafe fn clear_skipped_children(&mut self, node: *mut Node, hidden: bool, stats: &mut CommitStats) {
         for &child in &(*node).children {
             if hidden || (*child).computed.display == DISPLAY_NONE {
-                self.clear_hidden_frames(child, stats);
+                // One that is empty already, with nothing new in it, needs no second walk.
+                if !has_no_box(child) || (*child).dirty != 0 {
+                    self.clear_hidden_frames(child, stats);
+                }
             } else if (*child).paragraph.is_some() {
                 self.clear_skipped_children(child, false, stats);
             }
@@ -106,6 +119,8 @@ impl<H: NativeHostConfig> Doc<H> {
         parent_shift: (f64, f64),
         stats: &mut CommitStats,
     ) {
+        #[cfg(test)]
+        super::references::VISITS.set(super::references::VISITS.get() + 1);
         let mut dirty = (*node).dirty;
         let text_width = (*node).pending_text_width.take();
         let lift_recheck = recheck_lifts
@@ -121,15 +136,21 @@ impl<H: NativeHostConfig> Doc<H> {
             // would stay: only the view that leaves with the focus closes it.
             stats.host_calls += self.detach_view(node);
             self.clear_hidden_frames(node, stats);
+            // The host still has the old words. What shows the text again can be a rule about another element, which
+            // does not say that the words changed.
+            (*node).applied.text_applied &= dirty & DIRTY_TEXT == 0;
             (*node).dirty = 0;
             return;
         }
 
         let vk = (*node).effective_view_kind();
         let (old_frame, old_place) = ((*node).applied.frame, (*node).applied.place);
-        if !old_place.is_some() {
-            // New, or drawn by its paragraph until now: a view of its own knows none of the changes since then.
+        if (*node).applied.view_kind.is_none() && !(*node).is_root {
             (*node).dirty |= DIRTY_INITIAL;
+            dirty = (*node).dirty;
+        } else if !old_place.is_some() {
+            // Drawn by its paragraph until now: its view knows none of the changes since then. Its handlers are compared.
+            (*node).dirty |= DIRTY_INITIAL & !DIRTY_HANDLERS;
             dirty = (*node).dirty;
         }
         let grid = self.layout.grid();
@@ -543,22 +564,12 @@ impl<H: NativeHostConfig> Doc<H> {
                 != 0
                 || (*node).applied.a11y.is_none()
             {
-                let snap = compute_applied_a11y(node);
+                let snap = crate::a11y::applied_a11y(node, Some(&self.core.references));
                 let skip_trivial = (*node).applied.a11y.is_none() && snap.is_trivial();
                 if skip_trivial {
                     (*node).applied.a11y = Some(snap);
                 } else if (*node).applied.a11y.as_ref() != Some(&snap) {
-                    if self.host.supports(|h| h.set_a11y.is_some()) {
-                        self.host.set_a11y(H::view_from_raw(view), &bake_host::ResolvedA11y {
-                            role: snap.role, heading_level: snap.heading_level, flags: snap.flags,
-                            label_ptr: snap.label.as_ptr(), label_len: snap.label.len(),
-                            value_ptr: snap.value.as_ptr(), value_len: snap.value.len(),
-                            test_id_ptr: snap.test_id.as_ptr(), test_id_len: snap.test_id.len(),
-                            ..Default::default()
-                        });
-                        stats.host_calls += 1;
-                    }
-                    (*node).applied.a11y = Some(snap);
+                    stats.host_calls += u32::from(self.send_a11y(node, snap));
                 }
             }
         }
