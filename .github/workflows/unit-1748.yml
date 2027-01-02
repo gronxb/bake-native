@@ -1,0 +1,82 @@
+# Rules, types, the tests of the CI plan, and the two crates that use the core, on one commit. It is on this branch only.
+name: Unit tests of one commit
+on:
+  push:
+    branches: ['keep/1748-unit*']
+permissions:
+  contents: read
+env:
+  COMMIT: 52d32b6a0426244e50b6c9b1ebe4e6d5033e7c6b
+  TREE: aa32ae2e634035d1ab5fd545cf3e07da5b687da6
+  BAKE_CHECK_BASE: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '52d32b6a0426244e50b6c9b1ebe4e6d5033e7c6b', fetch-depth: 0, persist-credentials: false }
+      - name: What is checked out
+        run: |
+          echo "commit $(git rev-parse HEAD) tree $(git rev-parse 'HEAD^{tree}') parent $(git rev-parse 'HEAD^')"
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ]; [ "$(git rev-parse 'HEAD^{tree}')" = "$TREE" ]; [ "$(git merge-base HEAD "$BAKE_CHECK_BASE")" = "$BAKE_CHECK_BASE" ]
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - name: All tests of bake-core
+        run: |
+          cd native/rust; code=0; cargo test --locked --no-fail-fast -p bake-core --features url-ffi > "$RUNNER_TEMP/core.txt" 2>&1 || code=$?
+          grep -E '^error|FAILED|panicked' -A12 "$RUNNER_TEMP/core.txt" | cut -c1-300 | head -150 || true
+          grep -E '^test .*(a_walk_that_stops|a_set_keeps_the_order|names_go_to_the_host)' "$RUNNER_TEMP/core.txt" || true
+          awk '/^test result/ {n++; p+=$4; f+=$6; i+=$8} END {print "BAKE-CORE " n " suites, " p " passed, " f " failed, " i " ignored"; exit !(n > 100 && p > 1000 && f == 0)}' "$RUNNER_TEMP/core.txt"; [ "$code" = 0 ]
+      - name: Two planted faults that the repaired test must find
+        if: ${{ !cancelled() }}
+        run: |
+          cat > "$RUNNER_TEMP/plant.py" <<'PY'
+          """plant.py <names.rs> <marks|labels>: a wrong `rename_outer_once`. `marks`: it stops at any box that an earlier walk passed. `labels`: one label is missing."""
+          import sys
+          p, what = sys.argv[1:]; s = open(p).read()
+          a, b = {"marks": ("            before >= reach as u8\n", "            before > 0\n"),
+                  "labels": ("        self.renamed = passed;\n", "        self.renamed = passed;\n        let one = self.references.relabelled.iter().next();\n        if let Some(one) = one {\n            self.references.relabelled.remove(one);\n        }\n")}[what]
+          assert s.count(a) == 1, (what, s.count(a)); open(p, "w").write(s.replace(a, b))
+          PY
+          F=native/rust/crates/bake-core/src/doc/names.rs; bad=0
+          for what in marks labels; do git checkout -q -- $F; python3 "$RUNNER_TEMP/plant.py" $F $what; git diff --stat; code=0
+            (cd native/rust; cargo test --locked -p bake-core --features url-ffi --lib a_walk_that_stops > "$RUNNER_TEMP/$what.txt" 2>&1) || code=$?; grep -E '^error|^test |left:|right:|panicked|case ' -A1 "$RUNNER_TEMP/$what.txt" | cut -c1-300 | head -20
+            if [ $code != 0 ] && grep -q 'case [0-9]*, ' "$RUNNER_TEMP/$what.txt"; then echo "PLANTED $what: red, as it must be"; else echo "PLANTED $what: NOT FOUND, exit $code"; bad=1; fi; done
+          git checkout -q -- $F; exit $bad
+      - name: bake-abi and bake-host-android
+        if: ${{ !cancelled() }}
+        run: |
+          cd native/rust; code=0; cargo test --locked --no-fail-fast -p bake-abi -p bake-host-android > "$RUNNER_TEMP/crates.txt" 2>&1 || code=$?
+          grep -E '^error|FAILED|panicked' -A12 "$RUNNER_TEMP/crates.txt" | cut -c1-300 | head -150 || true
+          grep -E '^test .*(native_host::ops::tests|text_names|a_text_that_comes_back)' "$RUNNER_TEMP/crates.txt" || true
+          echo "effects tests that ran: $(grep -cE '^test native_host::ops::tests::.* ok$' "$RUNNER_TEMP/crates.txt")"
+          awk '/^test result/ {n++; p+=$4; f+=$6; i+=$8} END {print "CRATES " n " suites, " p " passed, " f " failed, " i " ignored"; exit !(p > 0 && f == 0)}' "$RUNNER_TEMP/crates.txt"
+          [ "$code" = 0 ]; [ "$(grep -cE '^test native_host::ops::tests::.* ok$' "$RUNNER_TEMP/crates.txt")" -gt 0 ]
+      - name: The tree is as it was
+        if: ${{ !cancelled() }}
+        run: git status --short; [ -z "$(git status --short)" ]
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '52d32b6a0426244e50b6c9b1ebe4e6d5033e7c6b', fetch-depth: 0, persist-credentials: false }
+      - name: What is checked out
+        run: |
+          echo "commit $(git rev-parse HEAD) tree $(git rev-parse 'HEAD^{tree}') parent $(git rev-parse 'HEAD^')"
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ]; [ "$(git rev-parse 'HEAD^{tree}')" = "$TREE" ]; [ "$(git merge-base HEAD "$BAKE_CHECK_BASE")" = "$BAKE_CHECK_BASE" ]
+      - uses: ./.github/actions/node-and-pnpm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - name: The whole stage rules, and typecheck
+        run: pnpm check --only rules,typecheck --base "$BAKE_CHECK_BASE" --no-cache
+      - name: The tests of the CI plan
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run $(ls tools/ci-*.test.ts)
+      - name: The tree is as it was
+        if: ${{ !cancelled() }}
+        run: git status --short; [ -z "$(git status --short)" ]
