@@ -540,17 +540,14 @@ fn another_word_for_the_same_side_makes_no_call() {
 fn a_word_that_made_no_call_counts_later() {
     const QUERY: &str = ".p { container-type: inline-size } @container (min-width: 300px) { .i { direction: rtl } }";
     type Later = unsafe fn(&mut Page);
-    unsafe fn class(page: &mut Page, node: *mut Node, class: &str) {
-        page.doc.set_class_list(node, class);
-    }
     let changes: [(&str, Later); 7] = [
-        ("the parent reads the other way", |page| unsafe { class(page, page.parent, "p rtl") }),
+        ("the parent reads the other way", |page| unsafe { page.doc.set_class_list(page.parent, "p rtl") }),
         ("the parent reads the other way by its style", |page| unsafe {
             page.doc.set_style(page.parent, StyleKey::Direction, 1., UNIT_POINT);
         }),
         ("the children read the other way", |page| unsafe {
             for kid in page.kids {
-                class(page, kid, "i rtl inherit");
+                page.doc.set_class_list(kid, "i rtl inherit");
             }
         }),
         ("a child comes that reads the other way", |page| unsafe {
@@ -561,8 +558,8 @@ fn a_word_that_made_no_call_counts_later() {
             page.kids[0] = text;
         }),
         ("a child goes away and comes back the other way", |page| unsafe {
-            let text = page.kids[0];
-            page.doc.insert_node(page.doc.root, text, null_mut());
+            let (root, text) = (page.doc.root, page.kids[0]);
+            page.doc.insert_node(root, text, null_mut());
             page.doc.commit(400., 400.);
             page.doc.set_class_list(text, "i rtl");
             page.doc.insert_node(page.parent, text, null_mut());
