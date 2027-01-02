@@ -1,0 +1,14 @@
+// node watch.mjs <tree>: bake dev -t web, saves one after the other; what each round prints
+import { spawn } from 'node:child_process'; import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'; import { dirname, join } from 'node:path';
+const RB = process.env.RB ?? '/w1744', tree = process.argv[2], A = (b) => `export function App() @{\n  ${b}\n}\n`;
+const F = '<style>.a { float: left }</style>', G = '<style>.a { color: red }</style>', S = {
+  'css then tag': [A(`<><view class="a" />${G}</>`), A(`<><view class="a" />\n${F}</>`), A(`<><view class="a" /><div />\n${F}</>`)],
+  'tag then css first': [A(`<><view class="a" />${G}</>`), A(`<>${F}<view class="a" />\n<div /></>`), A(`<>${F}<view class="a" />\n</>`)],
+  'inline then tag': [A('<view />'), A("<view style={{ float: 'left' }}>\n</view>"), A("<view style={{ float: 'left' }}>\n<div /></view>"), A('<view />')],
+  'inline then syntax': [A('<view />'), A("<view style={{ float: 'left' }}>\n</view>"), A("<view style={{ float: 'left' }}>\n")],
+  'refs': ['import { useRef } from "octane";\n' + "export function App() @{\n  const box = useRef(null);\n  <view ref={box} onClick={() => { box.current?.scrollTo(0);\n box.current?.closest('a'); }} />\n}\n"],
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+await Promise.all(Object.entries(S).map(async ([name, steps], i) => { await wait(i * 1500); const root = `${RB}/apps/watch-${tree}-${i}`; rmSync(root, { recursive: true, force: true }); mkdirSync(join(root, 'src'), { recursive: true }); symlinkSync(`${RB}/${tree}/node_modules`, join(root, 'node_modules')); const w = (x) => writeFileSync(join(root, 'src/App.tsrx'), x); w(steps[0]);
+  const ev = []; let buf = ''; const p = spawn(process.execPath, [`${RB}/${tree}/packages/cli/dist/bake.js`, 'dev', '-t', 'web', '--json', '--port', String(5600 + i * 20 + { parent: 0, old: 5, head: 10 }[tree]), '--root', root]); p.stdout.on('data', (d) => { buf += d; let k; while ((k = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, k); buf = buf.slice(k + 1); try { const j = JSON.parse(l); if (j.event === 'build') ev.push(j); } catch {} } }); let err = ''; p.stderr.on('data', (d) => (err += d));
+  const out = [`## ${tree} | ${name}`]; for (let k = 0; k < steps.length; k++) { const n = ev.length; if (k) { w(steps[k]); } let t = 0; while (ev.length === (k ? n : 0) && t++ < 500) await wait(100); await wait(800); const e = ev.at(-1); out.push(`  save ${k} ok ${e?.ok} builds ${ev.length}`, ...(e?.diagnostics ?? []).map((d) => '    top  ' + d.replaceAll(root, '$R').slice(0, 105)), ...(e?.targets?.web?.diagnostics ?? []).map((d) => '    web  ' + d.slice(0, 105))); } p.kill('SIGTERM'); await wait(300); p.kill('SIGKILL'); if (!ev.length) out.push(err.slice(0, 400)); console.log(out.join('\n')); rmSync(root, { recursive: true, force: true }); }));
