@@ -1,0 +1,50 @@
+name: Layout repairs, tests and cost
+on: { push: { branches: [keep/bakery4-layout-a1] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, A: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f, B: a4736bab71479eb754106e5fd2f74bb84a4d625e }
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable
+          git checkout -q $B; git rev-parse HEAD 'HEAD^{tree}'; git diff --stat $A $B
+      - name: All tests of bake-core
+        run: |
+          set -o pipefail; cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi 2>&1 | tee all.txt | grep -E 'FAILED|panicked|^error' || true
+          grep '^test result' all.txt | awk '{p+=$4; f+=$6; i+=$8} END {print "ALL passed", p, "failed", f, "ignored", i; exit f > 0 || p == 0}'
+      - name: The random changes are red without each clearing
+        if: always()
+        run: |
+          T=native/rust/vendor/taffy/src/tree/taffy_tree.rs
+          one() { cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test margin_memory > o.txt 2>&1 && r=green || r=red; grep -q '^test result' o.txt; echo "MEMORY $1 $r $(grep -oE 'seed [0-9]+, after' o.txt | head -1)"; test $r = $2; }
+          one whole green
+          perl -0pi -e 's/self\.margin_at_start\.take\(\)/None::<bool>/' $T; test "$(git diff --numstat | cut -f1)" = 1; one no-clearing red; git checkout -q -- native
+      - name: An empty text in a box of a fixed size
+        if: always()
+        run: |
+          for s in $A $B; do git checkout -q -f $s; cp "$RUNNER_TEMP/probe/small.rs" native/rust/crates/bake-core/tests/zz_small.rs; cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_small -- --nocapture 2>&1 | grep SMALL | sed "s/^/$s /"; rm native/rust/crates/bake-core/tests/zz_small.rs; done
+      - name: How deep a chain each stack holds
+        if: always()
+        run: |
+          for s in $A $B; do git checkout -q -f $s; n=$([ $s = $A ] && echo main || echo new); cp "$RUNNER_TEMP/probe/stack.rs" native/rust/crates/bake-core/tests/zz_stack.rs
+            for p in '' --release; do cargo test $p --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_stack --no-run --message-format json | grep '"zz_stack"' | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 | tail -1 > exe; python3 "$RUNNER_TEMP/probe/stack.py" "$n${p:---debug}" "$(cat exe)"; done; rm native/rust/crates/bake-core/tests/zz_stack.rs; done
+  cost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; sudo apt-get update -qq; sudo apt-get install -y valgrind > /dev/null
+          for s in $A $B; do git checkout -q $s; git rev-parse HEAD 'HEAD^{tree}'; cp "$RUNNER_TEMP/probe/cost.rs" native/rust/crates/bake-core/tests/zz_cost.rs
+            CARGO_PROFILE_RELEASE_STRIP=none CARGO_TARGET_DIR="$RUNNER_TEMP/$s" cargo test --release --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_cost --no-run --message-format json | grep '"zz_cost"' | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 | tail -1 > exe; cp "$(cat exe)" "$RUNNER_TEMP/bin.$s"; rm native/rust/crates/bake-core/tests/zz_cost.rs; done
+          if cmp -s "$RUNNER_TEMP/bin.$A" "$RUNNER_TEMP/bin.$B"; then echo 'one program'; exit 1; fi
+          count() { o=$(CASE=$2 NODES=$3 FRAMES=$4 valgrind --tool=callgrind --collect-atstart=no --callgrind-out-file=/dev/null "$5" --nocapture 2>&1); echo "COUNT $1 $2 $3 $4 $(grep -o 'Collected : [0-9]*' <<< "$o") $(grep '^CALLS' <<< "$o" | cut -d: -f2)"; }; export -f count
+          for n in 5000 1000 100; do for c in plain texts blocks blocks-own blocks-mixed blocks-shrink placed placed-deep grids grids-wide empty-grids empty-placed; do for k in '' -leaf; do for x in $A $B; do echo "$([ $x = $A ] && echo main || echo new) $c$k $n 20 $RUNNER_TEMP/bin.$x"; done; done; done; done | xargs -P 4 -L 1 bash -c 'count "$@"' _ | tee counts.txt
+          test "$(grep -c 'Collected : [1-9]' counts.txt)" = 144
