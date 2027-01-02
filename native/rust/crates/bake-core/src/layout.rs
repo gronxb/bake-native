@@ -175,6 +175,15 @@ impl TaffyLayout {
         })
     }
 
+    /// Whether a box has an area, together with what reaches out of it on any side.
+    pub(crate) fn covers_area(&self, id: LayoutNodeId) -> bool {
+        let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return true };
+        let (overflow, inside) = (style.overflow, l.scrollable_overflow_rect.rect());
+        let clips = overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
+        (l.size.width > 0.0 || !clips && inside.right > inside.left)
+            && (l.size.height > 0.0 || !clips && inside.bottom > inside.top)
+    }
+
     pub fn scrollable_size(&self, id: LayoutNodeId) -> (f32, f32) {
         self.tree
             .layout(id)

@@ -4,11 +4,13 @@
 use super::common::scrollable_overflow::{ScrollableOverflowContainer, finalize_scrollable_overflow};
 use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis};
 use crate::geometry::{Line, Point, Rect, Size};
-use crate::style::{AlignContent, AlignItems, AvailableSpace, Contain, ContainingBlockClaims, Overflow};
+use crate::style::{AlignContent, AlignContentKeyword, AlignItems, AvailableSpace, Contain, ContainingBlockClaims, Overflow};
 use crate::tree::{
     AxisStaticPosition, Baselines, Layout, LayoutInput, LayoutOutput, LayoutPartialTreeExt, NodeId, OofCandidate,
     OofCandidates, OofPositioningArea, RunMode, SizingMode,
 };
+#[cfg(feature = "content_size")]
+use crate::tree::ScrollableOverflow;
 use crate::util::MaybeMath;
 use crate::util::debug::debug_log;
 use crate::util::sys::{GridTrackVec, Vec, f32_max, f32_min};
@@ -87,8 +89,16 @@ struct GridContainerConstants {
     available_grid_space: Size<AvailableSpace>,
     /// The container's border-box size, if definite
     outer_node_size: Size<Option<f32>>,
+    /// The content-box size that decides how often `auto-fill` and `auto-fit` tracks repeat
+    size_for_repetition: Size<Option<f32>>,
+    /// Whether these tracks have to fit into that size, else they have to fill it
+    repetitions_fit: Size<bool>,
     /// The container's content-box min size, if definite
     inner_min_size: Size<Option<f32>>,
+    /// BAKE patch 26: the axes whose min size is that of the other axis through the ratio
+    min_size_is_from_ratio: Size<bool>,
+    /// BAKE patch 26: the same for the max size
+    max_size_is_from_ratio: Size<bool>,
     /// The container's content-box max size, if definite
     inner_max_size: Size<Option<f32>>,
     /// The container's content-box size, if definite
@@ -117,16 +127,21 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
     let box_sizing_adjustment =
         if style.box_sizing() == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
 
-    let min_size = style
-        .min_size()
-        .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
-        .maybe_add(box_sizing_adjustment);
-    let max_size = style
-        .max_size()
-        .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
-        .maybe_add(box_sizing_adjustment);
+    let own_min_size = style.min_size().maybe_resolve(parent_size, |val, basis| tree.calc(val, basis));
+    // A size that the parent has decided already went through the minimum and maximum. A percentage
+    // would now take from a parent height that came from the content, and change it once more.
+    let only_if_open = |size: Size<Option<f32>>| size.zip_map(known_dimensions, |size, known| size.filter(|_| known.is_none() || !crate::on(b'M')));
+    let styled_min_size = own_min_size.maybe_apply_aspect_ratio(aspect_ratio).maybe_add(box_sizing_adjustment);
+    let min_size = only_if_open(styled_min_size);
+    let is_from_ratio = |own: Option<f32>, used: Option<f32>| own.is_none() && used.is_some();
+    // While the content is measured for the size of the grid itself, the ratio has not given it one yet.
+    let min_size_is_from_ratio = own_min_size
+        .zip_map(min_size, is_from_ratio)
+        .map(|is_from_ratio| is_from_ratio && inputs.sizing_mode == SizingMode::InherentSize);
+    let own_max_size = style.max_size().maybe_resolve(parent_size, |val, basis| tree.calc(val, basis));
+    let styled_max_size = own_max_size.maybe_apply_aspect_ratio(aspect_ratio).maybe_add(box_sizing_adjustment);
+    let max_size = only_if_open(styled_max_size);
+    let max_size_is_from_ratio = own_max_size.zip_map(max_size, is_from_ratio);
     let preferred_size = if inputs.sizing_mode == SizingMode::InherentSize {
         style
             .size()
@@ -162,7 +177,16 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
     let justify_content = style.grid_align_content(AbstractAxis::Inline);
     let align_items = style.align_items();
     let justify_items = style.justify_items();
-    let constrained_available_space = known_dimensions
+    // A height that came from the rows does not decide about them: they have the size and the number that it came from.
+    let sizes_for_tracks = Size {
+        height: known_dimensions.height.filter(|_| inputs.known_dimensions_are_definite.height || !crate::on(b'K')),
+        ..known_dimensions
+    };
+    let available_space = Size {
+        height: if sizes_for_tracks.height == known_dimensions.height { available_space.height } else { AvailableSpace::MaxContent },
+        ..available_space
+    };
+    let constrained_available_space = sizes_for_tracks
         .or(preferred_size)
         .map(|size| size.map(AvailableSpace::Definite))
         .unwrap_or(available_space)
@@ -185,6 +209,14 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
     // (which are border-box sizes) need converting to content-box sizes before being passed to it
     let inner_min_size = min_size.maybe_sub(content_box_inset.sum_axes());
     let inner_max_size = max_size.maybe_sub(content_box_inset.sum_axes());
+    // The number of `auto-fill` and `auto-fit` tracks depends on a definite size, else on the maximum, else on the minimum.
+    let size_or_maximum = sizes_for_tracks.or(preferred_size).or(styled_max_size);
+    let repetitions_fit = size_or_maximum.map(|size| size.is_some());
+    let size_for_repetition = size_or_maximum
+        .or(styled_min_size)
+        .maybe_clamp(styled_min_size, styled_max_size)
+        .maybe_max(padding_border_size)
+        .maybe_sub(content_box_inset.sum_axes());
     let inner_node_size = Size {
         width: outer_node_size.width.map(|space| space - content_box_inset.horizontal_axis_sum()),
         height: outer_node_size.height.map(|space| space - content_box_inset.vertical_axis_sum()),
@@ -210,7 +242,11 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
         justify_items,
         available_grid_space,
         outer_node_size,
+        size_for_repetition,
+        repetitions_fit,
         inner_min_size,
+        min_size_is_from_ratio,
+        max_size_is_from_ratio,
         inner_max_size,
         inner_node_size,
     }
@@ -265,6 +301,68 @@ pub(crate) fn empty_grid_tracks<Tree: LayoutGridContainer>(
         ..inputs
     };
     compute_grid(tree, node, inputs, Some(kept)).size
+}
+
+/// BAKE patch 26: how far a grid without children scrolls, which is `size` large. Its tracks are part of its own range. They are
+/// not part of the range of a box around it.
+#[cfg(feature = "content_size")]
+#[inline(never)]
+pub(crate) fn empty_grid_overflow<Tree: LayoutGridContainer>(
+    tree: &mut Tree,
+    node: NodeId,
+    inputs: LayoutInput,
+    size: Size<f32>,
+    kept: &mut EmptyGridTracks,
+) -> ScrollableOverflow {
+    let inputs = LayoutInput {
+        run_mode: RunMode::PerformLayout,
+        sizing_mode: SizingMode::ContentSize,
+        axis: RequestedAxis::Both,
+        known_dimensions: size.map(Some),
+        ..inputs
+    };
+    compute_grid(tree, node, inputs, Some(kept)).scrollable_overflow_rect
+}
+
+/// BAKE patch 26: the tracks of a grid without children, from the first to the last and with the padding after them.
+#[cfg(feature = "content_size")]
+#[inline(never)]
+fn empty_grid_range<S: CheapCloneStr>(constants: &GridContainerConstants, grid: &mut Grid<S>, size: Size<f32>) -> ScrollableOverflow {
+    let &GridContainerConstants { direction, padding, border, scrollbar_gutter, content_box_inset, .. } = constants;
+    let content_box = (size - content_box_inset.sum_axes()).map(|size| size.max(0.0));
+    align_grid(constants, grid, size, content_box);
+    // Without a track in the template there is one of its own, which has a size only if it is stretched.
+    let range = |tracks: &[GridTrack], align: AlignContent, start: f32, room: f32| {
+        if tracks.iter().all(|track| track.kind == GridTrackKind::Gutter) {
+            return Line { start, end: if align.keyword == AlignContentKeyword::Stretch { start + room } else { start } };
+        }
+        tracks.iter().fold(Line { start: f32::INFINITY, end: f32::NEG_INFINITY }, |range, track| Line {
+            start: f32_min(range.start, track.offset),
+            end: f32_max(range.end, track.offset + track.base_size),
+        })
+    };
+    let is_rtl = direction.is_rtl();
+    let left = border.left + padding.left + if is_rtl { scrollbar_gutter.x } else { 0.0 };
+    let x = range(&grid.columns, constants.justify_content, left, content_box.width);
+    let y = range(&grid.rows, constants.align_content, border.top + padding.top, content_box.height);
+    let client = size - border.sum_axes() - Size { width: scrollbar_gutter.x, height: scrollbar_gutter.y };
+    let origin = border.left + if is_rtl { scrollbar_gutter.x } else { 0.0 };
+    let rect = Rect {
+        left: f32_min(x.start - origin - if is_rtl { padding.left } else { 0.0 }, 0.0),
+        right: f32_max(x.end - origin + if is_rtl { 0.0 } else { padding.right }, 0.0),
+        top: f32_min(y.start - border.top, 0.0),
+        bottom: f32_max(y.end - border.top + padding.bottom, 0.0),
+    };
+    // Tracks that lie wholly before the start of the box cannot be scrolled to.
+    let is_before = if is_rtl {
+        x.end > x.start && x.start - origin >= client.width
+    } else {
+        x.end > x.start && x.end <= origin
+    };
+    if is_before || y.end > y.start && y.end <= border.top {
+        return ScrollableOverflow::ZERO;
+    }
+    finalize_scrollable_overflow(rect, client, Point { x: is_rtl, y: false }, true)
 }
 
 /// The items and tracks of a grid, before the tracks have a size.
@@ -322,16 +420,7 @@ fn explicit_grid_size<Tree: LayoutGridContainer>(
     style: &Tree::GridContainerStyle<'_>,
     constants: &GridContainerConstants,
 ) -> (Size<u16>, Size<u16>) {
-    let &GridContainerConstants { padding_border_size, min_size, max_size, content_box_inset, outer_node_size, .. } = constants;
-
-    // This is very similar to the inner_node_size except if the inner_node_size is not definite but the node
-    // has a min- or max- size style then that will be used in it's place.
-    let auto_fit_container_size = outer_node_size
-        .or(max_size)
-        .or(min_size)
-        .maybe_clamp(min_size, max_size)
-        .maybe_max(padding_border_size)
-        .maybe_sub(content_box_inset.sum_axes());
+    let &GridContainerConstants { size_for_repetition, repetitions_fit, .. } = constants;
 
     // If the grid container has a definite size or max size in the relevant axis:
     //   - then the number of repetitions is the largest possible positive integer that does not cause the grid to overflow the content
@@ -339,16 +428,16 @@ fn explicit_grid_size<Tree: LayoutGridContainer>(
     // Otherwise, if the grid container has a definite min size in the relevant axis:
     //   - then the number of repetitions is the smallest possible positive integer that fulfills that minimum requirement
     // Otherwise, the specified track list repeats only once.
-    let auto_repeat_fit_strategy = outer_node_size.or(max_size).map(|val| match val {
-        Some(_) => AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
-        None => AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
+    let auto_repeat_fit_strategy = repetitions_fit.map(|fit| match fit {
+        true => AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
+        false => AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
     });
 
     // Compute the number of rows and columns in the explicit grid *template*
     // (explicit tracks from grid_areas are computed separately below)
     let (col_auto_repetition_count, grid_template_col_count) = compute_explicit_grid_size_in_axis(
         style,
-        auto_fit_container_size.width,
+        size_for_repetition.width,
         auto_repeat_fit_strategy.width,
         |val, basis| tree.calc(val, basis),
         AbsoluteAxis::Horizontal,
@@ -356,7 +445,7 @@ fn explicit_grid_size<Tree: LayoutGridContainer>(
     );
     let (row_auto_repetition_count, grid_template_row_count) = compute_explicit_grid_size_in_axis(
         style,
-        auto_fit_container_size.height,
+        size_for_repetition.height,
         auto_repeat_fit_strategy.height,
         |val, basis| tree.calc(val, basis),
         AbsoluteAxis::Vertical,
@@ -485,7 +574,7 @@ fn build_grid<Tree: LayoutGridContainer>(
     resolve_item_track_indexes(&mut items, final_col_counts, final_row_counts);
     // For each item, and in each axis, determine whether the item crosses any flexible (fr) tracks
     // Record this as a boolean (per-axis) on each item for later use in the track-sizing algorithm
-    determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &columns, &rows);
+    determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &columns, &rows, constants.inner_node_size);
 
     Grid {
         items,
@@ -521,6 +610,7 @@ fn compute_grid<Tree: LayoutGridContainer>(
         available_grid_space,
         outer_node_size,
         inner_min_size,
+        min_size_is_from_ratio,
         inner_max_size,
         mut inner_node_size,
         ..
@@ -569,6 +659,7 @@ fn compute_grid<Tree: LayoutGridContainer>(
             tree,
             AbstractAxis::Inline,
             inner_min_size.get(AbstractAxis::Inline),
+            min_size_is_from_ratio.get(AbstractAxis::Inline),
             inner_max_size.get(AbstractAxis::Inline),
             justify_content,
             align_content,
@@ -623,6 +714,7 @@ fn compute_grid<Tree: LayoutGridContainer>(
         tree,
         AbstractAxis::Block,
         inner_min_size.get(AbstractAxis::Block),
+        min_size_is_from_ratio.get(AbstractAxis::Block),
         inner_max_size.get(AbstractAxis::Block),
         align_content,
         justify_content,
@@ -642,8 +734,21 @@ fn compute_grid<Tree: LayoutGridContainer>(
     debug_log!(dbg: rows.iter().map(|track| track.base_size).collect::<Vec<_>>());
 
     if let Some(kept) = only_tracks {
-        kept.keep([columns, rows]);
-        return LayoutOutput::from_outer_size(Size { width: initial_column_sum, height: initial_row_sum });
+        #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
+        let mut output = LayoutOutput::from_outer_size(
+            // The maximum holds for the content size of a grid with children too, but not one that the ratio makes out of
+            // the other axis.
+            Size { width: initial_column_sum, height: initial_row_sum }
+                .maybe_min(constants.inner_max_size.zip_map(constants.max_size_is_from_ratio, |size, is_from_ratio| {
+                    size.filter(|_| !is_from_ratio || !crate::on(b'Y')).map(|size| f32_max(size, 0.0))
+                })),
+        );
+        #[cfg(feature = "content_size")]
+        if run_mode == RunMode::PerformLayout {
+            output.scrollable_overflow_rect = empty_grid_range(&constants, &mut grid, known_dimensions.unwrap_or(Size::ZERO));
+        }
+        kept.keep([&mut grid.columns, &mut grid.rows]);
+        return output;
     }
 
     // 6. Compute container size
@@ -746,6 +851,7 @@ fn compute_grid<Tree: LayoutGridContainer>(
             tree,
             AbstractAxis::Inline,
             inner_min_size.get(AbstractAxis::Inline),
+            min_size_is_from_ratio.get(AbstractAxis::Inline),
             inner_max_size.get(AbstractAxis::Inline),
             justify_content,
             align_content,
@@ -795,6 +901,7 @@ fn compute_grid<Tree: LayoutGridContainer>(
             tree,
             AbstractAxis::Block,
             inner_min_size.get(AbstractAxis::Block),
+            min_size_is_from_ratio.get(AbstractAxis::Block),
             inner_max_size.get(AbstractAxis::Block),
             align_content,
             justify_content,

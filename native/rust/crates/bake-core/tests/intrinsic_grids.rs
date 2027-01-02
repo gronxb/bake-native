@@ -198,3 +198,39 @@ fn flexible_columns_stay_in_the_room_of_the_grid() {
         ("display: grid; grid-template-columns: 1fr 1fr; width: min-content", &["width: 155px; height: 20px"], [155., 20.]),
     ]);
 }
+
+/// A percentage of a size that is not known yet counts as `auto` for the smallest size of a track, so an item can hold it open.
+#[test]
+fn a_track_with_a_minimum_in_percent_holds_its_item() {
+    sizes(PLACED, &[
+        ("grid-template-columns: minmax(10%, 1fr) auto", &["width: 333px; height: 20px"], [333., 20.]),
+        ("grid-template-columns: minmax(10%, 1fr)", &["width: 333px; height: 20px"], [333., 20.]),
+        ("grid-template-columns: minmax(10%, 1fr) minmax(10%, 1fr)", &["width: 155px; height: 20px"], [280., 20.]),
+        ("grid-template-columns: minmax(10%, 1fr) minmax(0, 1fr)", &["width: 155px; height: 20px"], [280., 20.]),
+        ("grid-template-columns: minmax(10%, 1fr) 60px", &["width: 155px; height: 20px"], [215., 20.]),
+        ("grid-template-columns: minmax(10%, 50px)", &["width: 155px; height: 20px"], [155., 20.]),
+        ("grid-template-columns: minmax(10%, auto) 1fr", &["width: 155px; height: 20px", "width: 20px; height: 20px"], [175., 20.]),
+        ("grid-template-columns: minmax(10%, 1fr) auto; width: 200px", &["width: 333px; height: 20px"], [200., 20.]),
+        ("grid-template-columns: minmax(10px, 1fr) auto", &["width: 333px; height: 20px"], [280., 20.]),
+        ("grid-template-columns: 10% 1fr", &["width: 155px; height: 20px"], [155., 20.]),
+        ("grid-template-columns: minmax(10%, 1fr) minmax(10%, 1fr); max-width: 120px", &["width: 155px; height: 20px"], [120., 20.]),
+        ("grid-template-rows: minmax(10%, 1fr) auto", &["width: 90px; height: 44px"], [90., 44.]),
+        ("grid-template-rows: minmax(10%, 1fr) minmax(10%, 1fr)", &["width: 90px; height: 44px"], [90., 88.]),
+    ]);
+}
+
+/// The largest size of a grid without children holds for the box around it too.
+#[test]
+fn an_empty_grid_is_no_higher_in_its_parent_than_its_maximum() {
+    for (style, want) in [("max-height: 30px", 30.), ("max-height: 0; flex-shrink: 0", 0.), ("max-height: 30px; flex: 1", 30.)] {
+        unsafe {
+            let mut doc = mock_doc();
+            doc.load_stylesheet("body { margin: 0 }");
+            let root = doc.root;
+            let outer = add(&mut doc, root, "position: absolute");
+            add(&mut doc, outer, &format!("display: grid; grid-template-rows: 90px; {style}"));
+            doc.commit(280., 160.);
+            assert_eq!(size(outer)[1], want, "{style}");
+        }
+    }
+}
