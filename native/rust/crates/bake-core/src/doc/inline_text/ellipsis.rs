@@ -63,9 +63,12 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
     // `text-overflow` cuts every line that is too wide, a clamp only the last one.
     let last = p.layout.lines.len().wrapping_sub(1);
     let clamped = p.clamped;
-    let needs = |(i, line): (usize, &InlineLine)| needs_ellipsis(line, width, clamped && i == last, text_overflow);
-    let Some(first) = p.layout.lines.iter().enumerate().position(needs) else { return false };
+    // A line of a block has the place inside the block. In a text from right to left the edges of the block count as room.
     let rtl = (*ptr).computed.inherited.direction == 1;
+    let rooms = if rtl { Vec::new() } else { p.apart.as_mut().map_or_else(Vec::new, |apart| std::mem::take(&mut apart.rooms)) };
+    let room = |i: usize| rooms.get(i).copied().unwrap_or(width);
+    let needs = |(i, line): (usize, &InlineLine)| needs_ellipsis(line, room(i), clamped && i == last, text_overflow);
+    let Some(first) = p.layout.lines.iter().enumerate().position(needs) else { return false };
     let sign = measure_ellipsis(&*ptr, metrics, styled, own);
     let (block_ascent, block_descent) = hooks
         .kept_font_metrics(font, &*ptr, metrics.fonts, metrics.dpr)
@@ -105,7 +108,7 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
             &line,
             block_ascent,
             block_descent,
-            width,
+            room(i),
             rtl,
             clamped && i == last,
             text_overflow,
@@ -132,8 +135,8 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
 /// The outermost atomic inline around each box and each fragment of `p`, itself included.
 unsafe fn atomic_roots(p: &ParagraphState, ptr: *mut Node) -> (Vec<Option<usize>>, Vec<Option<usize>>) {
     let mut roots: Vec<Option<usize>> = vec![None; p.boxes.len()];
-    for atom in &p.atoms {
-        roots[atom.index] = Some(atom.index);
+    for (base, atom) in p.atoms.iter().map(|atom| (0, atom)).chain(p.nested()).filter(|(_, atom)| !atom.own_line) {
+        roots[base + atom.index] = Some(base + atom.index);
     }
     // A parent comes before its children, so its root is final here.
     for i in 0..roots.len() {

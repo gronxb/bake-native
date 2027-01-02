@@ -239,7 +239,7 @@ pub(super) unsafe fn any_child_has_inline_box_paint(
             continue;
         }
         let s = &child.computed;
-        if has_inline_box_geometry(s) {
+        if has_inline_box_geometry(s) || (p.blocks_inside() && super::own_line::is_block(child)) {
             return true;
         }
         if (s.background_color >> 24) != 0
@@ -277,7 +277,7 @@ pub(super) unsafe fn collect_inline_box_paint_into(
         if super::is_text_run(child) {
             continue;
         }
-        if has_inline_box_geometry(&child.computed) {
+        if has_inline_box_geometry(&child.computed) || (p.blocks_inside() && super::own_line::is_block(child)) {
             has_box_layout = true;
         }
         let paint_rect = Frame {
