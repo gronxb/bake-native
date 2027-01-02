@@ -1,0 +1,41 @@
+name: Backdrop text comparison o
+on:
+  push:
+    branches: ['keep/review-1720-r60']
+permissions:
+  contents: read
+env:
+  NO_COLOR: 1
+  CI: 1
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  parity5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: sudo mkdir -p /w1720/tmp && sudo chown -R "$USER" /w1720 && mv probe/probe /w1720/in && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, clean: false, persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Browsers
+        run: |
+          (node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium && pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium && sudo apt-get install -y --no-install-recommends ffmpeg) > /w1720/pw.log 2>&1 || { tail -20 /w1720/pw.log; exit 1; }
+      - name: The files under test
+        run: |
+          cd tests/e2e/parity5; cp web.ts /w1720/web.base.ts; cp compare.ts /w1720/compare.base.ts; cp -r /w1720/in/p5/. .; git status --short; sha256sum web.ts compare.ts web.test.ts compare.test.ts
+      - name: All tests of parity5
+        env: { TMPDIR: /w1720/tmp }
+        run: pnpm exec vitest run tests/e2e/parity5 2>&1 | grep -v '^ *✓' | tail -60
+      - name: The changes of the margins
+        env: { TMPDIR: /w1720/tmp, PART: 0/1, ONLY: margin }
+        run: node /w1720/in/mut6.mjs 2>&1 | cut -c1-300 | tee /w1720/m.log; test "$(grep -c ' caught ' /w1720/m.log)" -ge 3; ! grep -q 'SURVIVED\|NOT APPLIED' /w1720/m.log
+      - name: The new tests on the old files
+        if: ${{ !cancelled() }}
+        env: { TMPDIR: /w1720/tmp }
+        run: |
+          cp /w1720/web.base.ts tests/e2e/parity5/web.ts; cp /w1720/compare.base.ts tests/e2e/parity5/compare.ts
+          pnpm exec vitest run tests/e2e/parity5/web.test.ts tests/e2e/parity5/compare.test.ts 2>&1 | grep -E '^ *(×|Tests)' | sort -u | tail -5 || true
