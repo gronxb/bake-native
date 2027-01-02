@@ -1,0 +1,108 @@
+name: Linux gate of one exact commit
+
+# A push to this branch checks the commits listed below. It changes nothing.
+on:
+  push:
+    branches: ['keep/linux-gate-*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+
+jobs:
+  gate:
+    name: ${{ matrix.issue }} ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { issue: candidate, part: alone, gradle: false, head: 59045af1e2798d55ca67d3cbb56498fa004c2fa2, base: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b }
+          - { issue: parent, part: alone, gradle: false, head: 4ad04cc6245d74418f5ee3014f592671f6a043b6, base: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b }
+          - { issue: main, part: alone, gradle: false, head: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, base: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b }
+    env:
+      HEAD_SHA: ${{ matrix.head }}
+      BASE_SHA: ${{ matrix.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The commit under test
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD; git log --format="%H %P" "$BASE_SHA..HEAD"
+          git update-ref refs/remotes/origin/main "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs/empty"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          uname -m; nproc; free -m; df -h /
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+      - uses: ./.github/actions/node-and-pnpm
+      - name: hermesc of the published toolchain
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          test -x "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - name: Browsers and ffmpeg
+        if: matrix.part == 'stages' || matrix.part == 'rules' || matrix.part == 'alone' || startsWith(matrix.part, 'vitest-')
+        run: |
+          node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+          pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: The stages that no Linux job of CI has
+        if: matrix.part == 'small'
+        run: |
+          set -o pipefail
+          node tools/check.ts --plan --base "$BASE_SHA" | tee "$L/plan.log"
+          node tools/check.ts --base "$BASE_SHA" --only native-tools --no-cache 2>&1 | tee "$L/native-tools-first.log"
+          BAKE_TEST_COUNTS="$L/counts.jsonl" node tools/check.ts --base "$BASE_SHA" --only js-build,host-coupling,signal-js --no-cache --keep-going --jobs 2 2>&1 | tee "$L/small.log"
+
+      - name: The JS packages and the CSS checker, as the unit test job builds them
+        if: matrix.part == 'alone'
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
+        run: |
+          pnpm check --only js-build --no-cache
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+          echo "BAKE_CSS_LINT=$CARGO_TARGET_DIR/$host/release/bake-css-lint" >> "$GITHUB_ENV"
+      - name: One test alone, three times, then once the other tests of its file
+        if: matrix.part == 'alone'
+        run: |
+          set +e
+          F=tests/fail-closed/renderer-rules.test.ts
+          N='React resolves native namespace exports and takes third-party members whose source native can run'
+          lscpu | grep -E 'Model name|MHz|^CPU\(s\)'
+          for i in 1 2 3; do
+            uptime
+            pnpm exec vitest run $F -t "$N" --reporter=default --reporter=json --outputFile.json="$L/alone-$i.json" > "$L/alone-$i.log" 2>&1; echo "alone $i exit $?"
+            grep -aE 'renderer-rules|Tests |timed out|resolves native' "$L/alone-$i.log"
+          done
+          pnpm exec vitest run $F -t "^(?!.*React resolves native namespace exports)" --reporter=default --reporter=json --outputFile.json="$L/others.json" > "$L/others.log" 2>&1; echo "others exit $?"; tail -n 8 "$L/others.log"
+          test -s "$L/alone-1.json" && test -s "$L/alone-2.json" && test -s "$L/alone-3.json" && test -s "$L/others.json"
+      - name: End state
+        if: ${{ !cancelled() }}
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          git status --short
+          df -h /
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-${{ matrix.issue }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 7
