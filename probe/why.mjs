@@ -1,0 +1,3 @@
+import fs from 'node:fs';const [cf,h,p,...gs]=process.argv.slice(2);const rd=f=>new Map([...fs.readFileSync(f,'utf8').matchAll(/ROW (\d+) (\S+)/g)].map(m=>[+m[1],m[2]==='none'?NaN:+m[2]]));
+const H=rd(h),P=rd(p),T=new Map();let n=0;fs.readFileSync(cf,'utf8').split('\n').filter(Boolean).forEach((l,i)=>{const c=l.split('|'),w=+c[6];if(Math.abs(H.get(i)-w)<1||Math.abs(P.get(i)-w)<1)return;n++;const own=c[4].replace(/.*-box; /,'');const f={k:c[0]+c[1],b:c[2]||'none',r:c[5],o:own};const k=gs.map(g=>f[g]).join(' | ');if(!T.has(k))T.set(k,[0,'']);const t=T.get(k);t[0]++;if(!t[1])t[1]=`#${i} web ${w} main ${P.get(i)} now ${H.get(i)}`});
+console.log(n);for(const [k,v] of [...T].sort((a,b)=>b[1][0]-a[1][0]))console.log(v[0],k,v[1]);

@@ -1,0 +1,114 @@
+# Not for main. Tests and review probes of one exact commit. Nothing secret.
+name: Unchanged texts, repaired
+on:
+  push:
+    branches: [keep/1728-containers-l1]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 087e872d08597aaec800888aa60f9ba32007775e, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f, path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse HEAD)" = 087e872d08597aaec800888aa60f9ba32007775e
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          mkdir -p "$RUNNER_TEMP/logs"; { echo "W=$PWD"; echo "L=$RUNNER_TEMP/logs"; echo "P=$PWD/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+      - name: All tests of the core and of what stands on it
+        run: |
+          cd head/native/rust; set +e; cargo test --locked --no-fail-fast --profile unit-perf -p bake-core -p bake-css -p bake-abi -p bake-host-android -p bake-services -p bake-wasm --features bake-core/url-ffi > "$L/all.log" 2>&1; e=$?
+          grep -E "^error|^warning|FAILED|panicked" -A12 "$L/all.log" | cut -c1-900 | head -200; grep "^test result" "$L/all.log" | awk '{p+=$4; f+=$6} END {print "ALL passed", p, "failed", f}'; exit $e
+      - name: Build the probes of both commits with debug assertions, so a kept width is compared with a fresh one
+        if: ${{ !cancelled() }}
+        run: |
+          for d in head parent; do cp probes/probe/{rv_seq,rv_row,rv_baked2}.rs $d/native/rust/crates/bake-core/tests/; [ $d = head ] || cp head/native/rust/crates/bake-core/tests/restored_rows.rs parent/native/rust/crates/bake-core/tests/
+            (cd $d/native/rust; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq --test rv_row --test rv_baked2 --test restored_rows 2>&1 | grep -E "^error" -A12 || true)
+            for x in rv_seq rv_row rv_baked2 restored_rows; do cp "$(find "$T/t-$d" -type f -perm -u+x -name "$x-*" ! -name '*.d' | head -1)" "$T/$x-$d"; sha256sum "$T/$x-$d"; done; done
+          for x in rv_seq rv_row; do ! cmp -s "$T/$x-head" "$T/$x-parent"; done
+      - name: A restored page whose text changes
+        if: ${{ !cancelled() }}
+        run: |
+          for d in parent head; do for v in "WRAP=1" "WRAP=0" "WRAP=1 LETTERS=1" "WRAP=1 MARGIN=1" "WRAP=1 LIMIT=1" "WRAP=0 MARGIN=1 LETTERS=1 LIMIT=1" "WRAP=1 MARGIN=1 LETTERS=1 LIMIT=1"; do echo "== $d $v"; env $v "$T/rv_baked2-$d" --nocapture | grep "restored true" || true; done; "$T/restored_rows-$d" 2>&1 | grep -E "wrong in|^test " | cut -c1-300 || true; done
+      - name: Containers in rows, against Chromium
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$T/pw" "$T/rows"; cd "$T/pw"; npm init -y > /dev/null; npm i playwright-core@1.65.1 > /dev/null 2>&1; npx playwright-core install --with-deps chromium > /dev/null 2>&1; C=$(node -e 'import("playwright-core").then((p) => console.log(p.chromium.executablePath()))'); "$C" --version; echo "C=$C" >> "$GITHUB_ENV"
+          cd "$T/rows"; node "$P/gen2.mjs" "$C"; node "$P/gen2.mjs" "$C" more; node "$P/gen3.mjs" "$C" cases3.txt; node "$P/gen4.mjs" "$C" cases4.txt
+          for s in "" 2 3 4; do for d in head parent; do RV_ROWS="$T/rows/cases$s.txt" "$T/rv_row-$d" --exact rv_row --nocapture > "$d$s.txt" 2>&1 || tail -5 "$d$s.txt" | cut -c1-600; done; node "$P/rows.mjs" "cases$s.txt" "head$s.txt" "parent$s.txt" > "$L/rows$s.txt"; echo "set ${s:-1}"; grep -E "ROWS (all|right|BAD)" "$L/rows$s.txt" | head -20; done; ! grep -q "ROWS BAD" "$L"/rows*.txt
+      - name: The 185 random pages that were wrong before, against Chromium
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$T/k/rand"; cd "$T/k"; one() { RV_ALL=1 RV_MODE=web RV_FROM=$2 RV_SEEDS=1 RV_OUT="$T/k/$1-$2.one" "$T/rv_seq-$1" --exact rv_seq > "$T/k/$1-$2.log" 2>&1 || { echo "FAILED $1 $2"; grep panicked -A4 "$T/k/$1-$2.log" | cut -c1-600; }; }; export -f one
+          for d in head parent; do for n in $(cat "$P/all-seeds.txt"); do echo "$d $n"; done; done | xargs -P 4 -L 1 bash -c 'one "$@"' _ | tee failed.txt
+          for d in head parent; do for n in $(cat "$P/all-seeds.txt"); do cat $d-$n.one; done > $d.jsonl; wc -l $d.jsonl; done
+          cp "$P/chromeu.mjs" rand/chrome.mjs; node "$P/webrand.mjs" rand head.jsonl parent.jsonl - | cut -c1-100; sed -i "s/'--headless=new'/'--headless=new', '--no-sandbox'/" rand/chrome.mjs; node rand/chrome.mjs "$T/k/answers.jsonl" 9391 "$C" 0/1; node "$P/judge.mjs" head.jsonl parent.jsonl answers.jsonl "$L/worse.txt" | cut -c1-200; test ! -s failed.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-tests, path: '${{ runner.temp }}/logs', retention-days: 7 }
+  costs:
+    env: { CARGO_PROFILE_RELEASE_STRIP: none, CARGO_PROFILE_RELEASE_DEBUG: line-tables-only }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 087e872d08597aaec800888aa60f9ba32007775e, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f, path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Build both commits as release
+        run: |
+          for d in head parent; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse HEAD)" = 087e872d08597aaec800888aa60f9ba32007775e
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          mkdir -p "$RUNNER_TEMP/logs"; { echo "W=$PWD"; echo "L=$RUNNER_TEMP/logs"; echo "P=$PWD/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+          export T="$RUNNER_TEMP"; sudo apt-get update > /dev/null 2>&1; sudo apt-get install -y valgrind > /dev/null 2>&1; valgrind --version
+          cp -r head count; f=count/native/rust/crates/bake-core/src/layout/grid_widths.rs; perl -0pi -e 's/(fn lay_out_items\(.*?\{\n)/$1        println!("LAIDOUT");\n/s' $f; [ "$(grep -c LAIDOUT $f)" = 1 ]
+          for d in head parent count; do cp probes/probe/{rv_instr,rv_cost,rv_mem}.rs $d/native/rust/crates/bake-core/tests/; (cd $d/native/rust; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --release -p bake-core --features url-ffi --no-run --test rv_instr --test rv_cost --test rv_mem 2>&1 | grep -E "^error|^warning" -A12 || true); for x in rv_instr rv_cost rv_mem; do cp "$(find "$T/t-$d" -type f -perm -u+x -name "$x-*" ! -name '*.d' | head -1)" "$T/$x-$d"; done; cp "$T/rv_instr-$d" "$T/x-$d"; done
+          for d in head parent; do b=$(RV_KIND=build "$T/x-$d" --exact rv_instr --nocapture | grep "DEBUG ASSERTIONS"); echo "BUILD $d release $b"; [ "$b" = "DEBUG ASSERTIONS false" ]; done; sha256sum "$T"/rv_*-head "$T"/rv_*-parent; ! cmp -s "$T/x-head" "$T/x-parent"
+      - name: How often a row or a grid is laid out again, in 300 of them
+        run: |
+          RV_COUNT=300 "$T/rv_cost-count" --exact rv_calls --nocapture | awk '/^LAIDOUT/{n++;next}/CALLS/{if(/restored false/&&/row|grid/){split($0,a,": ");print "AGAIN " n+0 " " a[1]};n=0}' | tee "$L/again.txt"
+      - name: Calls to the host
+        run: |
+          for n in 300 1000; do for d in parent head; do RV_COUNT=$n "$T/rv_cost-$d" --exact rv_calls --nocapture | grep CALLS > "$L/calls-$d-$n.txt"; done; echo "CALLS $n, parent and head"; python3 probes/probe/tab.py "$L/calls-parent-$n.txt" "$L/calls-head-$n.txt"; echo "FIRST SCREEN"; paste -d'#' <(grep "first screen" "$L/calls-parent-$n.txt") <(grep "first screen" "$L/calls-head-$n.txt") | grep "restored false" | sed 's/#CALLS[^:]*:/  ->  /'; done
+      - name: Instructions
+        run: |
+          ir() { local o; o=$(RUST_MIN_STACK=67108864 RV_KIND=$2 RV_N=$3 valgrind --main-stacksize=67108864 --max-stackframe=67108864 --tool=callgrind --callgrind-out-file=/dev/null ${4:+"--toggle-collect=$4"} "$T/x-$1" --exact rv_instr --test-threads 1 2>&1) || return 0; grep -q "1 passed" <<< "$o" || return 0; grep -oE 'refs: *[0-9,]+' <<< "$o" | tr -dc 0-9; }; export -f ir
+          one() { local a b; a=$(ir $1 $2 $3); b=$(ir $1 $2 $4); [ -n "$a" ] && [ -n "$b" ] && echo "$2 $1 $(( (b-a)/($4-$3) ))" || echo "$2 $1 NORESULT"; }; export -f one
+          for k in firstplain300 firstplain1000 firstgrid300 firstgrid1000 firstgrid3000 firstrowbare300 firstrowbare1000 firsttrowbare300 firsttrowbare1000 firstrow300 firstrow1000 firstrow3000 firsttrow300 firsttrow1000 firsttrow3000; do for d in parent head; do echo "$d $k 1 3"; done; done > "$T/list"; for k in containertext containersheet containerheight containerrow containertrow plain sheet height class fixed holder line part manyparts frame deeptext; do for d in parent head; do echo "$d $k 40 120"; done; done >> "$T/list"
+          xargs -P 4 -L 1 bash -c 'one "$@"' _ < "$T/list" | tee "$L/instr.txt" > /dev/null; awk '{v[$1,$2]=$3;k[$1]=1} END {for (x in k) printf "INSTR %-17s parent %12s head %12s  %+.2f %%\n",x,v[x,"parent"],v[x,"head"],100*(v[x,"head"]/v[x,"parent"]-1)}' "$L/instr.txt" | sort; ! grep NORESULT "$L/instr.txt"
+      - name: The same by step, in points of the parent
+        run: |
+          ir() { local o; o=$(RUST_MIN_STACK=67108864 RV_KIND=$2 RV_N=$3 valgrind --main-stacksize=67108864 --max-stackframe=67108864 --tool=callgrind --callgrind-out-file=/dev/null ${4:+"--toggle-collect=$4"} "$T/x-$1" --exact rv_instr --test-threads 1 2>&1) || return 0; grep -q "1 passed" <<< "$o" || return 0; grep -oE 'refs: *[0-9,]+' <<< "$o" | tr -dc 0-9; }; export -f ir
+          one() { local a b; a=$(ir $1 $2 $3 "$5"); b=$(ir $1 $2 $4 "$5"); echo "$2 $1 $5 $(( (${b:-0}-${a:-0})/($4-$3) ))"; }; export -f one
+          for k in "firsttrow1000 1 3" "firstrow1000 1 3" "firstgrid1000 1 3" "containerrow 40 120" "containertrow 40 120"; do set -- $k; for f in '*resolve_container_queries*' '*query_size*' '*width_as_item*' '*width_of_item*' '*grid_widths*' '*lay_out_items*' '*content_width*' '*whole_width*' '*restyle_and_sync_layout*' '*apply_tree_inner*' '*keep_newest*' '*create_node*'; do for d in parent head; do echo "$d $1 $2 $3 $f"; done; done; done > "$T/steps"
+          xargs -P 4 -L 1 bash -f -c 'one "$@"' _ < "$T/steps" > "$L/steps.txt"
+          awk 'NR==FNR {all[$1,$2]=$3; next} {v[$1,$3,$2]=$4; k[$1" "$3]=1} END {for (x in k) {split(x,a," "); p=all[a[1],"parent"]; printf "STEP %-14s %-32s parent %6.2f  head %6.2f  (%d -> %d)\n",a[1],a[2],100*v[a[1],a[2],"parent"]/p,100*v[a[1],a[2],"head"]/p,v[a[1],a[2],"parent"],v[a[1],a[2],"head"]}}' "$L/instr.txt" "$L/steps.txt" | sort
+      - name: The functions that take the most themselves
+        run: |
+          for k in "containerrow 120" "containertrow 120" "firsttrow1000 3"; do set -- $k; for d in parent head; do RUST_MIN_STACK=67108864 RV_KIND=$1 RV_N=$2 valgrind --main-stacksize=67108864 --max-stackframe=67108864 --tool=callgrind --callgrind-out-file="$T/cg-$1-$d" "$T/x-$d" --exact rv_instr --test-threads 1 > /dev/null 2>&1; callgrind_annotate --threshold=97 "$T/cg-$1-$d" > "$L/self-$1-$d.txt"; echo "== SELF $1 $d"; grep -E "^ *[0-9,]+ \(" "$L/self-$1-$d.txt" | head -36 | sed -E 's/\[[^]]*\]$//' | cut -c1-210; done; done
+      - name: Memory
+        run: |
+          for d in parent head; do for k in "grid 300" "grid 1000" "grid 3000" "row 300" "row 1000" "row 3000" "trow 300" "trow 1000" "trow 3000"; do set -- $k; RV_KIND=$1 RV_COUNT=$2 "$T/rv_mem-$d" --nocapture | grep MEM | sed "s/^/$d /"; done; done | tee "$L/mem.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-costs, path: '${{ runner.temp }}/logs', retention-days: 7 }

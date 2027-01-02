@@ -1,0 +1,13 @@
+// Widths that depend on the longest word: limits, line breaks and mixed content. Writes cases.txt as gen2.mjs does.
+import fs from 'node:fs';import {execFileSync as X} from 'node:child_process';
+const own=['','min-width: 0','min-width: 50px','min-width: 120px','width: 200px; min-width: 0','flex: 1','flex: 1; min-width: 0','width: 50%; min-width: 30px'];
+const row={fixed:'width: 100px',gap:'width: 100px; gap: 10px',auto:'',inline:'display: inline-flex',max:'max-width: 100px',narrow:'width: 0'};
+const breaks=['','white-space: nowrap'];
+const P={image50:'width: 50px',image:'width: 150px',slack:'width: 150px; min-width: 0'};const L={text:'beside',long:'wwwwwwwwwwwwwwwwww'},img='<img style="display: block; width: 50px; height: 10px">';
+const T={words:'<span>wide words here</span>',longword:'<span>wwwwwwwwwwwwwwwwwwww</span>',mixed:`<span>wide words here</span>${img}<span>wwwwwwwwwwww</span>`};
+const cases=[];for(const kind of ['v','t'])for(const inside of [0,1])for(const text of inside?Object.keys(T):['words'])for(const b of ['image50','image','slack'])for(const [r,rc] of Object.entries(row))for(const br of breaks)for(const o of own)cases.push([kind,inside,b,`display: flex; ${kind==='v'?'flex-direction: row; ':''}${rc}; ${br}`,`display: block; ${o}`,`${r} ${br||'usual'}`,text]);
+const el=(k,cls,style,inner)=>k==='v'?`<div class="${cls}" style="${style}">${inner}</div>`:`<span class="${cls}" style="${style}">${inner}</span>`;
+const html=cases.map(([k,i,b,r,o,,t])=>{const c=el(k,'c',i?'display: block':o,'some');return `<div style="display: block">${el(k,'row',r,`<img style="display: block; height: 10px; ${P[b]}">`+(i?el(k,'',o,T[t]+c):c))}</div>`}).join('\n');
+fs.writeFileSync('rows.html',`<!doctype html><meta charset=utf-8><style>body{margin:0;width:320px;font:16px/1.2 "Liberation Mono","Courier New"}div{display:flex;flex-direction:column;box-sizing:border-box}span{display:inline;box-sizing:border-box}div>span{display:block}.c{container-type:inline-size}</style><body>${html}<script>const o=[...document.querySelectorAll('.c')].map(e=>+parseFloat(getComputedStyle(e).width).toFixed(3));document.body.innerHTML='<pre>'+JSON.stringify(o)+'</pre>'</script>`);
+const out=X(process.argv[2],['--headless','--no-sandbox','--disable-gpu','--window-size=320,480','--dump-dom',`file://${process.cwd()}/rows.html`],{maxBuffer:1e9,stdio:['ignore','pipe','ignore']}).toString();const w=JSON.parse(/<pre>(.*)<\/pre>/s.exec(out)[1]);if(w.length!==cases.length)throw new Error(w.length+' of '+cases.length);
+fs.writeFileSync(process.argv[3]??'cases.txt',cases.map((c,i)=>[c[0],c[1],c[2],c[3],c[4],c[5],w[i],c[6]].join('|')).join('\n')+'\n');console.log(cases.length,'cases');
