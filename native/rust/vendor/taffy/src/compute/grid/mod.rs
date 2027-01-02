@@ -185,13 +185,15 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
     let justify_content = style.grid_align_content(AbstractAxis::Inline);
     let align_items = style.align_items();
     let justify_items = style.justify_items();
+    // BAKE patch 30: an automatic height is the height of the content, however low the containing block of a placed grid is.
+    let placed = style.position().is_out_of_flow();
     // A height that came from the rows does not decide about them: they have the size and the number that it came from.
     let sizes_for_tracks = Size {
         height: known_dimensions.height.filter(|_| inputs.known_dimensions_are_definite.height || !crate::on(b'K')),
         ..known_dimensions
     };
     let available_space = Size {
-        height: if sizes_for_tracks.height == known_dimensions.height { available_space.height } else { AvailableSpace::MaxContent },
+        height: if placed || sizes_for_tracks.height != known_dimensions.height { AvailableSpace::MaxContent } else { available_space.height },
         ..available_space
     };
     let constrained_available_space = sizes_for_tracks

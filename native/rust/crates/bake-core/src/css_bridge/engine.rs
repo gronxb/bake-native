@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use bake_css::{
-    ColorScheme, ComputedStyle as CssComputed, CssDirection, ElementState, MediaEnvironment,
+    ColorScheme, ComputedStyle as CssComputed, CssDirection, CssDisplay, CssOverflow, ElementState, MediaEnvironment,
     PseudoElement, SafeAreaInsets,
 };
 
@@ -473,30 +473,14 @@ impl<B: CssBackend> CssEngine<B> {
         Some(([resolver.html_style(), resolver.body_style(), resolver.root_style()], self.window_builds))
     }
 
-    /// Return `Some(1)` (`hidden`) if `body` or `html` sets `overflow-y: hidden|clip`.
+    /// `Some(1)` (`hidden`) when the page is locked: the window takes `overflow` from html, or from body when html says
+    /// `visible` on both axes and body has a box (CSS Overflow §3.3). `clip` locks as `hidden` does.
     pub fn root_overflow_y(&self) -> Option<u8> {
-        let resolver = self.resolver()?;
-        let body_ov = overflow_to_u8(resolver.body_style().overflow_y);
-        let html_ov = overflow_to_u8(resolver.html_style().overflow_y);
-        if body_ov == 1 || html_ov == 1 {
-            Some(1)
-        } else {
-            None
-        }
-    }
-
-    /// Resolved document `direction` (`0 = ltr`, `1 = rtl`) from `html` / `body`.
-    pub fn root_direction(&self) -> u8 {
-        let Some(resolver) = self.resolver() else {
-            return 0;
-        };
-        if resolver.html_style().direction == CssDirection::Rtl
-            || resolver.body_style().direction == CssDirection::Rtl
-        {
-            1
-        } else {
-            0
-        }
+        let ([html, body, _], _) = self.page_css()?;
+        let html_says = (html.overflow_x, html.overflow_y) != (CssOverflow::Visible, CssOverflow::Visible);
+        let to_window = if html_says { html } else { body };
+        let has_box = html_says || !matches!(body.display, CssDisplay::Contents | CssDisplay::None);
+        (has_box && overflow_to_u8(to_window.overflow_y) == 1).then_some(1)
     }
 
     /// True when any stylesheet `cx` resolves with defines a `::before` / `::after` /

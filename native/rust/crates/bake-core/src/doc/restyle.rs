@@ -173,6 +173,16 @@ impl DocCore {
                 paint::propagate_non_atomic_text_decoration(&(*(*node).parent).computed, &mut new_computed);
             }
 
+            if new_computed.display == DISPLAY_CONTENTS && !(*node).is_root {
+                if (*node).element_state.intersects(bake_css::ElementState::MODAL) {
+                    // One in the top layer always has a box (CSS Positioned Layout 4 §3.1).
+                    new_computed.display = DISPLAY_BLOCK;
+                } else {
+                    // Nothing is placed from a box that is not there, nor is it placed itself.
+                    new_computed.position = POSITION_STATIC;
+                }
+            }
+
             // HTML/SVG presentational `width` / `height` attributes act as zero-specificity
             // fallback hints so CSS rules (e.g. `.size-4`, `[&_svg:not([class*='size-'])]:size-4`)
             // and inline styles always take precedence over `<svg width="24" height="24">`.
@@ -329,6 +339,9 @@ impl DocCore {
                 }
                 self.glasses.note_style(node, &(*node).computed, &new_computed);
                 (*node).computed = new_computed;
+                if new_computed.has_transform && !old_computed.has_transform {
+                    note_in_ancestors(node);
+                }
                 if hidden_changed && !self.banners.is_empty() {
                     self.recompute_visible_banner();
                 }
@@ -349,6 +362,7 @@ impl DocCore {
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;
             }
+            self.note_move_of_texts(node, &old_computed);
             // The core tells which cursor shows, so a text with a new one is not sent again.
             let text_inherited_changed = inherited_changed
                 && InheritedStyle { cursor: old_inherited.cursor, ..new_computed.inherited } != old_inherited;
@@ -366,7 +380,9 @@ impl DocCore {
                     (*node).unbroken_from.set(f32::INFINITY);
                     self.layout.mark_dirty((*node).layout_id);
                     // Another font can run out of a fixed box by another amount.
-                    if !self.font_keeps_layout(node) {
+                    if self.font_keeps_layout(node) {
+                        self.note_kept_text(node);
+                    } else {
                         self.layout_state.invalidate();
                     }
                 }
