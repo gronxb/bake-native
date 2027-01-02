@@ -1,0 +1,46 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1752-19']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  windows:
+    runs-on: windows-2022
+    defaults: { run: { shell: pwsh } }
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f', path: base, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+      - name: Install, build, CSS checker, hermesc of the published toolchain
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          git config --global core.longpaths true
+          if ((git -C head rev-parse HEAD) -ne '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b' -or (git -C base rev-parse HEAD) -ne 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f') { throw 'wrong commit' }
+          $L = "$env:RUNNER_TEMP\logs"; New-Item -ItemType Directory -Force $L, apps/head, apps/base | Out-Null; "L=$L","RB=$PWD","P=$PWD\review\probe" | Out-File -Append $env:GITHUB_ENV
+          rustup toolchain install stable --profile minimal; rustup default stable
+          foreach ($d in 'head','base') { Push-Location $d; pnpm install --frozen-lockfile > "$L\install-$d.log"; pnpm check --only js-build --no-cache > "$L\js-$d.log"; Pop-Location; if (!(Test-Path "$d/packages/cli/dist/bake.js")) { throw 'no CLI' } }
+          cargo build --locked --release --manifest-path head/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint; "BAKE_CSS_LINT=$PWD\head\native\rust\target\release\bake-css-lint.exe" | Out-File -Append $env:GITHUB_ENV
+          npm --prefix "$env:RUNNER_TEMP\tc" install --no-save --no-audit --no-fund '@bake-native/toolchain-win32-x64@latest'
+          Copy-Item "$env:RUNNER_TEMP\tc\node_modules\@bake-native\toolchain-win32-x64\bin\hermesc.exe" "$env:RUNNER_TEMP\hermesc.exe"; "BAKE_HERMESC=$env:RUNNER_TEMP\hermesc.exe" | Out-File -Append $env:GITHUB_ENV
+      - name: Rounds of the native dev build
+        run: |
+          node "$env:P\rounds2.mjs" 2>&1 | Tee-Object "$env:L\rounds.txt"; exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-windows, path: '${{ runner.temp }}/logs', retention-days: 7 }
