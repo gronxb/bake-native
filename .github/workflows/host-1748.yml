@@ -1,0 +1,101 @@
+name: Host names that go away
+# This branch only.
+on:
+  push:
+    branches: ['keep/1748-host-a']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  BAKE_CHECK_BASE: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b
+defaults:
+  run: { shell: bash }
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '826da85d31d8d57d0b7e4a049dccfb942ffc4718', fetch-depth: 0, persist-credentials: false }
+      - name: What is checked out
+        run: |
+          echo "commit $(git rev-parse HEAD) tree $(git rev-parse 'HEAD^{tree}')"
+          [ "$(git rev-parse HEAD)" = 826da85d31d8d57d0b7e4a049dccfb942ffc4718 ]; [ "$(git rev-parse 'HEAD^{tree}')" = ed1955be68d41accc947c3e958a7af3c24f27730 ]; [ "$(git rev-parse 'HEAD^')" = c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd ]
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      # The Robolectric version is in libs.versions.toml, the SDK levels are read from the tests.
+      - name: Robolectric SDK levels
+        id: robolectric
+        run: |
+          sdks=$(node tools/ci-robolectric-sdks.ts)
+          echo "sdks=$sdks" >> "$GITHUB_OUTPUT"
+      # A new level starts from the last cache, so only its jar is downloaded.
+      - name: Restore Gradle and Robolectric Maven jars
+        id: gradle
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-gradle-robolectric-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
+          restore-keys: |
+            android-gradle-robolectric-${{ runner.os }}-
+      - name: The new test on the code before the change
+        run: |
+          f=native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostA11yAndFocus.kt
+          git show c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd:$f > $f; git diff --stat
+          code=0; sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest --tests '*BakeA11yPruneTest' > "$RUNNER_TEMP/red.log" 2>&1 || code=$?
+          grep -E 'FAILED|AssertionError|BUILD|tests completed|^e: ' "$RUNNER_TEMP/red.log" | head -30 || true
+          grep -ohE '<testsuite [^>]*>' native/android/bakenative/build/test-results/testDebugUnitTest/*BakeA11yPruneTest.xml
+          [ "$code" != 0 ]; [ "$(grep -cE '^BakeA11yPruneTest > .* FAILED' "$RUNNER_TEMP/red.log")" = 1 ]; grep -q 'aBoxThatLosesItsNameLeavesTheTreeAgain.* FAILED' "$RUNNER_TEMP/red.log"
+          git checkout -q -- $f; [ -z "$(git status --short)" ]; rm -rf native/android/bakenative/build/test-results
+      - name: pnpm check (android-host, android-api, kotlin-api)
+        run: pnpm check --only android-host,android-api,kotlin-api --no-cache
+      - name: Files and tests of this job
+        run: node tools/ci-tests-cli.ts counts --job android
+      # pnpm check keeps Gradle's output in its own log. A task that ran no test is red here.
+      - name: Gradle tests of this job
+        if: ${{ !cancelled() }}
+        run: node tools/ci-gradle-tests.ts native/android :bakenative:testDebugUnitTest :bakenative:testDebugAllocation
+
+      - name: The new test
+        if: ${{ !cancelled() }}
+        run: grep -ohE '<testsuite [^>]*>|<testcase [^>]*>' native/android/bakenative/build/test-results/testDebugUnitTest/*BakeA11yPruneTest.xml
+  rest:
+    needs: android
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd', path: change, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mine, persist-credentials: false }
+      - name: Names of controls, on main and on the change before this one
+        run: |
+          test "$(git -C main rev-parse HEAD)" = 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b; test "$(git -C change rev-parse HEAD)" = c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable
+          bash mine/probe/ctl.sh
+      - uses: actions/checkout@v4
+        if: ${{ !cancelled() }}
+        with: { ref: '826da85d31d8d57d0b7e4a049dccfb942ffc4718', fetch-depth: 0, persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+        if: ${{ !cancelled() }}
+      - name: Rules, and the tests of the CI plan
+        if: ${{ !cancelled() }}
+        run: |
+          echo "commit $(git rev-parse HEAD)"; test "$(git rev-parse HEAD)" = 826da85d31d8d57d0b7e4a049dccfb942ffc4718
+          pnpm check --only rules --base 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b --no-cache
+          node tools/check-changeset.ts --base c41fafe0338448ef3d7fd2deb644c62c4c1ff7bd
+          pnpm exec vitest run $(ls tools/ci-*.test.ts)
