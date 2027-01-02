@@ -1,10 +1,13 @@
 // The reference: a variant's dist/web in Playwright Chromium at exactly the viewport (CSS px),
 // device scale and colour scheme the native host reported. Writes the element dump (same paths
 // as the native dumps: element-child indices under #root) and a viewport PNG.
-import { writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { deflateSync } from 'node:zlib';
+import { PNG } from 'pngjs';
 import { chromium } from 'playwright';
 import { serve } from '../../parity/lib/serve.ts';
 import { isMobile } from '../support/platform.ts';
+import { LETTER_ROOM, PIXEL_TOLERANCES } from './compare.ts';
 import { countLines } from './text-lines.ts';
 
 export const CHROMIUM_ARGS = [
@@ -29,10 +32,177 @@ export function chromiumArgs(scale) {
   return scale && scale !== 1 ? [...CHROMIUM_ARGS, `--force-device-scale-factor=${scale}`] : CHROMIUM_ARGS;
 }
 
-/** Hides glyphs without changing layout or any other paint. */
-export const NO_TEXT_CSS =
+const NO_INK_CSS =
   '*, *::before, *::after { -webkit-text-fill-color: transparent !important; text-shadow: none !important; ' +
-  'text-decoration-color: transparent !important; } ::placeholder { color: transparent !important; }';
+  'text-decoration-color: transparent !important; }';
+
+/** Hides glyphs without changing layout or any other paint. */
+export const NO_TEXT_CSS = `${NO_INK_CSS} ::placeholder { color: transparent !important; }`;
+
+/** In the page: marks the boxes that blur their backdrop, and returns four style sheets for them. `off` sets each blur
+ *  to 0px, which keeps the stacking, the layout and the other filters of the page. `white` and `black` give what each
+ *  box blurs one colour and keep its shape: a letter that still shows comes past the blur, not through it. `still` stops their
+ *  transitions, so that no capture shows a blur on its way. `reach`: how far the largest blur spreads, in CSS px (beyond
+ *  twice its radius less than the pixel threshold is left). Null: no box blurs.
+ *  The sheets win over every `!important` of the page: theirs is in the first layer, and one in a style attribute is
+ *  taken away until `END_BLUR_SHEETS`. */
+const BLUR_SHEETS = () => {
+  const off = [],
+    white = [],
+    black = [],
+    still = [];
+  let reach = 0;
+  for (const el of document.querySelectorAll('*'))
+    for (const box of ['', '::before', '::after', '::backdrop']) {
+      const filter = getComputedStyle(el, box).backdropFilter;
+      const blurs = filter?.match(/blur\((?!0px\))[^)]*\)/g);
+      if (!blurs) continue;
+      if (!el.hasAttribute('data-parity5-blur')) el.setAttribute('data-parity5-blur', String(still.length));
+      const at = `[data-parity5-blur="${el.getAttribute('data-parity5-blur')}"]${box}`;
+      still.push(`${at} { transition: none !important; backdrop-filter: ${filter} !important; }`);
+      const instead = (of: string) => `${at} { backdrop-filter: ${filter.replace(/blur\([^)]*\)/g, of)} !important; }`;
+      off.push(instead('blur(0px)'));
+      white.push(instead('$& contrast(0) brightness(2)'));
+      black.push(instead('$& contrast(0) brightness(0)'));
+      for (const blur of blurs) reach = Math.max(reach, 2 * parseFloat(blur.slice(5)));
+      if (!box && (el as HTMLElement).style.getPropertyPriority('backdrop-filter')) {
+        el.setAttribute('data-parity5-important', el.getAttribute('style'));
+        (el as HTMLElement).style.setProperty('backdrop-filter', filter);
+      }
+    }
+  if (!still.length) return null;
+  const first = document.createElement('style');
+  first.setAttribute('data-parity5-layer', '');
+  first.textContent = '@layer parity5;';
+  document.documentElement.prepend(first);
+  const layer = (rules: string[]) => `@layer parity5 { ${rules.join('\n')} }`;
+  return { off: layer(off), white: layer(white), black: layer(black), still: layer(still), reach };
+};
+
+/** In the page: takes away what BLUR_SHEETS and the turns of noteBlurredText left. */
+const END_BLUR_SHEETS = () => {
+  document.querySelector('[data-parity5-layer]').remove();
+  for (const el of document.querySelectorAll('[data-parity5-important]'))
+    el.setAttribute('style', el.getAttribute('data-parity5-important'));
+  for (const name of ['data-parity5-blur', 'data-parity5-ink', 'data-parity5-important'])
+    for (const el of document.querySelectorAll(`[${name}]`)) el.removeAttribute(name);
+};
+
+/**
+ * Notes the pixels where a box visibly blurs the letters of a text (`blurred`: left, top and width of an area of the
+ * capture, in device px, and one byte for each pixel in it, deflated). compare.ts textAA judges that text as any other, but
+ * allows no anti-aliasing there: a small blur keeps the ink of a letter, its centre and its colours, so the allowance
+ * would hide a missing one (#1720). Letters of the same text that no blur changes keep their allowance.
+ *
+ * The pixels say which text that is, not the DOM: it has no order of the top layer and no box for `::before`, and
+ * hit testing finds nothing beside an open modal. `look` captures the page with a style sheet. A box blurs the letters
+ * where switching the blur off changes the page by more than it changes the page without letters (`noText`). Letters on
+ * the panel only cover a part of what changes behind them, so they never do that, whatever their font and colour. Texts
+ * close to each other are measured one at a time (`mark` names the texts of a turn), so a text on the panel is not taken
+ * for the one behind it. The pixels of its `letters` are noted instead: the box of a title is often as wide as the panel,
+ * and its empty parts must not hide the text below. A text that is blurred in one part has both: its `letters` are those
+ * that the blur does not reach, and those that also show sharp where it does (a box with an opacity or a mask shows the
+ * page itself too): a host may place them as any other letters. A text that draws nothing (opacity 0) has `letters`
+ * without a pixel.
+ *
+ * Limits: not seen are SVG text (it takes no text fill colour), the markers of a list, generated text where it leaves
+ * its element to the left or above, a shadow that only generated text has, and a box in a shadow root. On the pixels
+ * that a blur changes, a host has no allowance: letters there that stand a quarter of a pixel beside Chromium's can
+ * fail. A blur that changes no pixel by more than the threshold (up to 0.75px over 18px letters at 1x) is as good as none.
+ * Where the blur also changes what is behind the letters (a photo, a border), only a larger change of the letters is
+ * seen. Where the letters on the panel lie right over the blurred ones, they keep their allowance, and the letters
+ * below have it too. So do letters that also show sharp through the box: a missing blur there can pass.
+ */
+async function noteBlurredText(m, { off, white, black, still, reach }, screen: PNG, noText: PNG, look, mark) {
+  const { scale, scroll } = m;
+  const { width, height } = screen;
+  const areaOf = (n) => n.lettersRect ?? n.rect;
+  const pad = Math.ceil(scale); // as far around a text as its allowance reaches (compare.ts textAA)
+  /** The pixels near the text that `differs` names: left, top and width of the area and one byte for each pixel in it. */
+  const pixels = (n, differs: (i: number) => boolean): [number, number, number, Uint8Array] => {
+    const rect = areaOf(n);
+    const [x, y] = [0, 1].map((k) => rect[k] - scroll[k]);
+    const x0 = Math.max(0, Math.floor(x * scale) - pad),
+      y0 = Math.max(0, Math.floor(y * scale) - pad),
+      x1 = Math.min(width, Math.ceil((x + rect[2]) * scale) + pad),
+      y1 = Math.min(height, Math.ceil((y + rect[3]) * scale) + pad);
+    const found: number[] = [];
+    for (let py = y0; py < y1; py++) for (let px = x0; px < x1; px++) found.push(+differs((py * width + px) * 4));
+    return [x0, y0, x1 - x0, Uint8Array.from(found)];
+  };
+  const some = ([, , , bytes]) => bytes.includes(1);
+  const packed = ([left, top, width, bytes]) => [left, top, width, deflateSync(bytes).toString('base64')];
+  const sharp: PNG = await look(still + off);
+  const anyChannel = (i) => [0, 1, 2].some((c) => sharp.data[i + c] !== screen.data[i + c]);
+  let texts = m.nodes.filter((n) => (n.text || n.ownText || n.otherLetters) && some(pixels(n, anyChannel)));
+  if (!texts.length) return;
+
+  const sharpNoText: PNG = await look(still + off + NO_TEXT_CSS);
+  // Less than the threshold is no difference for comparePixels either.
+  const blurs = (on: PNG, off: PNG) => (i) =>
+    [i, i + 1, i + 2].some((c) => {
+      const behind = Math.abs(noText.data[c] - sharpNoText.data[c]);
+      return Math.abs(on.data[c] - off.data[c]) > behind + PIXEL_TOLERANCES.channelThreshold;
+    });
+  // All letters at once: a text that shows nothing here needs no turn.
+  texts = texts.filter((n) => some(pixels(n, blurs(screen, sharp))));
+  const near = (a, b) => [0, 1].every((k) => a[k] - reach < b[k] + b[k + 2] && b[k] - reach < a[k] + a[k + 2]);
+  const turns = [];
+  for (const n of texts) {
+    const turn = turns.find((t) => t.every((o) => !near(areaOf(o), areaOf(n))));
+    if (turn) turn.push(n);
+    else turns.push([n]);
+  }
+  const flats: [string, PNG][] = [];
+  for (const flat of turns.length ? [white, black] : []) flats.push([flat, await look(still + flat + NO_TEXT_CSS)]);
+  for (const [t, turn] of turns.entries()) {
+    for (const [k, n] of turn.entries()) await mark(n, `${t} ${t}-${k}`);
+    const draw = (name: string, property: string, value: string) => {
+      const at = ['', '::before', '::after'].map((box) => `[data-parity5-ink~="${name}"]${box}`).join();
+      return `${at} { ${property}: ${value} !important; }`;
+    };
+    // Written out for each text: NO_INK_CSS takes from its parent what the text would inherit.
+    const own = turn.flatMap((n, k) => [
+      ...(n.textFill ? [draw(`${t}-${k}`, '-webkit-text-fill-color', n.textFill)] : []),
+      ...(n.textShadow ? [draw(`${t}-${k}`, 'text-shadow', n.textShadow)] : []),
+    ]);
+    // Without the rule for placeholders: a field that gets its ink back shows its placeholder too.
+    const letters = [still, NO_INK_CSS, draw(String(t), '-webkit-text-fill-color', 'currentcolor'), ...own].join(' ');
+    const on: PNG = await look(letters);
+    const unblurred = await look(letters + off);
+    const past: [PNG, PNG][] = [];
+    for (const [flat, noLetters] of flats) past.push([await look(letters + flat), noLetters]);
+    const drawn = (i) => [i, i + 1, i + 2].some((c) => on.data[c] !== noText.data[c]);
+    // The letters of a blurred text that its blur does not reach, so far from it that their room does not either.
+    const changed = blurs(on, unblurred);
+    const room = Math.ceil(LETTER_ROOM * scale);
+    const clear = (i) => {
+      if (!drawn(i)) return false;
+      const [x, y] = [(i / 4) % width, Math.floor(i / 4 / width)];
+      for (let py = Math.max(0, y - room); py <= Math.min(height - 1, y + room); py++)
+        for (let px = Math.max(0, x - room); px <= Math.min(width - 1, x + room); px++)
+          if (changed((py * width + px) * 4)) return false;
+      return true;
+    };
+    // By more than the threshold. What shows less cannot fail by standing beside its place, and a box that is almost
+    // opaque would lose the check for nothing. What shows more can fail when it has no allowance.
+    // In a box that blurs, a second one has only letters behind it, and the first one takes the same colour: a letter of
+    // that colour is lost there. On white or on black it differs by as much as on any other colour.
+    const shows = (i) =>
+      past.some(([seen, noLetters]) =>
+        [i, i + 1, i + 2].some((c) => Math.abs(seen.data[c] - noLetters.data[c]) > PIXEL_TOLERANCES.channelThreshold),
+      );
+    // A box lies over the letter here. In the middle of a thick one its blur may change nothing, but its colour does. A
+    // small one may be blurred away to nothing, which takes no colour, but then the blur changes it.
+    const covered = (i) => changed(i) || [i, i + 1, i + 2].some((c) => past[0][0].data[c] !== past[1][0].data[c]);
+    const sharpToo = (i) => clear(i) || (covered(i) && shows(i));
+    for (const n of turn) {
+      const blurred = pixels(n, changed);
+      if (some(blurred)) n.blurred = packed(blurred);
+      n.letters = packed(pixels(n, some(blurred) ? sharpToo : drawn));
+    }
+  }
+}
 
 /** In the page: every element under #root (skipping elements that never render a box), its
  *  document-space rect, a CSS selector, and the paint-relevant computed values. */
@@ -410,6 +580,9 @@ export const MEASURE = () => {
         layout: layoutOf(c, cs),
         smoothing: cs.getPropertyValue('-webkit-font-smoothing') || 'auto',
       };
+      // Not for `transparent`: the letters are then the background that a `background-clip: text` leaves.
+      const textFill = cs.getPropertyValue('-webkit-text-fill-color');
+      if (textFill !== cs.color && !hex(textFill).endsWith('00')) n.textFill = textFill;
       const outline = outlineOf(cs);
       if (outline) n.outline = outline;
       const field = fieldOf(c);
@@ -428,15 +601,19 @@ export const MEASURE = () => {
       // `color` of its own) and text shadows. compare.ts judges each glyph pixel by the colour
       // that explains Chromium's pixel there.
       const pseudo = [];
+      // Letters that no text of the page has: what a field or a select shows, generated text.
+      if (/^(input|textarea|select)$/.test(tag)) n.otherLetters = true;
       for (const which of ['::before', '::after']) {
         const ps = getComputedStyle(c, which);
-        if (ps.display !== 'none' && !/^(none|normal|""|'')$/.test(ps.content) && hex(ps.color) !== n.color)
-          pseudo.push(hex(ps.color));
+        if (ps.display === 'none' || !ps.content || /^(none|normal|""|'')$/.test(ps.content)) continue;
+        n.otherLetters = true;
+        if (hex(ps.color) !== n.color) pseudo.push(hex(ps.color));
       }
       if (pseudo.length) n.pseudoColors = pseudo;
       const shadows =
         cs.textShadow === 'none' ? [] : [...cs.textShadow.matchAll(/rgba?\([^)]+\)/g)].map((m) => hex(m[0]));
       if (shadows.length) n.textShadowColors = shadows;
+      if (cs.textShadow !== 'none') n.textShadow = cs.textShadow;
       const overlays = layers.length ? overlaysOf(c) : [];
       if (cclip) {
         const v = cut(n.rect, cclip);
@@ -475,6 +652,33 @@ export const MEASURE = () => {
           else n.bands = drawn(c, c.childNodes);
         }
       }
+      // Where the letters and their shadows stand when they leave the box of the element (`height: 0`).
+      const around = [...c.childNodes].filter((k) => k.nodeType === 3 && k.textContent.trim()).flatMap(rectsOf);
+      if (n.otherLetters)
+        around.push({
+          left: r.left,
+          top: r.top,
+          right: r.left + c.scrollWidth,
+          bottom: r.top + c.scrollHeight,
+        } as DOMRect);
+      if (n.textShadow)
+        for (const q of [r, ...around])
+          for (const [, x, y, blur] of cs.textShadow.matchAll(/(-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px/g))
+            around.push({
+              left: q.left + +x - +blur,
+              top: q.top + +y - +blur,
+              right: q.right + +x + +blur,
+              bottom: q.bottom + +y + +blur,
+            } as DOMRect);
+      const [l, t] = [Math.min(r.left, ...around.map((q) => q.left)), Math.min(r.top, ...around.map((q) => q.top))];
+      const lettersRect = [
+        ...[l + sx, t + sy],
+        ...[
+          Math.max(r.right, ...around.map((q) => q.right)) - l,
+          Math.max(r.bottom, ...around.map((q) => q.bottom)) - t,
+        ],
+      ];
+      if (lettersRect.some((v, k) => Math.abs(v - n.rect[k]) > 0.01)) n.lettersRect = lettersRect;
       // A clamp can leave an inline box on no line at all: it has text and no line count.
       if (shown && n.bands && ((cs.display === 'inline' && !n.bands.length) || clampedAway(c))) n.noLine = true;
       // `layers`: boxes over this text node's visible part (a fixed footer over a row
@@ -712,6 +916,8 @@ const embeddedCSS = ([x, y, width]: number[]) =>
 interface SnapOptions {
   /** `window`: [width, height], `root`: [x, y, width, height]. Null: the page is all there is. */
   rootInWindow?: { window: number[]; root: number[] } | null;
+  /** False: no text is noted as blurred. For a page whose pixels no host is compared with. */
+  blurredText?: boolean;
   [option: string]: any;
 }
 interface Clip {
@@ -921,12 +1127,14 @@ export async function snapPage(o, page, url, engine, shot = (path) => viewportSh
       cdpAttr(c, 'aria-hidden') === 'true' &&
       cdpAttr(c, 'tabindex') === '-1';
     const todo = [];
+    const nodeIds = new Map();
     function walkCdp(children, path, startIndex = 0) {
       let i = startIndex;
       for (const c of children) {
         if (c.nodeType !== 1 || SKIP.has(c.nodeName) || isCdpRadixBubbleInput(c)) continue;
         const p = path ? path + '/' + i : String(i);
         i++;
+        nodeIds.set(byPath.get(p), c.nodeId);
         if (byPath.get(p)?.text) todo.push([p, c.nodeId]);
         walkCdp(c.children ?? [], p, 0);
       }
@@ -949,10 +1157,27 @@ export async function snapPage(o, page, url, engine, shot = (path) => viewportSh
     // The same screen without glyphs (fill transparent; borders, SVG and currentColor unchanged):
     // the background under every text pixel, for the text anti-aliasing allowance (compare.ts).
     if (o.pngNoText) {
-      const hide = await page.addStyleTag({ content: NO_TEXT_CSS });
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      await shot(o.pngNoText);
-      await hide.evaluate((el) => el.remove());
+      const withStyle = async (content: string, path: string) => {
+        const style = await page.addStyleTag({ content });
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        await shot(path);
+        await style.evaluate((el) => el.remove());
+      };
+      await withStyle(NO_TEXT_CSS, o.pngNoText);
+      const sheets = o.blurredText !== false && (await page.evaluate(BLUR_SHEETS));
+      if (sheets) {
+        const path = `${o.pngNoText}.blur.png`;
+        const look = async (css: string) => {
+          await withStyle(css, path);
+          return PNG.sync.read(await readFile(path));
+        };
+        const mark = (n, value: string) =>
+          cdp.send('DOM.setAttributeValue', { nodeId: nodeIds.get(n), name: 'data-parity5-ink', value });
+        const [screen, noText] = [PNG.sync.read(await readFile(o.png)), PNG.sync.read(await readFile(o.pngNoText))];
+        await noteBlurredText(m, sheets, screen, noText, look, mark);
+        await rm(path, { force: true });
+        await page.evaluate(END_BLUR_SHEETS);
+      }
     }
     const result = {
       source: 'web',
