@@ -29,7 +29,7 @@
  */
 import { oracleProperty, differs, pass, type Observation } from '@tanstack/oracles';
 import * as policy from './overlay.js';
-import { hows, Page, type Hidden, type How, type Layer } from '../test/overlay-page-oracle.ts';
+import { hows, Page, vanishes, type Hidden, type How, type Layer, type Vanish } from '../test/overlay-page-oracle.ts';
 
 function record(observe: (key: string, value: unknown) => void, read: () => unknown) {
   try {
@@ -326,7 +326,22 @@ const layerStacks = [1, 2, 3].flatMap((n) =>
   ),
 );
 
-oracleProperty<{ layers: Layer[]; auto: boolean; reverse: boolean }, unknown>({
+/** `gone`: a control that the app takes away while Tab is down on it. */
+type Tabs = { layers: Layer[]; auto: boolean; reverse: boolean; gone?: { id: string; how: Vanish } };
+const tabs: Tabs[] = layerStacks.flatMap((layers) =>
+  pairs.filter(([auto]) => !auto || layers.length > 1).map(([auto, reverse]) => ({ layers, auto, reverse })),
+);
+const ringOf = (layers: Layer[]) =>
+  layers.flatMap((_, i) => (i + 1 < topTrap(layers) ? [] : ['a', 'b', 'c'].map((name) => i + 1 + name)));
+const vanishing: Tabs[] = layerStacks
+  .filter(topTrap)
+  .flatMap((layers) =>
+    flags.flatMap((reverse) =>
+      ringOf(layers).flatMap((id) => vanishes.map((how) => ({ layers, auto: false, reverse, gone: { id, how } }))),
+    ),
+  );
+
+oracleProperty<Tabs, unknown>({
   id: 'O6',
   owns: ['packages/core/src/overlay.js', 'packages/core/src/web-overlay.js#syncOverlay'],
   law: {
@@ -336,12 +351,15 @@ oracleProperty<{ layers: Layer[]; auto: boolean; reverse: boolean }, unknown>({
     limits:
       'Up to three layers of one root on the page of overlay-page-oracle.ts. autoFocus of the first layer comes before any listener.',
   },
-  histories: layerStacks.flatMap((layers) =>
-    pairs.filter(([auto]) => !auto || layers.length > 1).map(([auto, reverse]) => ({ layers, auto, reverse })),
-  ),
-  model({ layers, auto, reverse }) {
+  histories: [...tabs, ...vanishing],
+  model({ layers, auto, reverse, gone }) {
     const top = topTrap(layers);
-    const ring = layers.flatMap((_, i) => (i + 1 < top ? [] : ['a', 'b', 'c'].map((name) => i + 1 + name)));
+    const ring = ringOf(layers);
+    if (gone) {
+      // A control that only lost the focus is still one of them.
+      const rest = ring.filter((id) => id !== gone.id || gone.how === 'blurred');
+      return reverse ? rest.reverse() : rest;
+    }
     const page = ['0a', '0b', '0c'];
     const all = [...page, ...layers.flatMap((_, i) => ['a', 'b', 'c'].map((name) => i + 1 + name))];
     const allowed = top ? ring : all;
@@ -355,11 +373,25 @@ oracleProperty<{ layers: Layer[]; auto: boolean; reverse: boolean }, unknown>({
       late,
     ];
   },
-  driver({ layers, auto, reverse }, observe) {
+  driver({ layers, auto, reverse, gone }, observe) {
     record(observe, () => {
       const page = new Page(layers);
       try {
         page.open(auto);
+        if (gone) {
+          const { id, how } = gone;
+          (how === 'box removed' ? page.box(id) : page.control(id)).focus();
+          page.tab(reverse, how);
+          // All of them once. The law does not say where Tab goes on, so the list starts at the end of the ring.
+          const around = [page.focused()];
+          while (around.length < ringOf(layers).length - (how === 'blurred' ? 0 : 1)) {
+            page.tab(reverse);
+            around.push(page.focused());
+          }
+          const ends = ringOf(layers).filter((x) => around.includes(x));
+          const at = around.indexOf(ends.at(reverse ? -1 : 0)!);
+          return [...around.slice(at), ...around.slice(0, at)];
+        }
         const opened = auto && !layers.at(-1)!.trap ? page.focused() : null;
         const top = topTrap(layers);
         const ids = page.layers.flatMap((_, i) => ['a', 'b', 'c'].map((name) => i + name));
@@ -397,6 +429,7 @@ oracleProperty<{ layers: Layer[]; auto: boolean; reverse: boolean }, unknown>({
       ['1b', '1c', '1a'],
       ['1d'],
     ]),
+    wrong('O6', tabs.length + 4, 'Tab passes a control by after another has lost the focus', ['1a', '1c']),
   ],
 });
 
