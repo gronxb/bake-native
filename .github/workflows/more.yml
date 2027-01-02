@@ -1,0 +1,24 @@
+name: Blocks in a text, the rest
+on:
+  push:
+    branches: ['keep/1750-more-*']
+permissions:
+  contents: read
+jobs:
+  run:
+    name: ${{ matrix.part }}
+    strategy: { fail-fast: false, matrix: { part: [mutants-0, mutants-1] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - name: The crates around it
+        if: matrix.part == 'crates'
+        run: |
+          set -o pipefail; cargo test --no-fail-fast --locked --manifest-path native/rust/Cargo.toml -p bake-abi -p bake-host-android -p bake-wasm -p bake-css -p bake-host 2>&1 | grep -E "^error|^ +-->|FAILED|panicked|test result|^warning: unused" | tail -150
+      - name: Mutants
+        if: matrix.part != 'crates'
+        run: P=${{ matrix.part }}; python3 .probe/mutants.py "${P#mutants-}/2" outlive
