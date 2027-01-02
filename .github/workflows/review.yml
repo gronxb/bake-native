@@ -1,0 +1,47 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-17g']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  styles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '4151fe59d92213c9340a75341d203a64fd1870c3', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '09872001d499a8328b2ec0c424b925eea00c1a97', path: old, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, the CSS checker of each side where the command finds it, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '4151fe59d92213c9340a75341d203a64fd1870c3'; test "$(git -C parent rev-parse HEAD)" = '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'; test "$(git -C old rev-parse HEAD)" = '09872001d499a8328b2ec0c424b925eea00c1a97'; git -C head update-ref refs/remotes/origin/main '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m; echo "BAKE_CSS_LINT=[$BAKE_CSS_LINT]"
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent old; do git -C $d rev-parse HEAD 'HEAD^{tree}'; (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; (cd $d; cargo build --locked --release --manifest-path $PWD/native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1); done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Styles, inline styles, singles, tags of Octane web
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          go() { n=$1; cp $RB/$n.json $L/; for s in ${TR:-head parent old}; do STEP=12 node $P/run.mjs $s $RB/$n.json $L/$n-$s.json > $L/$n-$s.log 2>&1 & done; wait; }
+          node $P/sheets.mjs $RB/sheets.json 35 130; node $P/sheets.mjs $RB/sheetsinl.json 36 90 inline; node $P/same.mjs $RB/same.json; node $P/allow.mjs $RB/allow.json; node $P/inl.mjs $RB/inl.json 71 50; node $P/singles.mjs $RB/singles.json; node $P/tags.mjs $RB/tags.json; node $P/twin.mjs gen $RB/twin.json 81 40
+          for n in inl twin; do go $n; echo "== $n"; (case $n in
+          sheets*) N=10 node $P/sheetsj.mjs $L/$n.json $L/$n-head.json $L/$n-parent.json;; same|allow) node $P/samej.mjs $L/$n.json $L/$n-head.json $L/$n-parent.json;; inl) node $P/inlk.mjs $L/$n.json $L/$n-head.json $L/$n-parent.json;; singles) node $P/cmp.mjs $L/$n-head.json $L/$n-old.json;; tags) node $P/tagsum.mjs $L/$n.json $L/$n-head.json $L/$n-parent.json;; twin) node $P/twin.mjs judge $L/$n.json $L/$n-head.json $L/$n-parent.json;; esac; echo "-- lines"; node $P/mix.mjs judge $L/$n.json head=$L/$n-head.json parent=$L/$n-parent.json old=$L/$n-old.json) 2>&1 | tee $L/judge-$n.txt | cut -c1-500 | head -100; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-tailrest, path: '${{ runner.temp }}/logs', retention-days: 7 }
