@@ -62,6 +62,7 @@ impl DocCore {
         self.forget_refresh(node);
         self.child_changes.forget(node);
         self.glasses.forget(node);
+        self.references.forget_node(node);
     }
 
     /// Link a new child or finish a move after detaching its old view.
@@ -94,7 +95,7 @@ impl DocCore {
         self.layout_state.invalidate();
         mark_dirty(child, DIRTY_INHERIT | DIRTY_LAYOUT);
         mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
-        self.rename_by_child(child, false);
+        self.rename_by_moved(child, false);
         if !self.banners.is_empty() {
             self.recompute_visible_banner();
         }
@@ -197,11 +198,12 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         if !old_parent.is_null() {
             self.forget_moved_press(child);
+            // While the old parent has the child: without one, a text that hears a press is no label any more.
+            self.rename_by_moved(child, old_parent != parent);
             if let Some(pos) = (*old_parent).children.iter().position(|&c| c == child) {
                 self.note_child_change(old_parent, pos, (*old_parent).children.len() - pos - 1);
                 (*old_parent).children.remove(pos);
             }
-            self.rename_by_child(child, old_parent != parent);
             if old_parent != parent {
                 self.restyle_moved(child);
                 (*child).list_slot_binding = crate::node::ListSlotBinding::Default;
@@ -231,7 +233,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         self.page_box_changed(child, page_background::Change::Removed);
         self.detach_view(child);
-        self.rename_by_child(child, true);
+        self.rename_by_moved(child, true);
         self.detach_subtree(child);
         self.layout_state.invalidate();
         mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
@@ -349,14 +351,18 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 
     unsafe fn free_node_main_thread(&mut self, node: *mut Node) {
+        // JS can release an unmounted parent while keeping its children alive. They go first: what asks a parent for its
+        // new name would put this node back into the lists that the next line takes it out of.
+        if !(*node).children.is_empty() {
+            self.clear_children(node);
+        }
         // Never-mounted handles reach the release queue without a tree detach.
         if !(*node).removed {
             self.clear_node_references(node);
         }
-        // JS can release an unmounted parent while keeping its children alive.
-        if !(*node).children.is_empty() {
-            self.clear_children(node);
-        }
+        #[cfg(debug_assertions)]
+        self.references.check_freed(node);
+        debug_assert!((*node).renamed == 0, "a freed node is still in the list of this restyle");
         if !(*node).view.is_null() {
             self.host.release_view(H::view_from_raw((*node).view));
             (*node).view = std::ptr::null_mut();
