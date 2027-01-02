@@ -1,0 +1,48 @@
+# Checks the names that come from another element, on random pages, against the parent. It is on this branch only.
+name: Names from another element
+on:
+  push:
+    branches: ['keep/1748-parts*']
+permissions:
+  contents: read
+env:
+  BASE: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  CHANGE: 687a86687783da6869e3d8fd84747ce5f1429068
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - &tools
+        uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - &rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - &trees
+        name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The tests of a hidden part
+        run: bash tools/names-probe/parts.sh "$PWD" "$PWD/tools/names-probe"
+      - name: 3,000 random pages for each mode, on both commits
+        if: ${{ !cancelled() }}
+        run: PAGES_ONLY=1 bash tools/names-probe/seeds.sh "$PWD" "$PWD/tools/names-probe"
+  cost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - *tools
+      - *rust
+      - *trees
+      - name: One change in a hidden list, and a text that comes back
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q valgrind
+          for rows in 10 1000 5000; do ONLY="$ONLY $(for h in inside born; do for w in words class style; do echo $h-$w-$rows; done; done)"; done
+          ONLY="$ONLY line-keep line-keepnew line-stay fixed-none-10 empty-none" bash tools/names-probe/ir.sh "$PWD" "$PWD/tools/names-probe"
+        env: { ONLY: '' }
