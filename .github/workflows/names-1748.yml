@@ -1,0 +1,33 @@
+# Looks at the cases that one check of #1748 missed. It is on this branch only.
+name: Missed cases
+on:
+  push:
+    branches: ['keep/1748-missed*']
+permissions:
+  contents: read
+env:
+  BASE: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  CHANGE: a6a0cfd892bdf79d05bf8255b772112e59c404c1
+  WIP20: e717870ff4177c132f4ce5debb803aabb3b57737
+  WIP21: bfc92b9e1b7e6a33121523d054f769e5c35d7ec7
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
+      - name: The cases, one by one
+        run: |
+          for t in 20 21; do v=WIP$t; git -C tools fetch -q --depth 1 origin "${!v}"; git -C tools worktree add -q --detach ../wip$t "${!v}"; done; git -C tools worktree add -q --detach ../new "$CHANGE"
+          bash tools/names-probe/missed.sh "$PWD" "$PWD/tools/names-probe"
