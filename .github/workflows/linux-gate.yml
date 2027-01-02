@@ -1,0 +1,114 @@
+name: Linux gate of one exact commit
+
+# A push to this branch checks the commits listed below. It changes nothing.
+on:
+  push:
+    branches: ['keep/linux-gate-*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+
+jobs:
+  gate:
+    name: ${{ matrix.issue }} ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { issue: candidate, part: builds, gradle: false, head: 59045af1e2798d55ca67d3cbb56498fa004c2fa2, base: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b }
+    env:
+      HEAD_SHA: ${{ matrix.head }}
+      BASE_SHA: ${{ matrix.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The commit under test
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD; git log --format="%H %P" "$BASE_SHA..HEAD"
+          git update-ref refs/remotes/origin/main "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs/empty"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          uname -m; nproc; free -m; df -h /
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+      - uses: ./.github/actions/node-and-pnpm
+      - name: hermesc of the published toolchain
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          test -x "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - name: Browsers and ffmpeg
+        if: matrix.part == 'stages' || matrix.part == 'rules' || matrix.part == 'builds' || startsWith(matrix.part, 'vitest-')
+        run: |
+          node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+          pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: The stages that no Linux job of CI has
+        if: matrix.part == 'small'
+        run: |
+          set -o pipefail
+          node tools/check.ts --plan --base "$BASE_SHA" | tee "$L/plan.log"
+          node tools/check.ts --base "$BASE_SHA" --only native-tools --no-cache 2>&1 | tee "$L/native-tools-first.log"
+          BAKE_TEST_COUNTS="$L/counts.jsonl" node tools/check.ts --base "$BASE_SHA" --only js-build,host-coupling,signal-js --no-cache --keep-going --jobs 2 2>&1 | tee "$L/small.log"
+
+      - name: The JS packages and the CSS checker, as the unit test job builds them
+        if: matrix.part == 'builds'
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
+        run: |
+          pnpm check --only js-build --no-cache
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+          echo "BAKE_CSS_LINT=$CARGO_TARGET_DIR/$host/release/bake-css-lint" >> "$GITHUB_ENV"
+      - name: Three checkouts beside each other, each installed and built
+        if: matrix.part == 'builds'
+        run: |
+          set -e
+          W="$(dirname "$GITHUB_WORKSPACE")/turns"; mkdir -p "$W"; echo "W=$W" >> "$GITHUB_ENV"
+          for p in "A 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b" "B 4ad04cc6245d74418f5ee3014f592671f6a043b6" "C 59045af1e2798d55ca67d3cbb56498fa004c2fa2"; do
+            set -- $p; git worktree add -q --detach "$W/$1" "$2"; cd "$W/$1"
+            test "$(git rev-parse HEAD)" = "$2"; echo "$1 $(git rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"
+            pnpm install --frozen-lockfile > "$L/install-$1.log" 2>&1
+            pnpm check --only js-build --no-cache > "$L/build-$1.log" 2>&1
+            git status --short; cd "$GITHUB_WORKSPACE"
+          done
+      - name: The time of each build of that test, in turns A B B A A B after one to warm up
+        if: matrix.part == 'builds'
+        run: |
+          set +e
+          for c in A B; do echo aW1wb3J0IHsgdGVzdCB9IGZyb20gJ3ZpdGVzdCc7CmltcG9ydCB7IGFwcCB9IGZyb20gJy4vcmVuZGVyZXItYXBwLnRzJzsKdGVzdCgndGltZSBvZiBlYWNoIGJ1aWxkIG9mIHRoZSBuYW1lc3BhY2UgdGVzdCcsIHsgdGltZW91dDogMzAwXzAwMCB9LCAodDogYW55KSA9PiB7CiAgY29uc3QgeyBidWlsZCwgc291cmNlIH0gPSBhcHAodCwgJ3JlYWN0JywgdW5kZWZpbmVkLCBbJ3JhZGl4LXVpJ10pOwogIGNvbnN0IHNvdXJjZXM6IFtzdHJpbmcsIHN0cmluZ11bXSA9IFsKICAgIFsnZ29vZC1uYW1lc3BhY2UnLCBgaW1wb3J0ICogYXMgVUkgZnJvbSAnQGJha2UtbmF0aXZlL3JlYWN0JzsKZXhwb3J0IGZ1bmN0aW9uIEFwcCgpIHsgcmV0dXJuIDxVSS5WaWV3PjxVSS5UZXh0PlJlYWR5PC9VSS5UZXh0PjwvVUkuVmlldz47IH1gXSwKICAgIFsnZ29vZC1zbG90JywgYGltcG9ydCB7IFNsb3QgfSBmcm9tICdyYWRpeC11aSc7CmV4cG9ydCBmdW5jdGlvbiBBcHAoKSB7IHJldHVybiA8U2xvdC5Sb290PjxiYWtlLWNvbnRhaW5lcj48YmFrZS10ZXh0PlJlYWR5PC9iYWtlLXRleHQ+PC9iYWtlLWNvbnRhaW5lcj48L1Nsb3QuUm9vdD47IH1gXSwKICAgIFsncmVmdXNlZC1hbGVydCcsIGBpbXBvcnQgeyBBbGVydERpYWxvZyBhcyBBbGVydERpYWxvZ1ByaW1pdGl2ZSB9IGZyb20gJ3JhZGl4LXVpJzsKZXhwb3J0IGZ1bmN0aW9uIEFwcCgpIHsgcmV0dXJuIDxBbGVydERpYWxvZ1ByaW1pdGl2ZS5Sb290PjxBbGVydERpYWxvZ1ByaW1pdGl2ZS5UcmlnZ2VyPlJlYWR5PC9BbGVydERpYWxvZ1ByaW1pdGl2ZS5UcmlnZ2VyPjwvQWxlcnREaWFsb2dQcmltaXRpdmUuUm9vdD47IH1gXSwKICAgIFsncmVmdXNlZC1kaWFsb2cnLCBgaW1wb3J0IHsgRGlhbG9nIH0gZnJvbSAncmFkaXgtdWknOwpleHBvcnQgZnVuY3Rpb24gQXBwKCkgeyByZXR1cm4gPERpYWxvZy5Sb290PjxEaWFsb2cuVHJpZ2dlcj5SZWFkeTwvRGlhbG9nLlRyaWdnZXI+PC9EaWFsb2cuUm9vdD47IH1gXSwKICAgIFsncmVmdXNlZC1keW5hbWljJywgYGltcG9ydCB7IERpYWxvZyB9IGZyb20gJ3JhZGl4LXVpJzsKZnVuY3Rpb24gRHluYW1pYyh7IHBhcnQgfTogeyBwYXJ0OiAnVHJpZ2dlcicgfSkgeyBjb25zdCBFbGVtZW50ID0gRGlhbG9nW3BhcnRdOyByZXR1cm4gPEVsZW1lbnQ+UmVhZHk8L0VsZW1lbnQ+OyB9CmV4cG9ydCBmdW5jdGlvbiBBcHAoKSB7IHJldHVybiA8RHluYW1pYyBwYXJ0PSJUcmlnZ2VyIiAvPjsgfWBdLAogIF07CiAgY29uc3Qgb3V0OiBzdHJpbmdbXSA9IFtdOwogIGZvciAoY29uc3QgW25hbWUsIHRleHRdIG9mIHNvdXJjZXMpIHsKICAgIHNvdXJjZSh0ZXh0KTsKICAgIGNvbnN0IGZyb20gPSBwZXJmb3JtYW5jZS5ub3coKTsKICAgIGNvbnN0IHJlc3VsdCA9IGJ1aWxkKCdpb3MnKTsKICAgIG91dC5wdXNoKGAke25hbWV9ICR7cmVzdWx0Lm9rID8gJ29rJyA6IGAke3Jlc3VsdC5lcnJvcnMubGVuZ3RofSBlcnJvcnNgfSAke01hdGgucm91bmQocGVyZm9ybWFuY2Uubm93KCkgLSBmcm9tKX1gKTsKICB9CiAgY29uc29sZS5sb2coYEJVSUxEUyAke3Byb2Nlc3MuZW52LkxBQkVMfSB8ICR7b3V0LmpvaW4oJyB8ICcpfWApOwp9KTsK | base64 -d > "$W/$c/tests/fail-closed/build-times.test.ts"; done
+          sleep 30; i=0
+          for c in B A A B B A A B; do
+            cd "$W/$c"; LABEL="$i $c" pnpm exec vitest run tests/fail-closed/build-times.test.ts > "$L/builds-$i-$c.log" 2>&1; echo "exit $?"
+            grep -a 'BUILDS' "$L/builds-$i-$c.log"; i=$((i+1)); sleep 5
+          done
+      - name: End state
+        if: ${{ !cancelled() }}
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          git status --short
+          df -h /
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-${{ matrix.issue }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 7
