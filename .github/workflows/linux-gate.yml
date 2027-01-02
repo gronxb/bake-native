@@ -1,0 +1,112 @@
+name: Linux gate of one exact commit
+
+# A push to this branch checks the commits listed below. It changes nothing.
+on:
+  push:
+    branches: ['keep/linux-gate-*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+
+jobs:
+  gate:
+    name: ${{ matrix.issue }} ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { issue: 1748, part: small, gradle: false, head: de05892a65ace2632fafa9aefd901501c9f26acf, base: 59045af1e2798d55ca67d3cbb56498fa004c2fa2 }
+    env:
+      HEAD_SHA: ${{ matrix.head }}
+      BASE_SHA: ${{ matrix.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The commit under test
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD; git log --format="%H %P" "$BASE_SHA..HEAD"
+          git update-ref refs/remotes/origin/main "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs/empty"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          uname -m; nproc; free -m; df -h /
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+      - uses: ./.github/actions/node-and-pnpm
+      - name: hermesc of the published toolchain
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          test -x "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - name: Browsers and ffmpeg
+        if: matrix.part == 'stages' || matrix.part == 'rules' || (matrix.part == 'others' || matrix.part == 'own') || startsWith(matrix.part, 'vitest-')
+        run: |
+          node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+          pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: The stages that no Linux job of CI has
+        if: matrix.part == 'small'
+        run: |
+          set -o pipefail
+          node tools/check.ts --plan --base "$BASE_SHA" | tee "$L/plan.log"
+          node tools/check.ts --base "$BASE_SHA" --only native-tools --no-cache 2>&1 | tee "$L/native-tools-first.log"
+          BAKE_TEST_COUNTS="$L/counts.jsonl" node tools/check.ts --base "$BASE_SHA" --only js-build,host-coupling,signal-js,e2e-helpers --no-cache --keep-going --jobs 2 2>&1 | tee "$L/small.log"
+
+      - name: Rust workspace without bake-jsi and bake-host-gpui
+        if: matrix.part == 'rust'
+        run: |
+          set -o pipefail
+          cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --exclude bake-jsi --exclude bake-host-gpui --features bake-core/url-ffi,bake-svg/raster --no-fail-fast 2>&1 | tee "$L/rust.log"
+      - name: Stage logs
+        if: ${{ !cancelled() && matrix.part == 'small' }}
+        run: cp -r .bake-check/logs "$L/stages"
+      - uses: actions/setup-java@v4
+        if: ${{ !cancelled() && matrix.part == 'small' }}
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        if: ${{ !cancelled() && matrix.part == 'small' }}
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: The changed Android test at the head, and over the sources of the parent
+        if: ${{ !cancelled() && matrix.part == 'small' }}
+        run: |
+          set +e; T=native/android/bakenative/src/test/kotlin/com/bakenative/BakeA11yPruneTest.kt
+          one() {
+            rm -rf native/android/bakenative/build/test-results
+            sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest --tests '*BakeA11yPruneTest' > "$L/prune-$1.log" 2>&1; echo "$1 exit $?"
+            mkdir -p "$L/prune-$1"; cp native/android/bakenative/build/test-results/testDebugUnitTest/*.xml "$L/prune-$1/"
+            grep -hE '<testsuite |<testcase |<failure' "$L/prune-$1/"*.xml | cut -c1-260; grep -E '^e: |FAILED|BUILD' "$L/prune-$1.log" | head -20
+          }
+          git checkout -q -- .; one head
+          git checkout -q "$BASE_SHA" || exit 1; git checkout -q "$HEAD_SHA" -- "$T"; git rev-parse HEAD; git status --short; one parent
+          git reset -q --hard "$BASE_SHA"; git checkout -q "$HEAD_SHA"
+      - name: End state
+        if: ${{ !cancelled() }}
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          git status --short
+          df -h /
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-${{ matrix.issue }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 7
