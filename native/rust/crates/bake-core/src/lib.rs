@@ -12,7 +12,7 @@
 
 pub mod a11y;
 pub mod baked;
-mod border;
+pub mod border;
 pub mod controls;
 pub mod css_bridge;
 pub mod custom_view;

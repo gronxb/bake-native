@@ -689,12 +689,13 @@ function createSession(driver, options) {
     capturedTree = { props: screen.props };
     try {
       render(jsxs(Fragment, { children: [screen, jsx(HoldCommit, {}, 'hold')] }));
-      if (options.onCaughtError) flushPreparedCaughtErrors(root.current?.alternate);
+      capturedTree.broken = flushPreparedCaughtErrors(root.current?.alternate);
     } finally {
       // Cancel suspended work before the isolated bake session leaves scope.
       render(null);
     }
-    if (!capturedTree.children?.length)
+    // An empty screen is for the build to judge. Here it is one that did not finish, or that an error emptied.
+    if (!capturedTree.children || (capturedTree.broken && !capturedTree.children.length))
       throw new Error(
         'React produced no first frame. Render deterministic content or a synchronous pending branch before reading runtime data.',
       );

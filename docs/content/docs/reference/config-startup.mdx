@@ -141,6 +141,19 @@ Run `npx bake build` and check for `"frame": null` in the native manifest.
 
 React and Strong Octane require a predictable first screen. Show a placeholder and load host data in an effect, or [opt out for an individual screen](/docs/guides/screens).
 
+### Empty first screen (`allowEmptyFirstScreen`) [#allow-empty-first-screen]
+
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+
+export default defineConfig({
+  targets: ['ios', 'android'],
+  allowEmptyFirstScreen: true, // [!code ++]
+});
+```
+
+The next release refuses an [empty first screen](/docs/concepts/instant-first-frame#empty-first-screen). `true` turns off only this check, for all screens (default `false`).
+
 ## Start after the first screen [#resumable]
 
 ```ts title="bake.config.ts"
