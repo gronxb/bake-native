@@ -1,0 +1,121 @@
+# Not for main. Tests and probes of one exact commit. Nothing secret.
+name: Unchanged texts, the last three
+on:
+  push:
+    branches: [keep/1728-containers-small9]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  survivors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: bf214d02bce970e18cd666d8b501063b03a9ed17, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 5644c20f090c1e7799802a72dd65377a7a4c31e7, path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, path: main, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - name: The commits
+        run: |
+          for d in head old main; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse HEAD)" = bf214d02bce970e18cd666d8b501063b03a9ed17
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          mkdir -p "$RUNNER_TEMP/logs"; { echo "L=$RUNNER_TEMP/logs"; echo "P=$PWD/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+      - name: The tests now, on each wrong change and on main
+        run: |
+          for v in view items newitems; do cp -r head $v; python3 $P/three.py $v $v; done; cp head/native/rust/crates/bake-core/tests/text_sent_once.rs main/native/rust/crates/bake-core/tests/
+          for v in head view items newitems main; do
+            (cd $v/native/rust; CARGO_TARGET_DIR="$T/t-$v" CARGO_BUILD_BUILD_DIR="$T/t-$v" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-fail-fast $([ $v = head ] && echo "--lib --test text_follows_its_box") --test text_sent_once > "$L/tests-$v.txt" 2>&1) && e=0 || e=$?; echo "== $v exit $e"; grep -E "^error|^test result|^test .*FAILED|panicked" -A3 "$L/tests-$v.txt" | cut -c1-500 | head -60 || true; echo $e > "$T/e-$v"
+          done
+          A=a_part_that_changed_in_its_line_and_hid_is_sent_to_its_own_box; B=a_text_is_underlined_with_its_box_while_it_is_an_item
+          test "$(cat "$T/e-head")" = 0; grep -q "^test $A ... ok" "$L/tests-head.txt"; grep -q "^test $B ... ok" "$L/tests-head.txt"
+          grep -q "^test $A ... FAILED" "$L/tests-view.txt"; for v in items newitems; do grep -q "^test $B ... FAILED" "$L/tests-$v.txt"; done
+          for x in $A $B; do echo "MAIN $(grep "^test $x" "$L/tests-main.txt")"; done
+      - name: Build the pages
+        if: ${{ !cancelled() }}
+        run: |
+          for v in head old view items newitems; do cp $P/rv_seq.rs $v/native/rust/crates/bake-core/tests/; (cd $v/native/rust; CARGO_TARGET_DIR="$T/t-$v" CARGO_BUILD_BUILD_DIR="$T/t-$v" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq 2>&1 | grep -E "^error" -A12 || true); cp "$(find "$T/t-$v" -type f -perm -u+x -name "rv_seq-*" ! -name '*.d' | head -1)" "$T/seq-$v"; done; sha256sum "$T"/seq-*; test "$(sha256sum "$T"/seq-* | cut -d' ' -f1 | sort -u | wc -l)" = 5
+      - name: The same pages now and before the line went
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$T/o"; one() { case $3 in plain) export RV_NOC=1;; freed) export RV_NOC=1 RV_ASK=1;; esac; RV_LAYOUTS=1 RV_MODE=file RV_FROM=$2 RV_SEEDS=500 RV_OUT="$T/o/$3-$1-$2" timeout 900 "$T/seq-$1" --exact rv_seq > /dev/null 2>&1 || echo "FAILED $*"; }; export -f one
+          seeds() { for r in "$@"; do seq ${r%:*} 500 $((${r%:*}+${r#*:}-1)); done; }
+          all="0:60000 300000:30000 900000:50000 420000:20000 560000:20000 1000000:5500"; some="0:10000 300000:5000 900000:5000 1000000:5500"
+          { for k in container plain freed; do for v in head old; do seeds $all | sed "s/.*/$v & $k/"; done; for v in view items newitems; do seeds $some | sed "s/.*/$v & $k/"; done; done; } | xargs -P 4 -L 1 bash -c 'one "$@"' _ | tee "$L/failed.txt"
+          python3 - <<'EOF' | tee "$L/same.txt"
+          import glob, os
+          T = os.environ['T'] + '/o/'; bad = 0
+          for k in ('container', 'plain', 'freed'):
+              load = lambda v, end: {l.split('|')[0].split(' ')[0]: l for f in glob.glob(f'{T}{k}-{v}-*') if f.endswith('.layouts') == end for l in open(f)}
+              H, HL = load('head', False), load('head', True)
+              for v in ('old', 'view', 'items', 'newitems'):
+                  O, OL = load(v, False), load(v, True); other = [s for s in O if O[s] != H[s]]; n = lambda D: {s: int(D[s].split()[1]) for s in OL}; a, b = n(HL), n(OL); more = [s for s in a if a[s] > b[s]]; less = [s for s in a if a[s] < b[s]]
+                  print(f'{k}: now against {v}: {len(O)} pages, {len(other)} differ {other[:8]}; layouts now {sum(a.values())}, then {sum(b.values())}; pages with more {len(more)} {more[:5]}, with fewer {len(less)} {less[:5]}; stopped {sum("|panic" in l for l in O.values())}')
+                  if v == 'old': bad += len(other) + len(more) + (len(O) < 185000)
+          raise SystemExit(bad > 0)
+          EOF
+          test ! -s "$L/failed.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: survivors, path: '${{ runner.temp }}/logs', retention-days: 7 }
+  address:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: bf214d02bce970e18cd666d8b501063b03a9ed17, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 2166d80018f860803ea37d3b847c180054d3cfc7, path: five, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b, path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - name: The commits
+        run: |
+          for d in head five parent; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse HEAD)" = bf214d02bce970e18cd666d8b501063b03a9ed17
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          mkdir -p "$RUNNER_TEMP/logs"; { echo "L=$RUNNER_TEMP/logs"; echo "P=$PWD/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+      - name: The new pages of five seeds
+        run: |
+          for v in five parent head; do cp -r $v n-$v; cp $P/rv_seq.rs n-$v/native/rust/crates/bake-core/tests/; (cd n-$v/native/rust; CARGO_TARGET_DIR="$T/t-$v" CARGO_BUILD_BUILD_DIR="$T/t-$v" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq 2>&1 | grep -E "^error" -A12 || true); cp "$(find "$T/t-$v" -type f -perm -u+x -name "rv_seq-*" ! -name '*.d' | head -1)" "$T/five-$v"; RV_NOC=1 RV_NEW=1 RV_MODE=list RV_IN=$P/five-seeds.txt "$T/five-$v" --exact rv_seq --nocapture > "$L/new-$v.txt"; echo "$v $(grep -c '    NEW ' "$L/new-$v.txt")"; done; sha256sum "$T"/five-*
+          diff <(grep -v "^test result" "$L/new-five.txt") <(grep -v "^test result" "$L/new-head.txt") > /dev/null && echo "the five seeds: 2166d800 and now are the same"
+          diff <(grep "^====\|    NEW " "$L/new-parent.txt") <(grep "^====\|    NEW " "$L/new-five.txt") | cut -c1-420 | head -60 || true
+      - name: Each font and each place of a piece asked in two ways
+        if: ${{ !cancelled() }}
+        env: { RV_NOC: 1, RV_ASK: 1 }
+        run: |
+          cp -r head asked; rm -f asked/native/rust/crates/bake-core/tests/rv_*.rs; cp $P/{rv_seq,rv_reuse}.rs asked/native/rust/crates/bake-core/tests/; python3 $P/var.py asked asked
+          (cd asked/native/rust; CARGO_TARGET_DIR="$T/t-asked" CARGO_BUILD_BUILD_DIR="$T/t-asked" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq --test rv_reuse 2>&1 | grep -E "^error" -A12 || true); for x in seq reuse; do cp "$(find "$T/t-asked" -type f -perm -u+x -name "rv_$x-*" ! -name '*.d' | head -1)" "$T/ask-$x"; done
+          "$T/ask-reuse" --nocapture --test-threads 1 | tee "$L/ask-hand.txt"
+          sha256sum "$T/ask-seq" "$T/ask-reuse"; mkdir -p "$L/ask"; run() { RV_MODE=file RV_FROM=$1 RV_SEEDS=500 RV_OUT="$L/ask/o-$1.txt" timeout 900 "$T/ask-seq" --exact rv_seq --nocapture > "$L/ask/l-$1.txt" 2>&1 || echo "FAILED $1: $?"; }; export -f run
+          { for r in 0:60000 300000:30000 900000:50000 420000:20000 560000:20000 1000000:5500; do seq ${r%:*} 500 $((${r%:*}+${r#*:}-1)); done; } | xargs -P 4 -L 1 bash -c 'run "$@"' _ | tee "$L/ask-failed.txt"
+          cat "$L"/ask/l-*.txt | grep -o "REUSE random.*" | grep -oE "[0-9]+" | paste -d' ' - - - - - - | awk '{for(i=1;i<=6;i++) s[i]+=$i} END {print "ASKED tables", s[1], "found", s[2], "stale", s[3], "| a node at a used address", s[4], "before its place", s[5], "in a table", s[6]; exit !(s[3]==0 && s[4]>0)}'
+          echo "pages $(cat "$L"/ask/o-*.txt | wc -l), panics $(cat "$L"/ask/o-*.txt | grep -c '|panic' || true)"; ! grep -q '|panic' "$L"/ask/o-*.txt; test ! -s "$L/ask-failed.txt"
+      - name: Both checks catch a wrong change
+        if: ${{ !cancelled() }}
+        env: { RV_NOC: 1, RV_ASK: 1 }
+        run: |
+          S=asked/native/rust/crates/bake-core/src/doc
+          build() { (cd asked/native/rust; CARGO_TARGET_DIR="$T/t-asked" CARGO_BUILD_BUILD_DIR="$T/t-asked" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test "rv_$1" 2>&1 | grep -E "^error" -A12 || true); cp "$(find "$T/t-asked" -type f -perm -u+x -name "rv_$1-*" ! -name '*.d' | head -1)" "$T/wrong-$1"; }
+          cp $S/inline_text/placement.rs "$T/keep1"; python3 $P/var.py asked wrong-table; build reuse; cp "$T/keep1" $S/inline_text/placement.rs
+          cmp -s "$T/ask-reuse" "$T/wrong-reuse" && exit 1
+          "$T/wrong-reuse" --nocapture --test-threads 1 > "$L/wrong-table.txt" 2>&1 && exit 1
+          echo "the table stays after a new placement: stale $(grep -c 'STALE the place' "$L/wrong-table.txt" || true)"; grep -q 'STALE the place' "$L/wrong-table.txt"
+          python3 $P/var.py asked wrong-font; build seq
+          cmp -s "$T/ask-seq" "$T/wrong-seq" && exit 1
+          RV_MODE=file RV_FROM=0 RV_SEEDS=200 RV_OUT="$L/wrong-font-pages.txt" "$T/wrong-seq" --exact rv_seq --nocapture > "$L/wrong-font.txt" 2>&1 || true
+          echo "the font is not asked of the parent: stops $(grep -c 'FONT LIST' "$L/wrong-font.txt" || true)"; grep -q 'FONT LIST' "$L/wrong-font.txt"
+          sha256sum "$T"/ask-* "$T"/wrong-*; test "$(sha256sum "$T"/ask-* "$T"/wrong-* | cut -d" " -f1 | sort -u | wc -l)" = 4
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: address, path: '${{ runner.temp }}/logs', retention-days: 7 }
