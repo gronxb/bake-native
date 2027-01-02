@@ -24,6 +24,8 @@ pub(super) mod kerning;
 mod kerning_doc_tests;
 #[cfg(test)]
 mod mixed_fonts_tests;
+#[cfg(test)]
+mod own_line_tests;
 mod placement;
 #[cfg(test)]
 mod placement_doc_tests;
