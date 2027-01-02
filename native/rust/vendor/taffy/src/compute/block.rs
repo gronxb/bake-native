@@ -2,7 +2,7 @@
 use crate::geometry::{FloatInsets, Line, Point, Rect, Size};
 use crate::style::{
     AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AlignmentSafety, AvailableSpace,
-    CoreStyle, LengthPercentageAuto, Overflow, Position,
+    CompactLength, CoreStyle, LengthPercentageAuto, Overflow, Position,
 };
 use crate::style_helpers::TaffyMaxContent;
 use crate::tree::{
@@ -437,6 +437,39 @@ struct BlockItem {
     oof_candidates: OofCandidates,
 }
 
+/// BAKE patch 28: whether a margin of a box inside may go through the upper edge of this block. It reads styles only, of each
+/// box once until it changes.
+fn has_margin_at_start(tree: &mut impl LayoutBlockContainer, node_id: NodeId) -> bool {
+    if let Some(known) = tree.margin_at_start(node_id) {
+        return known;
+    }
+    let mut found = false;
+    for index in 0..tree.child_count(node_id) {
+        let child = tree.get_child_id(node_id, index);
+        let style = tree.get_block_child_style(child);
+        if style.box_generation_mode() == BoxGenerationMode::None || style.position().is_out_of_flow() {
+            continue;
+        }
+        let (margin, padding, border, overflow) = (style.margin(), style.padding(), style.border(), style.overflow());
+        let is_set = |margin: LengthPercentageAuto| !margin.is_auto() && !margin.into_raw().is_zero();
+        let is_closed = !style.is_block()
+            || !padding.top.into_raw().is_zero()
+            || !border.top.into_raw().is_zero()
+            || overflow.x.is_scroll_container()
+            || overflow.y.is_scroll_container();
+        let has_height = [style.size().height.into_raw(), style.min_size().height.into_raw()]
+            .iter()
+            .any(|height| height.tag() == CompactLength::LENGTH_TAG && height.value() > 0.0);
+        drop(style);
+        found = is_set(margin.top) || is_set(margin.bottom) || !is_closed && has_margin_at_start(tree, child);
+        if found || is_closed || has_height {
+            break;
+        }
+    }
+    tree.keep_margin_at_start(node_id, found);
+    found
+}
+
 /// Computes the layout of [`LayoutPartialTree`] according to the block layout algorithm
 pub fn compute_block_layout(
     tree: &mut impl LayoutBlockContainer,
@@ -502,8 +535,12 @@ pub fn compute_block_layout(
     // Short-circuit layout if the container's size is fully determined by the container's size and the run mode
     // is ComputeSize (and thus the container's size is all that we're interested in)
     if run_mode == RunMode::ComputeSize {
+        // BAKE patch 28: a parent that measures itself also has to know the margin that goes through the upper edge, and whether
+        // the margins of a box without a height go through all of it.
         if let Size { width: Some(width), height: Some(height) } = styled_based_known_dimensions {
-            return LayoutOutput::from_outer_size(Size { width, height });
+            if !inputs.vertical_margins_are_collapsible.start || height > 0.0 && !has_margin_at_start(tree, node_id) {
+                return LayoutOutput::from_outer_size(Size { width, height });
+            }
         }
 
         // We can also short-circuit if the width is known and only the width has been requested.
@@ -645,7 +682,8 @@ fn compute_inner(
     };
     let own_margins_collapse_with_children = Line {
         start: children_margins_adjoin_own_edges.start,
-        end: children_margins_adjoin_own_edges.end && size.height.is_none(),
+        // BAKE patch 28: a height from the ratio is not `auto` either.
+        end: children_margins_adjoin_own_edges.end && size.height.is_none() && aspect_ratio.is_none(),
     };
     let has_styles_preventing_being_collapsed_through = !style.is_block()
         || block_ctx.is_bfc_root()
@@ -673,9 +711,14 @@ fn compute_inner(
     });
 
     // Short-circuit if computing size and both dimensions known
+    // BAKE patch 28: not if margins go through its upper edge.
     if let (RunMode::ComputeSize, Some(container_outer_height)) = (run_mode, known_dimensions.height) {
-        give_back_item_list(tree, items);
-        return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: container_outer_height });
+        if !own_margins_collapse_with_children.start
+            || container_outer_height > 0.0 && !has_margin_at_start(tree, node_id)
+        {
+            give_back_item_list(tree, items);
+            return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: container_outer_height });
+        }
     }
 
     // We can also short-circuit if the width is known and only the width has been requested.
@@ -751,10 +794,12 @@ fn compute_inner(
     // in-flow child's bottom margin only if the box's `min-height` is less than the box's
     // used height. When `min-height` determines the used height, the last child's bottom
     // margin no longer adjoins the box's bottom edge, so it stays inside the box instead of
-    // collapsing with the box's own bottom margin. (`max-height` has no such effect.)
+    // collapsing with the box's own bottom margin.
     let height_constrained_by_min_height = matches!(min_size.height, Some(h) if h > 0.0 && h >= container_outer_height);
+    // BAKE patch 28: content higher than `max-height` ends below the box, and its last margin with it. Browsers do this.
+    let is_cut_by_max_height = max_size.height.is_some_and(|max| intrinsic_outer_height > max);
     let own_bottom_margin_collapses_with_children =
-        own_margins_collapse_with_children.end && !height_constrained_by_min_height;
+        own_margins_collapse_with_children.end && !height_constrained_by_min_height && !is_cut_by_max_height;
 
     // Apply `align-content` to in-flow non-floated items if requested. The per-item layouts were
     // held back in `item.final_layout` so that this step can shift `location.y` before tree commit.

@@ -1424,6 +1424,23 @@ impl<S: CheapCloneStr> FlexboxItemStyle for Style<S> {
     fn bake_unclamped_baseline(&self) -> bool {
         self.bake_unclamped_baseline
     }
+    fn has_height_of_content_width(&self) -> bool {
+        let is_percent = |track: &TrackSizingFunction| track.max_sizing_function().uses_percentage();
+        let is_flexible = |track: &TrackSizingFunction| track.max_sizing_function().is_fr();
+        match self.display {
+            #[cfg(feature = "block_layout")]
+            Display::Block => true,
+            #[cfg(feature = "grid")]
+            Display::Grid => self.grid_template_columns.iter().all(|component| match component {
+                GridTemplateComponent::Single(track) => !is_percent(track),
+                GridTemplateComponent::Repeat(repeat) => {
+                    let is_counted = matches!(repeat.count, RepetitionCount::Count(_));
+                    !repeat.tracks.iter().any(|track| is_percent(track) || !is_counted && is_flexible(track))
+                }
+            }),
+            _ => false,
+        }
+    }
 }
 
 #[cfg(feature = "flexbox")]
@@ -1451,6 +1468,10 @@ impl<T: FlexboxItemStyle> FlexboxItemStyle for &'_ T {
     #[inline(always)]
     fn bake_unclamped_baseline(&self) -> bool {
         (*self).bake_unclamped_baseline()
+    }
+    #[inline(always)]
+    fn has_height_of_content_width(&self) -> bool {
+        (*self).has_height_of_content_width()
     }
 }
 
