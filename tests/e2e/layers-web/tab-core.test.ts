@@ -231,6 +231,12 @@ const AROUND: Record<string, string> = {
     "(el.before(Object.assign(document.createElement('button'), { id: 'new' })), el.remove())",
   'a box before it, then it is the last one': '(el.before(p()), el.parentElement.append(el))',
   'a text before it, then it is the first one': "(el.before('error'), el.parentElement.prepend(el))",
+  'texts around it, then it is removed and the texts are one':
+    "((box) => (el.before('one'), el.after('two'), el.remove(), box.normalize()))(el.parentElement)",
+  'a text in its place, and the texts are one':
+    "((box) => (el.before('one'), el.replaceWith('saved'), box.normalize()))(el.parentElement)",
+  'texts around it, then it is removed, and the texts are one that changes':
+    "((text, box) => (el.before(text), el.after('two'), el.remove(), box.normalize(), (text.data = 'new')))(new Text('one'), el.parentElement)",
   'a text in its place': "el.replaceWith('saved')",
   'a text in its place, before a control':
     "el.replaceWith('saved', Object.assign(document.createElement('button'), { id: 'new', tabIndex: 2 }))",

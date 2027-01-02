@@ -110,13 +110,13 @@ function following(node) {
 /** The element whose `tabIndex` Tab goes on with in Chromium: the control, or when it has been removed the one before
  * that place, or after it with `back`. Null counts as no `tabIndex`: at the end of the page, and for `root`. */
 function origin({ collapsed, startContainer: around, startOffset: at }, back, root) {
+  const step = back ? following : previous;
   let node = around;
   if (collapsed && (at || node.firstChild)) {
-    const step = back ? following : previous;
     node = around.childNodes[at] ?? following(around);
     if (!back) node &&= previous(node);
-    while (node && node.nodeType !== around.ELEMENT_NODE) node = step(node);
   }
+  while (node && node.nodeType !== around.ELEMENT_NODE) node = step(node);
   return node === root ? null : node;
 }
 
@@ -125,7 +125,8 @@ function origin({ collapsed, startContainer: around, startOffset: at }, back, ro
  * the rows. As in Chromium, `tabIndex` counts when `origin` has one or is a stop. Otherwise Tab goes on in the
  * document. `root` is the layer. */
 export function stopFrom(stops, place, back, root) {
-  const around = place.startContainer;
+  let around = place.startContainer;
+  if (around.nodeType !== around.ELEMENT_NODE) around = around.parentElement; // `normalize()` moves it into a text
   const isAfter = (el) => {
     let list = around.closest('[data-bake-virtual]');
     while (list && !list.contains(el)) list = list.parentElement.closest('[data-bake-virtual]');
