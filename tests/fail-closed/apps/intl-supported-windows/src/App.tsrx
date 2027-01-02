@@ -6,7 +6,7 @@ import { Text } from '@bake-native/octane';
 import { useEffect, useState } from 'octane';
 
 export function App() @{
-  const [text, setText] = useState('');
+  const [text, setText] = useState('Loading');
   useEffect(() => {
     const day = new Date(Date.UTC(2026, 11, 5)).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
     const price = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(1234.5);

@@ -92,6 +92,38 @@ export function App({ name = 'there' }) @{
 App-level `bake: false` in [`bake.config.ts`](/docs/reference/config#bake) works only for non-Strong Octane apps.
 Native React and Strong Octane builds require a deterministic default, fallback, or per-screen `bake: false` in [`createRouter`](/docs/guides/screens).
 
+### Show something at once [#empty-first-screen]
+
+On iOS and Android, the baked screen is all your app shows until JavaScript has run. From the next release, the build fails with `first-screen-empty` when nothing on it can show on any device. The same check covers macOS and Windows.
+
+`bake build` and `bake check` report it, and `bake dev` only for React apps. The error points to the root component of the app or of the `screens` entry, and names the route or screen if there is one.
+
+| Passes | Fails when there is nothing else |
+|---|---|
+| Text, text fields, switches, `<ActivityIndicator>` | Text that is empty or transparent |
+| An image, a gradient or a shadow | A view without a background or a border |
+| A border, or a box in another color than the page | A box in the color that your CSS gives the page |
+| An inline `<svg>` with a shape | An `<svg>` without a shape |
+| A native view | A canvas view, because JavaScript draws it |
+| An open `<Modal>`, also in a box with `opacity: 0` | Anything with `display: none` |
+| A `<Header>`, a `<TabBar>` or SwiftUI. In a box with `opacity: 0` a header and a tab bar pass only on iOS and Android, and SwiftUI only on iOS | Anything else with `opacity: 0` or `visibility: hidden` |
+
+The build stops only when it is certain. So some empty screens pass too:
+
+| Passes, although it is empty | Why |
+|---|---|
+| Text under another box, outside the screen or in a box of height 0 | The build does not know sizes and places |
+| Hidden text that an `@media` rule or an `animation` can show | It can show later or on some devices |
+| A screen that is empty only in dark mode | It shows something in light mode |
+| A white border on a white page | The build does not compare border colors |
+
+To repair it, do one of these:
+
+- Render text or a placeholder at once, for example in the `<Suspense>` fallback (React) or the `@pending` branch (Octane).
+- Set `bake: false` on the route in [`createRouter`](/docs/guides/screens), or on the entry in [`screens`](/docs/reference/config-startup#screens). That screen then waits for JavaScript.
+
+If a screen is empty on purpose, set [`allowEmptyFirstScreen: true`](/docs/reference/config-startup#allow-empty-first-screen) in `bake.config.ts`. It turns off only this check, for all screens of the app.
+
 ### Dark mode [#dark-mode]
 
 The build draws the first screen in light mode. CSS recolors it at launch, so both modes start instantly:

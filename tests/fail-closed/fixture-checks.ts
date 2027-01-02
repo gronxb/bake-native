@@ -82,6 +82,7 @@ export const FIXTURE_CHECKS: Readonly<Record<string, Check>> = {
   'ui-swift-ui-android': swiftUiRefused('android', [8, 9, 10]),
   'ui-swift-ui-mac': swiftUiRefused('mac', [7, 8, 9]),
   'ui-swift-ui-prop': at(8),
+  'first-screen-empty': at(6),
   'first-screen-date': readsAtFirstRender(6, 'Date.now()'),
   'first-screen-random': readsAtFirstRender(5, 'Math.random()'),
   'first-screen-intl': readsAtFirstRender(6, 'Intl.NumberFormat'),

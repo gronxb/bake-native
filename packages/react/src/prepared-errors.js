@@ -10,9 +10,12 @@ const DID_CAPTURE_FLAG = 128;
  * error. Walk the work-in-progress fiber tree before cancelling it and trigger each captured
  * boundary's callback against a no-op instance so `root.onCaughtError` runs with the original
  * error, componentStack, and boundary reference while `componentDidCatch` stays skipped.
+ *
+ * Returns whether a boundary caught an error.
  */
 export function flushPreparedCaughtErrors(wipRoot) {
-  if (!wipRoot) return;
+  if (!wipRoot) return false;
+  let caught = false;
   const stack = [wipRoot];
   const noopBoundary = { componentDidCatch() {} };
   while (stack.length > 0) {
@@ -20,6 +23,7 @@ export function flushPreparedCaughtErrors(wipRoot) {
     if (fiber.sibling) stack.push(fiber.sibling);
     if (fiber.child) stack.push(fiber.child);
     if (fiber.tag !== CLASS_COMPONENT_TAG || (fiber.flags & DID_CAPTURE_FLAG) === 0) continue;
+    caught = true;
     const callbacks = fiber.updateQueue?.callbacks;
     if (!Array.isArray(callbacks)) continue;
     for (let i = 0; i < callbacks.length; i++) {
@@ -29,4 +33,5 @@ export function flushPreparedCaughtErrors(wipRoot) {
       } catch {}
     }
   }
+  return caught;
 }

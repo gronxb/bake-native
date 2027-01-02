@@ -12,8 +12,8 @@ import { onTestFinished, test } from 'vitest';
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const NATIVE = ['ios', 'android', 'mac', 'windows'];
 const APPS = {
-  tsx: `import './styles.css';\nexport default function App() { return <view className="dim" />; }`,
-  tsrx: `import './styles.css';\nexport default function App() @{ <view class="dim" /> }`,
+  tsx: `import './styles.css';\nexport default function App() { return <view className="dim"><text>Dim</text></view>; }`,
+  tsrx: `import './styles.css';\nexport default function App() @{ <view class="dim"><text>Dim</text></view> }`,
 };
 
 function app(extension: keyof typeof APPS, css: string): string {
