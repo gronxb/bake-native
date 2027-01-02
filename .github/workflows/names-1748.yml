@@ -1,0 +1,43 @@
+# The last check of the names that come from another element, on random pages, against the parent. It is on this branch only.
+name: Names from another element
+on:
+  push:
+    branches: ['keep/1748-two*']
+permissions:
+  contents: read
+env:
+  BASE: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  CHANGE: 36ee4dc25c70638d2e323f9fc465a08c631864d7
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  short:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - &tools
+        uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - &rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - &trees
+        name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The script of the last proof, a short run to see that it works
+        run: EACH=100 bash tools/names-probe/rounds.sh "$PWD" "$PWD/tools/names-probe"
+  two:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - *tools
+      - *rust
+      - *trees
+      - run: rustup toolchain install nightly --profile minimal && rustc +nightly --version
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: bash tools/names-probe/two.sh "$PWD" "$PWD/tools/names-probe"
