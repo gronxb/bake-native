@@ -119,3 +119,25 @@ test('guard: outside a commit a bind and a signal are committed at once', () => 
   assert.equal(texts(page)[0], 'row-120');
   assert.equal(page.nested, 0);
 });
+
+// The core sends the name that comes from a text with the commit after it. Its own tests are in `label_references.rs`.
+test('guard: a signal that changes one text makes two calls, the text and then a commit', () => {
+  const page = openPage(({ adapter }) => {
+    page.label = adapter.createSignal('old');
+    return adapter.element('Text', { text: page.label, id: 't' });
+  });
+  page.open();
+  const { bn } = page;
+  const calls = [];
+  for (const [name, call] of Object.entries(bn)) {
+    if (typeof call !== 'function') continue;
+    bn[name] = (...args) => {
+      calls.push(name);
+      return call(...args);
+    };
+  }
+  page.label.set('new');
+  assert.deepEqual(calls, ['text', 'commit']);
+  page.label.set('new');
+  assert.equal(calls.length, 2);
+});

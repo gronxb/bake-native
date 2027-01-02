@@ -134,9 +134,8 @@ final class BakeControlContainer: UIView, BakeFramedView {
     guard let sub = activeSubview() else { return }
     sub.isAccessibilityElement = true
     sub.accessibilityIdentifier = a11yIdentifier
-    if let lbl = a11yLabel, !lbl.isEmpty {
-      sub.accessibilityLabel = lbl
-    }
+    // Without a name the control goes back to what UIKit says for it, not to the last name.
+    sub.accessibilityLabel = a11yLabel?.isEmpty == false ? a11yLabel : nil
     if a11yIsCustomTraitRole {
       if let t = a11yTraits {
         sub.accessibilityTraits = t
