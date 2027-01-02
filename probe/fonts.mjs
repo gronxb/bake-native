@@ -1,0 +1,19 @@
+// node fonts.mjs <tree> <out.json>: css-font-face-missing. For each url the place is worked out here (WHATWG-free: folder of the CSS file + url), and the path in brackets, read from the app's folder, must lead there.
+import { spawnSync } from 'node:child_process'; import { mkdirSync, rmSync, symlinkSync, writeFileSync, realpathSync } from 'node:fs'; import { dirname, join, resolve } from 'node:path';
+const [tree, out] = process.argv.slice(2), RB = process.env.RB ?? '/w1744', T = join(RB, tree); mkdirSync(join(RB, 'apps'), { recursive: true }); const W = join(realpathSync.native(process.env.NAMES_DIR ?? join(RB, 'apps')), `fonts-${process.pid}`), app = join(W, 'app');
+const U = ['./gone.ttf', 'gone.ttf', '../gone.ttf', '../../gone.ttf', '../../../gone.ttf', '../../app/src/gone.ttf', '../../../app/src/gone.ttf', './f/gone.woff2', './a//b/gone.ttf', './x/../gone.ttf', 'gone.ttf?v=1', 'gone.ttf#iefix', './gone.ttf?#iefix', '../f/gone.ttf?x=/y/z', 'my font.ttf', 'my%20font.ttf', '한글.ttf', 'GONE.TTF', './f/./gone.otf', '/gone.ttf', '/src/gone.ttf', '//h.example/gone.ttf', 'https://h.example/gone.ttf', join(app, 'src/gone.ttf').replaceAll('\\', '/'), 'file:///gone.ttf', './f\\gone.ttf', './'];
+const F = { 'src/s.css': "@import './deep/er/i.css';\n", 'src/deep/er/i.css': '', 'src/sub/c.css': '', 'node_modules/pkg/p.css': '', '../linked/l.css': '', '../beside/b.css': '' };
+const row = (n, k) => U.map((u, i) => `@font-face { font-family: G${n}${i}; src: url('${u.replaceAll('\\', '\\\\')}'); }`).join('\n') + '\n';
+let bad = 0; const res = {};
+for (const ext of ['tsx', 'tsrx']) {
+  rmSync(W, { recursive: true, force: true }); const at = {}; let n = 0;
+  for (const [f, head] of Object.entries(F)) { const p = join(app, f); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, head + row(n++)); at[p.replaceAll('\\', '/')] = head.split('\n').length; }
+  for (const d of ['pkg', '../../linked']) writeFileSync(join(app, 'node_modules', d, 'package.json'), JSON.stringify({ name: d.split('/').pop(), version: '1.0.0' })); symlinkSync(join(W, 'linked'), join(app, 'node_modules/linked'), 'junction');
+  for (const s of ['@bake-native', 'react', 'react-dom', 'octane']) try { symlinkSync(join(T, 'node_modules', s), join(app, 'node_modules', s), 'junction'); } catch {}
+  const i = "import './s.css';\nimport './sub/c.css';\nimport '../../beside/b.css';\nimport 'pkg/p.css';\nimport 'linked/l.css';\n"; writeFileSync(join(app, 'src/App.' + ext), i + (ext === 'tsx' ? 'export function App() {\n  return <text>a</text>;\n}\n' : 'export function App() @{\n  <text>a</text>\n}\n'));
+  const r = spawnSync(process.execPath, [join(T, 'packages/cli/dist/bake.js'), 'check', '--json', '--root', app, '-t', 'ios'], { cwd: W, encoding: 'utf8' }); let E = []; try { E = JSON.parse(r.stdout || r.stderr).targets.ios.errors ?? []; } catch { console.log('NO REPORT', (r.stdout + r.stderr).slice(0, 400)); bad++; }
+  if (!E.length) { bad++; console.log('NO ERRORS AT ALL', r.stdout.slice(0, 600)); }
+  const fm = E.filter((e) => e.id === 'css-font-face-missing').map((e) => { const [, url, shown] = /`([^`]*)` \((.*)\) does not exist/.exec(e.message), css = resolve(app, e.file), truth = resolve(dirname(css), url.split(/[?#]/)[0]), ok = resolve(app, shown) === truth; if (!ok) { bad++; console.log('WRONG PLACE', ext, e.file, url, 'shown', shown, 'true', truth.replace(W, '$W')); } return `${e.file}:${e.line}:${e.column} ${url} (${shown})`; });
+  res[ext] = { font: fm.sort(), other: E.filter((e) => e.id !== 'css-font-face-missing').map((e) => `${e.id} ${e.file}:${e.line}:${e.column} ${e.message.replaceAll(W, '$W')}`).sort() }; console.log(tree, ext, 'exit', r.status, 'missing fonts', fm.length, 'other', res[ext].other.length, 'files', new Set(fm.map((x) => x.split(':')[0])).size);
+}
+writeFileSync(out, JSON.stringify(res, null, 1)); rmSync(W, { recursive: true, force: true }); console.log(tree, 'fonts bad', bad);

@@ -1,0 +1,56 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-13t2']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  streams:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '09872001d499a8328b2ec0c424b925eea00c1a97', path: head, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install and build the JS, no CSS checker yet
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '09872001d499a8328b2ec0c424b925eea00c1a97'; L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; echo "BAKE_CSS_LINT=[$BAKE_CSS_LINT]"
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cd head; pnpm install --frozen-lockfile > $L/install.log 2>&1 && pnpm build > $L/js.log 2>&1 || { tail -30 $L/*.log; exit 1; }
+          ls native/rust/target 2>&1 | head -3
+      - name: Each stream apart, the checker is built by the first command, and is there for the next ones
+        run: |
+          set -o pipefail; for i in first again; do echo "== $i"; node $P/streams.mjs head 2>&1 | tee $L/streams-$i.txt; done
+      - name: The tests, checker by cargo
+        if: ${{ !cancelled() }}
+        run: |
+          cd head; pnpm exec vitest run --maxWorkers=1 --reporter=verbose packages/cli/test/every-error.test.ts > $L/cargo.log 2>&1; r=$?; grep -E 'Tests  |×|JSON at' $L/cargo.log | cut -c1-200 | sort | uniq -c; exit $r
+        shell: bash {0}
+      - name: The tests, checker named as main's CI does
+        if: ${{ !cancelled() }}
+        run: |
+          cd head; B=$(find $PWD/native/rust/target -name bake-css-lint -type f -perm -u+x | head -1); test -x "$B" || exit 9; echo "$B"; BAKE_CSS_LINT=$B pnpm exec vitest run --maxWorkers=1 --reporter=verbose packages/cli/test/every-error.test.ts > $L/named.log 2>&1; r=$?; grep -E 'Tests  |×|JSON at' $L/named.log | cut -c1-200 | sort | uniq -c; exit $r
+        shell: bash {0}
+      - name: A copy of the tests that reads JSON from stdout only, checker by cargo (an experiment of the review)
+        if: ${{ !cancelled() }}
+        run: |
+          cd head; T=packages/cli/test/every-error-stdout.test.ts; sed "s/done(stdout + stderr)/done(args.includes('--json') ? stdout : stdout + stderr)/" packages/cli/test/every-error.test.ts > $T; diff packages/cli/test/every-error.test.ts $T; pnpm exec vitest run --maxWorkers=1 --reporter=verbose $T > $L/stdout.log 2>&1; r=$?; grep -E 'Tests  |×|JSON at' $L/stdout.log | cut -c1-200 | sort | uniq -c; exit $r
+        shell: bash {0}
+      - name: A copy of the tests that reads JSON from stdout only, checker not built before (an experiment of the review)
+        if: ${{ !cancelled() }}
+        run: |
+          cd head; rm -rf native/rust/target; T=packages/cli/test/every-error-stdout.test.ts; sed "s/done(stdout + stderr)/done(args.includes('--json') ? stdout : stdout + stderr)/" packages/cli/test/every-error.test.ts > $T; diff packages/cli/test/every-error.test.ts $T; pnpm exec vitest run --maxWorkers=1 --reporter=verbose $T > $L/stdout-first.log 2>&1; r=$?; grep -E 'Tests  |×|JSON at' $L/stdout-first.log | cut -c1-200 | sort | uniq -c; exit $r
+        shell: bash {0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-streams, path: '${{ runner.temp }}/logs', retention-days: 7 }
