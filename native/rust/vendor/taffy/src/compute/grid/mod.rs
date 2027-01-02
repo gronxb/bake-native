@@ -127,11 +127,19 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
     let box_sizing_adjustment =
         if style.box_sizing() == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
 
+    // BAKE patch 29: a limit goes through the ratio only into an axis without a size of its own. If the box
+    // around the grid gives it its size, `width` and `height` are not read, and the limit is all that bounds its tracks.
+    let own_size = match aspect_ratio {
+        Some(_) if inputs.sizing_mode == SizingMode::InherentSize => {
+            style.size().maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
+        }
+        _ => Size::NONE,
+    };
     let own_min_size = style.min_size().maybe_resolve(parent_size, |val, basis| tree.calc(val, basis));
     // A size that the parent has decided already went through the minimum and maximum. A percentage
     // would now take from a parent height that came from the content, and change it once more.
     let only_if_open = |size: Size<Option<f32>>| size.zip_map(known_dimensions, |size, known| size.filter(|_| known.is_none() || !crate::on(b'M')));
-    let styled_min_size = own_min_size.maybe_apply_aspect_ratio(aspect_ratio).maybe_add(box_sizing_adjustment);
+    let styled_min_size = own_min_size.maybe_transfer_aspect_ratio(aspect_ratio, own_size).maybe_add(box_sizing_adjustment);
     let min_size = only_if_open(styled_min_size);
     let is_from_ratio = |own: Option<f32>, used: Option<f32>| own.is_none() && used.is_some();
     // While the content is measured for the size of the grid itself, the ratio has not given it one yet.
@@ -139,7 +147,7 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
         .zip_map(min_size, is_from_ratio)
         .map(|is_from_ratio| is_from_ratio && inputs.sizing_mode == SizingMode::InherentSize);
     let own_max_size = style.max_size().maybe_resolve(parent_size, |val, basis| tree.calc(val, basis));
-    let styled_max_size = own_max_size.maybe_apply_aspect_ratio(aspect_ratio).maybe_add(box_sizing_adjustment);
+    let styled_max_size = own_max_size.maybe_transfer_aspect_ratio(aspect_ratio, own_size).maybe_add(box_sizing_adjustment);
     let max_size = only_if_open(styled_max_size);
     let max_size_is_from_ratio = own_max_size.zip_map(max_size, is_from_ratio);
     let preferred_size = if inputs.sizing_mode == SizingMode::InherentSize {
