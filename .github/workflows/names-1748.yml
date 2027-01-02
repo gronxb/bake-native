@@ -1,0 +1,33 @@
+# Checks the names that come from another element, on random pages, against the parent. It is on this branch only.
+name: Names from another element
+on:
+  push:
+    branches: ['keep/1748-four*']
+permissions:
+  contents: read
+env:
+  BASE: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  CHANGE: 36ee4dc25c70638d2e323f9fc465a08c631864d7
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: hidden_texts.rs on the change and on the parent
+        run: |
+          F=native/rust/crates/bake-core/tests/hidden_texts.rs; cp head/$F par/$F; sha256sum head/$F par/$F
+          for tree in head par; do (cd $tree; CARGO_TARGET_DIR="$GITHUB_WORKSPACE/t-$tree" cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test hidden_texts > ../$tree.txt 2>&1; echo $? > ../$tree.exit) & done; wait
+          for tree in head par; do echo "== $tree exit $(cat $tree.exit)"; grep -aE "^error|^test |^list|^hidden, class|wrong:|panicked" -A2 $tree.txt | grep -v "^--$\|^$" | cut -c1-260 | head -80 || true; done
+          [ "$(cat head.exit)" = 0 ] && [ "$(cat par.exit)" = 101 ] && grep -q "^test result: ok. [1-9]" head.txt && grep -q "^test a_hidden_text_gives_its_name_without_its_pseudo_element ... FAILED" par.txt
