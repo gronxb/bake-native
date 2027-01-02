@@ -13,7 +13,7 @@ import {
   update,
 } from './overlay.js';
 import { webLayers } from './back-handler.js';
-import { focusAsTab, inRowOrder, isTabStop } from './web-tab-order.js';
+import { focusAsTab, inRowOrder, isTabStop, keepTabIn, stopFrom } from './web-tab-order.js';
 
 export function overlayOptions(props) {
   const passThrough = props.passThrough ?? false;
@@ -38,11 +38,13 @@ function createContainer(container) {
   let stack = [];
   let current;
   let focused; // where the focus last was, and where it came from
+  let place; // a range around it. The browser moves it when that is removed: Tab goes on from there
   let before;
   let left; // the closed layer that had the focus, until its trap has closed too
   let events;
   let styles;
   let press;
+  let untrap; // ends `trapTab`, while a layer keeps the focus
   let shown = []; // the layers in the browser's top layer, lowest first
   const focusable = (root) =>
     inRowOrder(
@@ -91,17 +93,13 @@ function createContainer(container) {
       press = null;
       release(start, hit(e), dragged);
     });
-    on('keydown', (e) => {
-      if (!current || e.key !== 'Tab') return;
-      e.preventDefault();
-      focusAsTab(cycle(controls(), doc.activeElement, e.shiftKey) ?? current.el);
-    });
     on('focusin', (e) => {
       // `autoFocus` acts before the effect that shows its layer.
       const opening = e.target.closest('.bake-modal');
       if (!current || (opening && !active.has(opening)) || reachable(stack).some((x) => x.el.contains(e.target))) {
         before = e.relatedTarget;
         focused = e.target;
+        (place ??= doc.createRange()).selectNode(focused);
         const layer = stack.findLast((x) => x.el.contains(focused));
         if (layer) layer.last = focused;
       } else (restore(controls(), focused, current.last) ?? current.el).focus();
@@ -124,6 +122,20 @@ function createContainer(container) {
     };
     on('wheel', contain);
     on('touchmove', contain);
+  }
+
+  // After the handlers of the app, as the browser does. A handler that stops the event leaves Tab to the browser,
+  // which stays among the layers too: the rest of the page is inert.
+  function trapTab(e) {
+    const inside = e.composedPath().includes(container);
+    if (inside) {
+      e.preventDefault();
+      const stops = controls();
+      const from = doc.activeElement;
+      const next = stops.includes(from) || !place ? undefined : stopFrom(stops, place, e.shiftKey);
+      focusAsTab(next ?? cycle(stops, from, e.shiftKey) ?? current.el);
+    }
+    return inside;
   }
 
   // Puts the layers above the whole page. The browser stacks popovers in the order they are shown, so all
@@ -206,6 +218,8 @@ function createContainer(container) {
     for (const el of inert) el.inert = false;
     inert.clear();
     current = reachable(stack)[0];
+    if (current) untrap ??= keepTabIn(doc, trapTab);
+    else untrap = untrap?.();
     settle();
     if (closed) leave(closed, closed === prev);
     else if (current !== prev) {
@@ -213,6 +227,7 @@ function createContainer(container) {
       (dest ?? current?.el)?.focus({ preventScroll: true });
     }
     if (!stack.length) {
+      place = undefined;
       events.abort();
       styles.remove();
       containers.delete(container);
