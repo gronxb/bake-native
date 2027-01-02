@@ -1,0 +1,41 @@
+name: probe output folders on Windows
+on:
+  push:
+    branches: [keep/1752-windows-3]
+permissions:
+  contents: read
+jobs:
+  windows:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { name: new, files: '' }
+          - { name: reverted, files: packages/react/compiler/compiler.ts }
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The compiler of the parent
+        if: ${{ matrix.files != '' }}
+        run: git checkout d4ed89b555b4e17c3381cb32d2d0a7e68c18289f -- ${{ matrix.files }}
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - run: rustup toolchain install stable --profile minimal; rustup default stable
+      - name: CSS checker
+        run: cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint
+      - name: JS packages
+        run: pnpm check --only js-build --no-cache
+      - name: Build into c
+        env:
+          BAKE_CSS_LINT: ${{ github.workspace }}\native\rust\target\release\bake-css-lint.exe
+        run: pnpm exec vitest run tests/native-programs/desktop-issues.test.ts -t "a build into c" --reporter verbose
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run packages/react/compiler
