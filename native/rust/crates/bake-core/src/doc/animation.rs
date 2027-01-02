@@ -78,6 +78,8 @@ impl<H: NativeHostConfig> Doc<H> {
             if (*node).is_root
                 || (*node).paragraph.is_some()
                 || (*node).view.is_null()
+                // The paragraph around it draws it. It can still have the view that it had before.
+                || (*node).parent.as_ref().is_some_and(|parent| parent.paragraph.is_some())
                 || (d & !(DIRTY_TRANSFORM | DIRTY_VISUAL | DIRTY_TEXT)) != 0
                 || ((*node).applied.has_lift_candidate
                     && (d & (DIRTY_VISUAL | DIRTY_TRANSFORM)) != 0)
@@ -100,43 +102,15 @@ impl<H: NativeHostConfig> Doc<H> {
             self.commit(w, h);
             false
         } else {
-            for &node in &touched {
-                let d = (*node).dirty;
-                if d == 0 {
-                    continue;
-                }
-                let view = (*node).view;
-                if (d & DIRTY_TRANSFORM) != 0 {
-                    self.apply_view_transform(node, false);
-                }
-                if d & DIRTY_VISUAL != 0 {
-                    self.update_paint(node, false);
-                }
-                if (d & DIRTY_TEXT) != 0 && (*node).effective_view_kind() == VIEW_KIND_TEXT {
-                    let insets = self.text_insets(node);
-                    let meta = self.text_meta(&*node, insets);
-                    if !(*node).applied.text_applied || (*node).applied.text_meta != Some(meta) {
-                        if self.host.supports(|h| h.set_text.is_some()) {
-                            let raw = (*node).text.as_deref().unwrap_or("");
-                            let s = apply_text_transform(raw, meta.text_transform);
-                            let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
-                            // Neither the text nor its size changes here, so its lines stay.
-                            let unbroken = (*node).applied.unbroken;
-                            self.host.apply_text(view, &s, text_measure::run_font(&*node), sent, unbroken);
-                        }
-                        (*node).applied.text_meta = Some(meta);
-                        (*node).applied.text_applied = true;
-                    }
-                }
-                (*node).dirty &= !(DIRTY_TRANSFORM | DIRTY_VISUAL | DIRTY_TEXT);
-            }
+            self.flush_frame(&touched);
             true
         };
 
         let hooks = self.hooks;
         if let Some(cb) = hooks.on_motion_end {
             for c in &completions {
-                if !c.node.is_null() && !(*c.node).removed {
+                // The commit above and each of these calls can free a node.
+                if self.nodes.contains(&c.node) && !(*c.node).removed {
                     let mut name_z = c.name.clone();
                     name_z.push('\0');
                     cb(
@@ -155,5 +129,34 @@ impl<H: NativeHostConfig> Doc<H> {
             self.host.on_commit_end();
         }
         fast_flushed
+    }
+
+    /// Gives the host what a frame changed in `touched`, when no layout and no restyle is needed for it.
+    // A function of its own: a frame that changes nothing does not pay for what this one keeps on the stack.
+    #[inline(never)]
+    unsafe fn flush_frame(&mut self, touched: &[*mut Node]) {
+        for &node in touched {
+            let d = (*node).dirty;
+            if d == 0 {
+                continue;
+            }
+            if (d & DIRTY_TRANSFORM) != 0 {
+                self.apply_view_transform(node, false);
+            }
+            if d & DIRTY_VISUAL != 0 {
+                self.update_paint(node, false);
+            }
+            if (d & DIRTY_TEXT) != 0 && (*node).effective_view_kind() == VIEW_KIND_TEXT {
+                let insets = self.text_insets(node);
+                let meta = self.text_meta(&*node, insets);
+                // A text that waits with other words is hidden: the commit that shows it sends them.
+                if (*node).applied.text_meta != Some(meta) {
+                    // Neither the text nor its size changes here, so its lines stay.
+                    let unbroken = (*node).applied.unbroken;
+                    self.send_text(node, meta, unbroken);
+                }
+            }
+            (*node).dirty &= !(DIRTY_TRANSFORM | DIRTY_VISUAL | DIRTY_TEXT);
+        }
     }
 }
