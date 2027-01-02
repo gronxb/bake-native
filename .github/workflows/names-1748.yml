@@ -1,0 +1,35 @@
+# Checks the names that come from another element, on random pages, against the parent. It is on this branch only.
+name: Names from another element
+on:
+  push:
+    branches: ['keep/1748-style*']
+permissions:
+  contents: read
+env:
+  BASE: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  CHANGE: 687a86687783da6869e3d8fd84747ce5f1429068
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  style:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: getComputedStyle in a hidden list, on a page without names
+        run: |
+          for tree in par head; do
+            cp tools/names-probe/rv_style.rs $tree/native/rust/crates/bake-core/tests/
+            (cd $tree; CARGO_TARGET_DIR="$GITHUB_WORKSPACE/t-$tree" cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test rv_style -- --nocapture > ../style-$tree.txt 2>&1) || { grep -aE "^error|panicked" -A12 style-$tree.txt; exit 1; }
+            grep -a STYLE style-$tree.txt | sed "s/^.*STYLE/$tree STYLE/"; grep -aq "STYLE wrong [0-9]* of 20" style-$tree.txt
+            rm $tree/native/rust/crates/bake-core/tests/rv_style.rs
+          done
