@@ -1,0 +1,36 @@
+name: Tests of the page and its comparison with Chromium
+on: { push: { branches: [keep/1723-pages-72] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never }
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 3 }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && git log -3 --format='%H %T %s' && mkdir -p .github/probe/sets out && tar -xJf .github/probe/sets.tar.xz -C .github/probe/sets
+      - run: for p in "bake-core --features url-ffi" bake-abi bake-host-android; do cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p $p || r=1; done; exit ${r:-0}
+      - if: always()
+        run: bash .github/probe/core.sh "$PWD" head 'let e = self.page_extent(); (e.width, e.height, e.scrolls_sideways)' "$PWD/out"
+      - if: always()
+        run: git worktree add -q --detach ../parent HEAD~2 && CARGO_TARGET_DIR="$PWD/target-parent" bash .github/probe/core.sh "$PWD/../parent" parent '(widest(self), self.content_height(), true)' "$PWD/out"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: core-numbers, path: out/, retention-days: 7 }
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 3 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: git log -3 --format='%H %T %s' && mkdir -p .github/probe/sets out pw && tar -xJf .github/probe/sets.tar.xz -C .github/probe/sets && cd pw && npm init -y > /dev/null && npm i --silent playwright@1.65.1 && npx playwright install --with-deps chromium-headless-shell > /dev/null
+      - run: |
+          export PW="$PWD/pw/package.json" P="$PWD/.github/probe"
+          for s in $(ls $P/sets/*.json | xargs -n1 basename | sed 's/.json//'); do for k in 0 1 2 3; do echo "$s $k"; done; done | xargs -P 4 -L1 bash -c 'node $P/ref.mjs $P/sets out $0 $1 4'
+          node $P/real.mjs $P/sets out 40 b4any b4root pages cont
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: chromium-numbers, path: out/, retention-days: 7 }
