@@ -1,0 +1,32 @@
+name: The smallest pages where a wrong change shows
+on: { push: { branches: [keep/1755-cand-1] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, A: b2e12afb39d474cc0e4187126c5febe68e674d35, G: 7fc625e85dde68a03f3620fe472510882a40d81e, F: 424e66674a42cd7226f408a351181059dfc7a0a4, C: "--locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi", ALL: ABCDEGHIKLMNQSUWXYZ2, KEPT: ABCDGILNQUWXZ, MAIN: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b }
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal; rustup default stable; git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'
+      - name: Places
+        run: |
+          P="$RUNNER_TEMP/probe"; export CARGO_PROFILE_TEST_OPT_LEVEL=2
+          for s in final given size-in anycol image control kinds; do
+            git checkout -q -f $F; git rev-parse HEAD 'HEAD^{tree}'; M=native/rust/vendor/taffy/src/compute/grid/mod.rs
+            case $s in
+              image) perl -0pi -e 's/&& node\.image_natural_size\.is_none\(\)//' native/rust/crates/bake-core/src/layout/measure.rs ;;
+              size-in) perl -0pi -e 's/(axis: RequestedAxis::Both,\s*)known_dimensions: Size::NONE,/$1/' $M ;;
+              kinds) perl -0pi -e 's/matches!\(node\.effective_view_kind\(\), VIEW_KIND_VIEW \| VIEW_KIND_SCROLL\)/true/' native/rust/crates/bake-core/src/layout/measure.rs ;;
+              control) perl -0pi -e 's/&& node\.control\.is_none\(\)//' native/rust/crates/bake-core/src/layout/measure.rs ;;
+              anycol) perl -0pi -e 's/sum > room && columns\.iter\(\)\.any\(\|track\| track\.max_track_sizing_function\.is_fr\(\)\)/sum > room/' $M ;;
+              caches) perl -0pi -e 's/(item\.grid_area_size_cache = None;\s*)item\.min_content_contribution_cache\.width = None;\s*item\.max_content_contribution_cache\.width = None;\s*item\.minimum_contribution_cache\.width = None;/$1/' $M ;;
+              given) perl -0pi -e 's/(inner_node_size\.width = fitted;\s*)given = available_grid_space;/$1/' $M ;;
+            esac; echo "CHANGE $s: $(git diff --numstat | xargs)"; [ $s = final ] || test "$(git diff --numstat | wc -l)" = 1
+            cp "$P"/zz_chart.rs "$P"/zz_ctrl.rs native/rust/crates/bake-core/tests/
+            cargo test --no-run $C --test zz_chart --test zz_ctrl > build.txt 2>&1 || { grep -A12 '^error' build.txt | head -60; exit 1; }; mkdir -p "$RUNNER_TEMP/b/$s"; for t in zz_chart zz_ctrl; do cp "$(sed -n "s|.*Executable tests/$t.rs (\(.*\))|\1|p" build.txt)" "$RUNNER_TEMP/b/$s/$t"; done; sha256sum "$RUNNER_TEMP/b/$s"/*
+          done
+          cd native/rust/crates/bake-core; python3 "$P/cand.py" "$RUNNER_TEMP/b" "$P/cand.json"
