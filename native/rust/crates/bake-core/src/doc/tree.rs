@@ -197,6 +197,9 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         if !old_parent.is_null() {
             self.forget_moved_press(child);
+            if old_parent != parent {
+                inline_text::forget_in_texts(old_parent, Some(child));
+            }
             if let Some(pos) = (*old_parent).children.iter().position(|&c| c == child) {
                 self.note_child_change(old_parent, pos, (*old_parent).children.len() - pos - 1);
                 (*old_parent).children.remove(pos);
@@ -225,6 +228,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if parent.is_null() || child.is_null() {
             return;
         }
+        inline_text::forget_in_texts(parent, Some(child));
         if let Some(pos) = (*parent).children.iter().position(|&c| c == child) {
             self.note_child_change(parent, pos, (*parent).children.len() - pos - 1);
             (*parent).children.remove(pos);
@@ -242,6 +246,7 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         self.note_child_change(parent, 0, 0);
+        inline_text::forget_in_texts(parent, None);
         let children: Vec<*mut Node> = std::mem::take(&mut (*parent).children);
         self.rename_by_cleared(&children);
         for child in children {
@@ -260,12 +265,15 @@ impl<H: NativeHostConfig> Doc<H> {
         if (*node).kind == Tag::Modal && self.overlays.entries.iter().any(|e| e.node == node && e.explicit) {
             self.close_layer(node);
         }
+        // A text that the app keeps outlives what was in it. The texts around `node` forgot all of this when it left them.
+        inline_text::forget_all(node);
         let children: Vec<*mut Node> = std::mem::take(&mut (*node).children);
         for c in children {
             self.detach_view(c);
             self.detach_subtree(c);
         }
         self.clear_node_references(node);
+        self.layout.forget_widths_of((*node).layout_id);
         (*node).list_slot_binding = crate::node::ListSlotBinding::Default;
 
         (*node).parent = std::ptr::null_mut();

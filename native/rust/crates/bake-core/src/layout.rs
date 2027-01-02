@@ -5,11 +5,13 @@ mod device_grid;
 mod fixed_box;
 mod flex_text;
 mod grid;
+mod grid_widths;
 mod measure;
 mod page_root;
 mod style_map;
 
 use bake_css::ComputedStyle as CssComputed;
+use taffy::TraversePartialTree as _;
 use taffy::prelude::{
     AvailableSpace, Dimension, Display, LengthPercentageAuto, Position, Size, Style,
     TaffyTree,
@@ -73,6 +75,7 @@ pub struct TaffyLayout {
     pub(crate) child_writes: u32,
     tree: TaffyTree<*mut Node>,
     pub(crate) rooms: fixed_box::Rooms,
+    widths: grid_widths::KnownWidths,
     env: LayoutEnv,
     grid: DeviceGrid,
     page: Option<page_root::PageBoxes>,
@@ -85,6 +88,12 @@ impl Default for TaffyLayout {
 }
 
 impl TaffyLayout {
+    /// The box may be laid out in another way, and what is in it is as wide as before.
+    pub(crate) fn lay_out_again(&mut self, id: LayoutNodeId) {
+        self.rooms.forget();
+        let _ = self.tree.mark_dirty(id);
+    }
+
     pub fn new() -> Self {
         let mut tree = TaffyTree::new();
         // Keep exact coordinates so platform hosts snap to physical pixels
@@ -93,6 +102,7 @@ impl TaffyLayout {
         Self {
             tree,
             rooms: Default::default(),
+            widths: Default::default(),
             env: LayoutEnv::default(),
             grid: DeviceGrid::ONE,
             page: None,
@@ -194,37 +204,9 @@ impl TaffyLayout {
     where
         F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     {
-        let (env, grid) = (&self.env, self.grid);
-        set_math_grid(grid);
         self.runs = self.runs.saturating_add(1);
         self.rooms.forget();
-        let _ = self.tree.compute_layout_with_measure(
-            root,
-            avail,
-            |inputs, _node_id, node_ctx, style| {
-                let text_ptr = node_ctx.as_ref().map_or(std::ptr::null_mut(), |p| **p);
-                let parent_w = inputs.parent_size.width;
-                let mut out = taffy::compute_leaf_layout(
-                    inputs,
-                    style,
-                    taffy::resolve_length_percentage_calc,
-                    |known_dims, avail_space| {
-                        measure_leaf_node(
-                            node_ctx,
-                            style,
-                            known_dims,
-                            avail_space,
-                            env,
-                            grid,
-                            &mut measure,
-                        )
-                    },
-                );
-                // Export host font baselines to flex and grid alignment.
-                apply_leaf_baselines(text_ptr, parent_w, style, env, grid, &mut out);
-                out
-            },
-        );
+        compute_tree(&mut self.tree, &self.env, self.grid, root, avail, Leaves::Page(&mut measure));
     }
 
     /// The width of the box's min-content or max-content contribution, of its border box or of its
@@ -255,6 +237,7 @@ impl TaffyLayout {
     pub fn detach_from_parent(&mut self, id: LayoutNodeId) {
         self.rooms.forget();
         if let Some(parent) = self.tree.parent(id) {
+            self.forget_widths_around(parent, false);
             let _ = self.tree.remove_child(parent, id);
         }
     }
@@ -319,6 +302,32 @@ impl TaffyLayout {
     }
 }
 
+/// What the boxes without children hold.
+enum Leaves<'a> {
+    /// The nodes of the page, measured.
+    Page(&'a mut dyn FnMut(*mut Node, MeasureWidth) -> (f32, f32)),
+    /// The narrowest and the widest content of each, in device pixels. The context of a box is its place in the list.
+    Widths(&'a [(f32, f32)]),
+}
+
+/// The only call of Taffy's layout. It is not generic, so the program holds the layout once.
+fn compute_tree(tree: &mut TaffyTree<*mut Node>, env: &LayoutEnv, grid: DeviceGrid, root: LayoutNodeId, avail: Size<AvailableSpace>, mut leaves: Leaves<'_>) {
+    set_math_grid(grid);
+    let _ = tree.compute_layout_with_measure(root, avail, |inputs, _node_id, node_ctx, style| {
+        let text_ptr = node_ctx.as_ref().map_or(std::ptr::null_mut(), |p| **p);
+        let parent_w = inputs.parent_size.width;
+        let mut out = taffy::compute_leaf_layout(inputs, style, taffy::resolve_length_percentage_calc, |known_dims, avail_space| match &mut leaves {
+            Leaves::Page(measure) => measure_leaf_node(node_ctx, style, known_dims, avail_space, env, grid, measure),
+            Leaves::Widths(widths) => grid_widths::leaf_size(widths.get(text_ptr.addr()), known_dims, avail_space),
+        });
+        // Export host font baselines to flex and grid alignment.
+        if matches!(leaves, Leaves::Page(_)) {
+            apply_leaf_baselines(text_ptr, parent_w, style, env, grid, &mut out);
+        }
+        out
+    });
+}
+
 impl LayoutEngine for TaffyLayout {
     fn create(&mut self, node_ptr: *mut Node) -> LayoutNodeId {
         self.tree
@@ -329,6 +338,10 @@ impl LayoutEngine for TaffyLayout {
     fn remove(&mut self, id: LayoutNodeId) {
         self.rooms.forget();
         self.remove_page(id);
+        if let Some(parent) = self.tree.parent(id) {
+            self.forget_widths_around(parent, false);
+        }
+        self.widths.remove(id);
         let _ = self.tree.remove(id);
     }
 
@@ -419,6 +432,9 @@ impl LayoutEngine for TaffyLayout {
             }
         }
         self.rooms.forget();
+        if self.knows_widths() && self.tree.style(id).is_ok_and(|old| *old != ts) {
+            self.forget_widths_around(id, true);
+        }
         let _ = self.tree.set_style(id, ts);
     }
 
@@ -428,12 +444,16 @@ impl LayoutEngine for TaffyLayout {
             self.child_writes += 1;
         }
         self.rooms.forget();
-        let _ = self.tree.set_children(self.child_box(id), children);
+        let holder = self.child_box(id);
+        if self.knows_widths() && !(self.tree.child_count(holder) == children.len() && self.tree.child_ids(holder).eq(children.iter().copied())) {
+            self.forget_widths_around(holder, false);
+        }
+        let _ = self.tree.set_children(holder, children);
     }
 
     fn mark_dirty(&mut self, id: LayoutNodeId) {
-        self.rooms.forget();
-        let _ = self.tree.mark_dirty(id);
+        self.forget_widths_around(id, false);
+        self.lay_out_again(id);
     }
 
     fn compute<F>(&mut self, root: LayoutNodeId, w: f32, h: f32, measure: F)

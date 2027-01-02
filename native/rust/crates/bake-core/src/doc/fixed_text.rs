@@ -1,6 +1,7 @@
 //! A new text in a box of fixed width and height keeps the last layout, unless it runs out of the box by another amount
 //! than the text before it and one of the two ends below everything else in the scroll box or the page around it: that
 //! end is in the scroll range, the sticky limit and the height of the page.
+use super::layout_queries::box_around;
 use super::narrow_text::{self, keeps_words_whole};
 use super::text_measure::measurer;
 use super::*;
@@ -181,6 +182,14 @@ impl<H: NativeHostConfig> Doc<H> {
             // The layout that runs anyway measures the new text.
             self.layout.mark_dirty(id);
             return true;
+        }
+        // The layout has the items of a flex `<Text>` below each other, and what is in a container counts for it. So it cannot
+        // tell whether this item of a row is as wide as a word. Around another box a width in percent counts as none.
+        let has_width = matches!(n.computed.width, Dim::Point(_));
+        if self.layout.counts_for_widths(id)
+            && (!has_width || box_around(n).is_some_and(|around| self.layout.knows_widths_of(around.layout_id)))
+        {
+            return false;
         }
         let room = match self.layout.kept_room(id) {
             None if !sized_by_text(node) || (self.layout.has_no_size(id) && is_not_shown(node)) => return true,

@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 pub mod clock;
+pub mod fast_hash;
 pub mod file_address;
 pub mod prefetch;
 pub mod prefetch_types;

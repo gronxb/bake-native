@@ -1,7 +1,7 @@
 //! Safe, O(1) bounded LRU cache for text measurement results.
 
+use crate::fast_hash::FastMap;
 use std::borrow::Borrow;
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -173,15 +173,17 @@ struct Node {
     next: Option<usize>,
 }
 
-/// Safe O(1) bounded LRU cache backed by an index-based doubly-linked list and a [`HashMap`].
+/// Safe O(1) bounded LRU cache backed by an index-based doubly-linked list and a [`FastMap`].
 ///
 /// A cache created with `capacity == 0` acts as a pass-through cache: lookups always miss and
 /// inserts are no-ops.
 pub struct TextMeasureCache {
     capacity: usize,
+    /// Nothing is evicted until `let_go`.
+    keeps_all: bool,
     nodes: Vec<Node>,
     free_slots: Vec<usize>,
-    index: HashMap<StoredKey, usize>,
+    index: FastMap<StoredKey, usize>,
     head: Option<usize>,
     tail: Option<usize>,
     len: usize,
@@ -193,11 +195,14 @@ pub struct TextMeasureCache {
 impl TextMeasureCache {
     /// Creates a new bounded LRU cache with the given `capacity`.
     pub fn new(capacity: usize) -> Self {
+        // A cache without a limit says nothing about how many entries come.
+        let expected = if capacity == usize::MAX { 0 } else { capacity.min(1024) };
         Self {
             capacity,
-            nodes: Vec::with_capacity(capacity.min(1024)),
+            keeps_all: false,
+            nodes: Vec::with_capacity(expected),
             free_slots: Vec::new(),
-            index: HashMap::with_capacity(capacity.min(1024)),
+            index: FastMap::with_capacity_and_hasher(expected, Default::default()),
             head: None,
             tail: None,
             len: 0,
@@ -250,8 +255,13 @@ impl TextMeasureCache {
             self.move_to_front(idx);
             return;
         }
+        self.insert_new(key, size);
+    }
 
-        if self.len == self.capacity
+    /// Inserts `key`, which is not there, and evicts for it.
+    fn insert_new(&mut self, key: TextMeasureKey, size: MeasuredSize) {
+        if !self.keeps_all
+            && self.len == self.capacity
             && let Some(evicted_idx) = self.pop_back()
         {
             self.index.remove(&self.nodes[evicted_idx].key);
@@ -260,7 +270,11 @@ impl TextMeasureCache {
             self.evictions = self.evictions.saturating_add(1);
         }
 
-        let key = StoredKey(Arc::new(key));
+        self.add(StoredKey(Arc::new(key)), size);
+    }
+
+    /// Adds an entry that is not there.
+    fn add(&mut self, key: StoredKey, size: MeasuredSize) {
         let idx = self.alloc_node(key.clone(), size);
         self.push_front(idx);
         self.index.insert(key, idx);
@@ -291,9 +305,36 @@ impl TextMeasureCache {
         }
         let size = measure();
         if self.capacity != 0 {
-            self.insert(key.into_owned(), size);
+            self.insert_new(key.into_owned(), size);
         }
         size
+    }
+
+    /// Evicts nothing until `let_go`, so work that asks for a text twice measures it once, however many texts come between.
+    pub fn keep_all(&mut self) {
+        self.keeps_all = true;
+    }
+
+    /// Evicts what is over the capacity. What stays is what a cache that evicted all the time would hold.
+    pub fn let_go(&mut self) {
+        self.keeps_all = false;
+        self.keep_newest(self.capacity);
+    }
+
+    /// Evicts all but the `count` entries that were asked for last, and gives their memory back.
+    pub fn keep_newest(&mut self, count: usize) {
+        if self.len <= count {
+            return;
+        }
+        // Built again, because the memory of the others would stay with the cache.
+        let newest: Vec<_> = std::iter::successors(self.head, |&i| self.nodes[i].next).take(count).collect();
+        let mut fewer = Self { capacity: self.capacity, keeps_all: self.keeps_all, ..Self::new(count) };
+        for &i in newest.iter().rev() {
+            fewer.add(self.nodes[i].key.clone(), self.nodes[i].value);
+        }
+        (fewer.hits, fewer.misses) = (self.hits, self.misses);
+        fewer.evictions = self.evictions.saturating_add((self.len - count) as u64);
+        *self = fewer;
     }
 
     /// Clears all cached entries while preserving cumulative `hits`, `misses`, and `evictions`
@@ -434,6 +475,33 @@ mod tests {
         cache.insert(key("three"), size);
         assert_eq!(cache.get_ref(&styled), None);
         assert_eq!(cache.get(&owned), Some(size));
+    }
+
+    #[test]
+    fn a_cache_that_keeps_all_for_a_while_holds_afterwards_what_it_would_have_held() {
+        let (mut always, mut later, mut seed) = (TextMeasureCache::new(8), TextMeasureCache::new(8), 1_u32);
+        for round in 0..200 {
+            later.keep_all();
+            let mut asked = std::collections::HashSet::new();
+            for _ in 0..round % 40 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let name = (seed >> 16) % 24;
+                let size = MeasuredSize { width: name as f32, height: 1. };
+                let mut measured = false;
+                let first = asked.insert(name);
+                always.get_or_measure(key(&name.to_string()), || size);
+                assert_eq!(later.get_or_measure(key(&name.to_string()), || (measured = true, size).1), size);
+                assert!(first || !measured, "{name} was measured twice");
+            }
+            later.let_go();
+            let order = |cache: &TextMeasureCache| -> Vec<_> {
+                std::iter::successors(cache.head, |&i| cache.nodes[i].next).map(|i| (cache.nodes[i].key.0.text.clone(), cache.nodes[i].value.width)).collect()
+            };
+            assert_eq!(order(&later), order(&always), "round {round}");
+            assert_eq!((later.len(), later.index.len()), (always.len(), always.index.len()));
+            assert!(later.nodes.len() <= 8 && later.nodes.capacity() <= 16, "the memory of the others went");
+        }
+        assert!(later.stats().evictions > 100 && later.stats().misses < always.stats().misses);
     }
 
     #[test]

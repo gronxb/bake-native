@@ -50,7 +50,7 @@ impl Rooms {
 }
 
 /// The low half of a `LayoutNodeId` is the index of its slot, the high half tells the nodes in that slot apart.
-fn slot(id: LayoutNodeId) -> usize {
+pub(super) fn slot(id: LayoutNodeId) -> usize {
     u64::from(id) as u32 as usize
 }
 

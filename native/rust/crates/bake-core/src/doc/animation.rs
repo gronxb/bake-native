@@ -5,6 +5,13 @@ impl DocCore {
         self.motion.start_transition(tr);
     }
 
+    /// A frame gave `node` another size. A part of a paragraph has no box in the layout.
+    unsafe fn moved_by_a_frame(&mut self, node: *mut Node) {
+        self.forget_widths_around(node, true);
+        self.layout.mark_dirty((*node).layout_id);
+        self.layout_state.invalidate();
+    }
+
     pub unsafe fn tick_motion(&mut self, now_ms: f64) -> Vec<MotionCompletion> {
         let pending = self.has_pending_changes();
         let completions = self.motion.tick(now_ms);
@@ -15,8 +22,7 @@ impl DocCore {
             if !node.is_null() && !(*node).removed {
                 let d = (*node).dirty;
                 if (d & DIRTY_LAYOUT) != 0 {
-                    self.layout.mark_dirty((*node).layout_id);
-                    self.layout_state.invalidate();
+                    self.moved_by_a_frame(node);
                 }
                 if d != 0 {
                     mark_dirty(node, d);
@@ -27,8 +33,7 @@ impl DocCore {
             if !c.node.is_null() && !(*c.node).removed {
                 let d = (*c.node).dirty;
                 if (d & DIRTY_LAYOUT) != 0 {
-                    self.layout.mark_dirty((*c.node).layout_id);
-                    self.layout_state.invalidate();
+                    self.moved_by_a_frame(c.node);
                 }
                 if d != 0 {
                     mark_dirty(c.node, d);
@@ -71,8 +76,7 @@ impl<H: NativeHostConfig> Doc<H> {
         for &node in &touched {
             let d = (*node).dirty;
             if (d & DIRTY_LAYOUT) != 0 {
-                self.layout.mark_dirty((*node).layout_id);
-                self.layout_state.invalidate();
+                self.moved_by_a_frame(node);
                 needs_full_commit = true;
             }
             if (*node).is_root
@@ -105,7 +109,6 @@ impl<H: NativeHostConfig> Doc<H> {
                 if d == 0 {
                     continue;
                 }
-                let view = (*node).view;
                 if (d & DIRTY_TRANSFORM) != 0 {
                     self.apply_view_transform(node, false);
                 }
@@ -116,16 +119,9 @@ impl<H: NativeHostConfig> Doc<H> {
                     let insets = self.text_insets(node);
                     let meta = self.text_meta(&*node, insets);
                     if !(*node).applied.text_applied || (*node).applied.text_meta != Some(meta) {
-                        if self.host.supports(|h| h.set_text.is_some()) {
-                            let raw = (*node).text.as_deref().unwrap_or("");
-                            let s = apply_text_transform(raw, meta.text_transform);
-                            let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
-                            // Neither the text nor its size changes here, so its lines stay.
-                            let unbroken = (*node).applied.unbroken;
-                            self.host.apply_text(view, &s, text_measure::run_font(&*node), sent, unbroken);
-                        }
-                        (*node).applied.text_meta = Some(meta);
-                        (*node).applied.text_applied = true;
+                        // Neither the text nor its size changes here, so its lines stay.
+                        let unbroken = (*node).applied.unbroken;
+                        self.send_text(node, meta, unbroken);
                     }
                 }
                 (*node).dirty &= !(DIRTY_TRANSFORM | DIRTY_VISUAL | DIRTY_TEXT);
@@ -136,7 +132,8 @@ impl<H: NativeHostConfig> Doc<H> {
         let hooks = self.hooks;
         if let Some(cb) = hooks.on_motion_end {
             for c in &completions {
-                if !c.node.is_null() && !(*c.node).removed {
+                // The commit above and each of these calls can free a node.
+                if self.nodes.contains(&c.node) && !(*c.node).removed {
                     let mut name_z = c.name.clone();
                     name_z.push('\0');
                     cb(

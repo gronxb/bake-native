@@ -58,7 +58,7 @@ impl TaffyLayout {
     }
 
     /// The box that `id` keeps its children in: for the root node the inmost box of the page.
-    pub(super) fn child_box(&self, id: LayoutNodeId) -> LayoutNodeId {
+    pub(crate) fn child_box(&self, id: LayoutNodeId) -> LayoutNodeId {
         match &self.page {
             Some(page) if page.window == id => page.ids[page.holder],
             _ => id,
@@ -68,6 +68,7 @@ impl TaffyLayout {
     pub(super) fn remove_page(&mut self, id: LayoutNodeId) {
         if let Some(page) = self.page.take_if(|page| page.window == id) {
             for id in page.ids {
+                self.widths.remove(id);
                 let _ = self.tree.remove(id);
             }
         }
@@ -85,12 +86,14 @@ impl TaffyLayout {
                 next.display = Display::FlowRoot;
             }
             if self.tree.style(page.ids[i]).is_ok_and(|old| *old != next) {
+                self.forget_widths_around(page.ids[i], true);
                 let _ = self.tree.set_style(page.ids[i], next);
                 changed = true;
             }
         }
         let (holder, body) = (holder(styles), styles[1].display != DISPLAY_CONTENTS);
         if (holder, body) != (page.holder, page.body) {
+            self.forget_widths();
             let children = self.tree.children(page.ids[page.holder]).unwrap_or_default();
             for id in page.ids {
                 let _ = self.tree.set_children(id, &[]);
