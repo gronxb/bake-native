@@ -1,0 +1,34 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1752-13']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  cases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Where the tests run in CI
+        env: { BAKE_CHECK_BASE: 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f' }
+        run: |
+          set -o pipefail; cd head; test "$(git rev-parse HEAD)" = '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'; git diff --stat 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f' HEAD; pnpm install --frozen-lockfile > ../install.log 2>&1 || { tail -40 ../install.log; exit 1; }
+          node tools/ci-tests-cli.ts check
+          pnpm exec vitest run $(ls tools/ci-*.test.ts) --reporter dot 2>&1 | tail -40
+          node tools/check-changeset.ts --base 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f'
+          pnpm exec oxlint packages/react/compiler tests/native-programs/desktop-issues.test.ts | tail -5
+          cp tools/ci-tests-cli.ts tools/ci-where.ts; sed -i 's/^  const selected = shardFiles(.*/&\n  for (const f of selected) if (\/output-folder|chunk-sources|desktop-issues\/.test(f)) console.log("IN", index, count, f); return;/' tools/ci-where.ts; grep -n 'IN"' tools/ci-where.ts
+          for i in 1 2 3 4 5 6 7 8; do node tools/ci-where.ts run --shard $i/8; done
