@@ -316,10 +316,17 @@ impl MotionEngine {
                             | MotionProp::Rotate
                     )
             })
-            || self
-                .animations_for(node)
-                .iter()
-                .any(|a| a.frames.iter().any(|f| f.transform.is_some()))
+            || self.animates_transform(node)
+    }
+
+    /// The same for `@keyframes` animations alone, also for one that has not begun.
+    pub(crate) fn animates_transform(&self, node: *const Node) -> bool {
+        self.animations_for(node).iter().any(|a| a.frames.iter().any(|f| f.transform.is_some()))
+    }
+
+    /// Whether an animation moves `node` that never ends.
+    pub(crate) fn moves_without_end(&self, node: *const Node) -> bool {
+        self.animations_for(node).iter().any(|a| a.iterations < 0. && a.frames.iter().any(|f| f.transform.is_some()))
     }
 
     pub(crate) fn has_active_keyframe_opacity(&self, node: *mut Node) -> bool {
