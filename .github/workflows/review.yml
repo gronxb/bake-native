@@ -1,0 +1,43 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1752-10']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  cases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f', path: base, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker, hermesc of the published toolchain
+        run: |
+          test "$(git -C head rev-parse HEAD)" = '41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b'; test "$(git -C base rev-parse HEAD)" = 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps/head apps/base; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head base; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm check --only js-build --no-cache > $L/js-$d.log 2>&1) || { tail -40 $L/js-$d.log $L/install-$d.log; exit 1; }; test -f $d/packages/cli/dist/bake.js; done
+          test "$(git -C head rev-parse HEAD:native)" = "$(git -C base rev-parse HEAD:native)"
+          cargo build --locked --release --manifest-path head/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint 2>&1 | tail -1; echo "BAKE_CSS_LINT=$PWD/head/native/rust/target/release/bake-css-lint" >> "$GITHUB_ENV"
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Random apps
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail; node $P/one2.mjs 4175200 80 2>&1 | tee $L/one.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-cases, path: '${{ runner.temp }}/logs', retention-days: 7 }
