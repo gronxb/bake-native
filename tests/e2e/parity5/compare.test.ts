@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deflateSync } from 'node:zlib';
 import { PNG } from 'pngjs';
 import { test } from 'vitest';
 import { INNER_BUTTON } from '../../../packages/core/src/inner-button.js';
@@ -233,6 +234,79 @@ test('textAA bgOff stays reflexive when backdrop-filter blur leaves a 2-level ta
     const diff = textAA(faint, web, noText, 1, dump, dump, TEXT_AA.ios);
     assert.equal(diff.nodes[0].ok, false);
     assert.ok(diff.nodes[0].why.some((msg: string) => msg.includes('ink ×')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('textAA allows nothing where a box blurs the letters, and still judges the text', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-blurred-'));
+  try {
+    const [web, noText, none] = ['web', 'notext', 'none'].map((name) => join(dir, `${name}.png`));
+    // Two texts side by side at 2x, on a page that is scrolled both ways.
+    const letters = (x: number, y: number) => y >= 6 && y < 34 && ((x >= 4 && x < 16) || (x >= 24 && x < 36));
+    writeGrayPng(web, 40, 40, (x, y) => (letters(x, y) ? 0 : 255));
+    for (const file of [noText, none]) writeGrayPng(file, 40, 40, () => 255);
+    const text = { ...paint, tag: 'p', role: 'text', text: 'Text' };
+    /** What web.ts notes, in device px: every pixel from `left` and `top` on, except for those in `hole`. */
+    const pixels = (
+      left: number,
+      top: number,
+      width: number,
+      height: number,
+      hole = (_x: number, _y: number) => false,
+    ) => {
+      const bytes = Uint8Array.from({ length: width * height }, (_, i) =>
+        Number(!hole(left + (i % width), top + Math.floor(i / width))),
+      );
+      return [left, top, width, deflateSync(bytes).toString('base64')];
+    };
+    type Pixels = ReturnType<typeof pixels>;
+    const page = (first: Record<string, Pixels>, second: Record<string, Pixels> = {}) => ({
+      viewport: [20, 20],
+      scroll: [5, 100],
+      nodes: [
+        { ...text, path: '0', rect: [6, 101, 8, 18], ...first },
+        { ...text, path: '1', rect: [16, 101, 8, 18], ...second },
+      ],
+    });
+    const allowed = (dump: ReturnType<typeof page>, native: string, host: object = dump) => {
+      const aa = textAA(native, web, noText, 2, host, dump, TEXT_AA.mac);
+      const at = {
+        left: aa.allow(8, 10),
+        blurred: aa.allow(12, 10),
+        lastRow: aa.allow(12, 19),
+        below: aa.allow(12, 20),
+        other: aa.allow(28, 10),
+      };
+      return { ...at, failures: aa.failures.map((f) => f.path) };
+    };
+    const all = { left: true, blurred: true, lastRow: true, below: true, other: true, failures: [] };
+    assert.deepEqual(allowed(page({}), web), all);
+    // The upper half of the page from the middle of the first text on, and more at the right. It blurs the first text.
+    const half = pixels(10, 0, 40, 20);
+    assert.deepEqual(allowed(page({ blurred: half }), web), { ...all, blurred: false, lastRow: false });
+    assert.deepEqual(allowed(page({ blurred: half }), none).failures, ['0', '1']);
+    // What lies between two blurred places of a text keeps its allowance.
+    const ends = pixels(4, 0, 12, 40, (_, y) => y >= 15 && y < 20);
+    assert.deepEqual(allowed(page({ blurred: ends }), web), { ...all, left: false, blurred: false, below: false });
+    // Each blurred text counts, not only the first.
+    const both = page({ blurred: pixels(4, 19, 12, 1) }, { blurred: pixels(28, 10, 1, 1) });
+    assert.deepEqual(allowed(both, web), { ...all, lastRow: false, other: false });
+    // A text on the box keeps its letters and 2 CSS px around them, not the rest of its own box.
+    const on = (letters: Pixels) => allowed(page({ blurred: pixels(0, 0, 40, 20) }, { letters }), web);
+    assert.deepEqual(on(pixels(22, 2, 16, 36)), { ...all, left: false, blurred: false, lastRow: false });
+    assert.deepEqual(on(pixels(16, 6, 1, 9)), { ...all, left: false, lastRow: false, other: false });
+    assert.deepEqual(on(pixels(17, 6, 1, 9)), { ...all, left: false, blurred: false, lastRow: false, other: false });
+    // A text that draws nothing keeps none.
+    const unseen = { ...all, left: false, blurred: false, lastRow: false, other: false };
+    assert.deepEqual(on(pixels(0, 0, 1, 1, () => true)), unseen);
+    // A blurred text that is not judged here counts for the text over it: the host names it an input, not a text.
+    const input = page({ blurred: pixels(0, 0, 40, 20) }, { letters: pixels(0, 0, 1, 1, () => true) });
+    const host = { ...input, nodes: input.nodes.map((n, i) => (i ? n : { ...n, role: 'textbox' })) };
+    assert.equal(allowed(input, web, host).other, false);
+    const two = pixels(8, 10, 21, 1, (x) => x > 8 && x < 28);
+    assert.deepEqual(on(two), { ...all, lastRow: false });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
