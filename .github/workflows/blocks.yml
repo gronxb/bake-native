@@ -1,0 +1,20 @@
+name: Blocks in a text
+on:
+  push:
+    branches: ['keep/1750-*']
+permissions:
+  contents: read
+jobs:
+  text:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - run: |
+          set -o pipefail; cargo test --no-fail-fast --locked --manifest-path native/rust/Cargo.toml -p bake-text 2>&1 | grep -vE "^test .* ok$|^running|^$" | tail -200
+      - if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail; cargo test --no-fail-fast --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi 2>&1 | grep -E "^error|^warning: unus|-->|FAILED|panicked|test result" | tail -120
