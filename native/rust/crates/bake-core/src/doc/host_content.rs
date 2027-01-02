@@ -68,6 +68,8 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 
     /// Gives the host the text of `node` as it is drawn now, and remembers that. The answer is the number of calls.
+    // Inlined with `format_host_display_text`: as calls they made each frame of an animation dearer, also of one that waits.
+    #[inline(always)]
     pub(super) unsafe fn send_text(&mut self, node: *mut Node, meta: AppliedTextMeta, unbroken: bool) -> u32 {
         (*node).applied.text_meta = Some(meta);
         (*node).applied.text_applied = true;

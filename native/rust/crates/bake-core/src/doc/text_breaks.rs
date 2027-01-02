@@ -16,6 +16,7 @@ use super::{flex_trimmed_text, restyle::has_items, Node};
 ///
 /// # Safety
 /// `node` and its parent (if any) must be live.
+#[inline(always)]
 pub(crate) unsafe fn format_host_display_text<'a>(
     node: &Node,
     raw: &'a str,
