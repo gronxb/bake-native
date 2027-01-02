@@ -1,0 +1,32 @@
+name: The pages of two accepted limits, counted again
+on: { push: { branches: [keep/1723-count-1] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never }
+jobs:
+  numbers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    strategy: { fail-fast: false, matrix: { include: [ { n: as-asked, head: 4de260e22387962a9da602dddbfb5dfdb65b2fed, parent: af4016e72a6d088810689489174fce26ea69928e }, { n: on-main, head: 31559cad1c3f1c0ac8417ff93e1477fbe6147bf6, parent: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b } ] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - run: |
+          rustup toolchain install stable --profile minimal; rustup default stable; P="$PWD/.github/probe"; mkdir -p "$P/sets" "$RUNNER_TEMP/out"; tar -xJf "$P/sets.tar.xz" -C "$P/sets"; sed -i 's/git rev-parse HEAD~1/git rev-parse HEAD/' "$P/core.sh"
+          side() { git worktree add -q --detach "$RUNNER_TEMP/$1" $2; CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" bash "$P/core.sh" "$RUNNER_TEMP/$1" $1 "$3" "$RUNNER_TEMP/out"; }
+          side head ${{ matrix.head }} 'let e = self.page_extent(); (e.width, e.height, e.scrolls_sideways)'; side parent ${{ matrix.parent }} '(widest(self), self.content_height(), true)'
+          test "$(ls "$RUNNER_TEMP"/out/core-*.tsv | wc -l)" = $((2 * $(ls "$P"/sets/*.json | wc -l)))
+      - uses: actions/upload-artifact@v4
+        with: { name: "numbers-${{ matrix.n }}", path: "${{ runner.temp }}/out/", retention-days: 7 }
+  lines:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - run: |
+          rustup toolchain install stable --profile minimal; rustup default stable; cp -r .github/probe "$RUNNER_TEMP/probe"; C="--locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test page_extent --test page_margins"; T=native/rust/crates/bake-core/tests
+          go() { cargo test --no-fail-fast $C > r.txt 2>&1 || true; if grep -qE '^error(\[|: could not compile)' r.txt; then grep -A12 -E '^error' r.txt | head -90; exit 1; fi; echo "LINES $1: $(grep '^test result' r.txt | xargs)"; grep -E '^test .*FAILED' r.txt | sed "s/^/LINES $1 /" || true; sed -n '/^failures:/,/^test result/p' r.txt | cut -c1-420 | sed "s/^/LINES $1 | /"; }
+          git checkout -q -f 31559cad1c3f1c0ac8417ff93e1477fbe6147bf6; git rev-parse HEAD 'HEAD^{tree}'; go new; grep -q '^test result: FAILED' r.txt && bad=1
+          cp $T/page_extent.rs $T/page_margins.rs $T/support/all_wrong.rs "$RUNNER_TEMP/"; git checkout -q -f 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b; git rev-parse HEAD 'HEAD^{tree}'; cp "$RUNNER_TEMP"/page_extent.rs "$RUNNER_TEMP"/page_margins.rs $T/; cp "$RUNNER_TEMP/all_wrong.rs" $T/support/; for f in page_extent page_margins; do python3 "$RUNNER_TEMP/probe/port.py" $T/$f.rs; done; go main; exit ${bad:-0}
