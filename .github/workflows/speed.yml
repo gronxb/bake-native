@@ -1,0 +1,32 @@
+name: One test on two commits
+on:
+  push:
+    branches: ['keep/1744-speed-*']
+permissions:
+  contents: read
+env:
+  A: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b
+  B: 4ad04cc6245d74418f5ee3014f592671f6a043b6
+jobs:
+  time:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 5 }
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Prebuilt hermesc
+        run: |
+          npm --prefix "$RUNNER_TEMP/tc" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          cp "$RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/hermesc"; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Both commits
+        run: |
+          cp .github/probe/* "$RUNNER_TEMP/"
+          for k in A B; do git worktree add --detach ../$k "${!k}"; (cd ../$k && git log -1 --format="$k %H" && pnpm install --frozen-lockfile --prefer-offline > /dev/null && pnpm check --only js-build --no-cache | tail -2); done
+          git diff --quiet $A $B -- native packages/core/compat.json && echo "the CSS checker has the same sources"
+          cargo build -q --locked --release --manifest-path ../A/native/rust/Cargo.toml --target-dir "$RUNNER_TEMP/rust" -p bake-css-lint --bin bake-css-lint
+          cp "$(find "$RUNNER_TEMP/rust" -path '*release/bake-css-lint' -type f | head -1)" "$RUNNER_TEMP/lint"; echo "BAKE_CSS_LINT=$RUNNER_TEMP/lint" >> "$GITHUB_ENV"
+      - name: Time
+        run: node "$RUNNER_TEMP/run.mjs" "$(cd ../A && pwd)" "$(cd ../B && pwd)" "$RUNNER_TEMP"
