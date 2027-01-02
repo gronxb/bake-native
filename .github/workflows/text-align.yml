@@ -1,0 +1,38 @@
+# Not for main. Checks of one exact commit. Nothing secret, nothing uploaded.
+name: Text align in rtl, rules and sizes
+on:
+  push:
+    branches: [keep/text-align-rtl-43]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  HEAD_SHA: 753013d09e53eba12f65cf1caaa3657e757bb85b
+defaults:
+  run: { shell: bash }
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 753013d09e53eba12f65cf1caaa3657e757bb85b, fetch-depth: 0, persist-credentials: false }
+      - name: The commit
+        run: git rev-parse HEAD 'HEAD^{tree}' HEAD^; test "$(git rev-parse HEAD)" = "$HEAD_SHA"; git diff --stat HEAD^ HEAD | tail -40
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Rules and types
+        run: pnpm check --only rules,deps,names,typecheck,swift-api --no-cache
+      - name: The changeset
+        if: ${{ !cancelled() }}
+        run: node tools/check-changeset.ts --base HEAD^
+      - uses: actions/checkout@v4
+        if: ${{ !cancelled() }}
+        with: { path: probes, persist-credentials: false }
+      - name: Sizes before and after
+        if: ${{ !cancelled() }}
+        run: |
+          git worktree add -q $RUNNER_TEMP/base HEAD^
+          for d in $RUNNER_TEMP/base .; do cp probes/rev/sizes1729.rs $d/native/rust/crates/bake-core/tests/; echo "== $(git -C $d rev-parse HEAD)"; (cd $d/native/rust; CARGO_TARGET_DIR=$RUNNER_TEMP/t cargo test --locked -q -p bake-core --test sizes1729 -- --nocapture); done
