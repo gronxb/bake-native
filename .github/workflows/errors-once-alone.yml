@@ -1,0 +1,47 @@
+name: One test on two trees
+on:
+  push:
+    branches: ['keep/1744-alone-*']
+permissions:
+  contents: read
+env:
+  PARENT: 41f8b7b3e91c5a8b499c965c5107b3829e7f6c7b
+  TOOL_LOG: ${{ github.workspace }}/tools.log
+defaults:
+  run:
+    shell: bash
+    working-directory: head
+jobs:
+  alone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.PARENT }}', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Tools behind counters
+        run: |
+          rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+          stage="$RUNNER_TEMP/tools"; mkdir -p "$stage/real"
+          npm --prefix "$RUNNER_TEMP/tc" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          cp "$RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$stage/real/hermesc"
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target-dir "$RUNNER_TEMP/rust" -p bake-css-lint --bin bake-css-lint
+          cp "$(find "$RUNNER_TEMP/rust" -path '*release/bake-css-lint' -type f | head -1)" "$stage/real/"
+          for n in hermesc bake-css-lint; do cp .probe/count.sh "$stage/$n"; chmod +x "$stage/$n" "$stage/real/$n"; done
+          echo "BAKE_HERMESC=$stage/hermesc" >> "$GITHUB_ENV"; echo "BAKE_CSS_LINT=$stage/bake-css-lint" >> "$GITHUB_ENV"
+      - name: Install and build both
+        run: |
+          for t in head parent; do (cd "../$t" && pnpm install --frozen-lockfile > "$RUNNER_TEMP/i-$t.log" 2>&1 && pnpm check --only js-build --no-cache > "$RUNNER_TEMP/b-$t.log" 2>&1) || { tail -40 "$RUNNER_TEMP"/[ib]-$t.log; exit 1; }; ls -la "../$t/packages/cli/dist/bake.js"; done
+      - name: The test, four times on each tree in turn
+        run: |
+          code=0; TIMEFORMAT='  wall %R s, cpu %U + %S s'
+          for t in head parent parent head head parent parent head; do
+            : > "$TOOL_LOG"; echo "== $t"; cd "../$t"
+            time pnpm exec vitest run tests/fail-closed/renderer-rules.test.ts -t 'the bake CLI for octane ships the initial content' --reporter verbose > "$RUNNER_TEMP/one.log" 2>&1 || code=1
+            sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/one.log" | grep -E "✓|×|Tests " || true; sort "$TOOL_LOG" | uniq -c | tr '\n' ' '; echo
+          done; exit $code

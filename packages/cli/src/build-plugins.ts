@@ -1,6 +1,7 @@
 import { checkRendererPeer, libraryIntrinsics, privateReact, reactLibraryHooks } from './intrinsic-libraries.ts';
 import { appSourcePath, projectError, refuseInto } from './app-source.ts';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { vitePostcss } from '@bake-native/bundler-vite';
 import { basename, join, matchesGlob, normalize, relative } from 'node:path';
 import {
@@ -121,6 +122,15 @@ export function pureModules(adapter: string | null | undefined) {
 const fromRoot = Object.entries(UI_SCOPE.UI_ROOT).flatMap(([name, { tag }]) => [name, `<${tag}`]);
 const UI_SOURCE = new RegExp(`@bake-native/octane/(?:ui|swift-ui)\\b|(?:${fromRoot.join('|')})\\b`);
 
+/** Whether `file` is what `importer` gets as `@bake-native/octane/ui`. */
+function isUiModule(file: string, importer: string): boolean {
+  try {
+    return normalize(file) === createRequire(importer.split('?')[0]).resolve('@bake-native/octane/ui');
+  } catch {
+    return false;
+  }
+}
+
 /** Bundler plugin: @bake-native/octane/ui v0.1 scope (fail closed on every target, web included): imports of
  *  components it does not have, props it does not take, unknown literal values, prop spreads.
  *  Reads each app module that imports @bake-native/octane/ui from disk, so positions are the source's. */
@@ -139,11 +149,12 @@ export function uiScope(root: string, target = 'web') {
         return await run();
       } catch (e) {
         const inApp = namesIn(root);
-        const explains = (finding: BuildFinding, { code, id, message }: any) =>
+        const explains = (finding: BuildFinding, { code, id, exporter, message }: any) =>
           code === 'MISSING_EXPORT' &&
           finding.id === 'ui-component' &&
           finding.subject === /"([^"]+)" is not exported by/.exec(message)?.[1] &&
-          finding.file === inApp(id);
+          finding.file === inApp(id) &&
+          isUiModule(exporter, id);
         if (errors.length) throwFindings(errors, e, explains, root, target);
         throw e;
       }
